@@ -18,7 +18,7 @@
 //                                 or the console's reason. Proves the registration works. Never returns keys or the nonce.
 //   POST   /api/wake              { mac }  sends the wake-up datagram to a console in rest mode (it does not wait; connecting
 //                                 does: the link wakes a console that is in rest mode before it asks for a session)
-//   GET    /api/version           what is running: the commit, its subject and when it started
+//   GET    /api/version           what is running: the version number, the commit, its subject and when it started
 //   GET    /api/busy              (this computer only) whether a stream is running, for the updater
 //   GET    /api/handover          whether this client hands the console over to this project's other clients, and its name
 //   GET    /api/stream/stats      measurements of the running or last stream (totals, one sample per second, events)
@@ -74,8 +74,8 @@ export interface ApiOptions {
   research?: StreamResearch;
   /** Host names the bridge is reached under through a local proxy (see BridgeOptions.trustedHosts). */
   trustedHosts?: string[];
-  /** What is running (commit, its subject, when it started). */
-  version?: { commit: string; subject: string; startedAt: string };
+  /** What is running (version number, commit, its subject, when it started). */
+  version?: { number?: string; commit: string; subject: string; startedAt: string };
   /** People who log in (accounts.ts). When set, every request needs a login (or the token), and members may not change what the owner owns. */
   accounts?: AccountStore;
   /** Handing the console over between this project's clients. Without it /api/handover says it is off. */

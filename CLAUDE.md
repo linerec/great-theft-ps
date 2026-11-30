@@ -14,7 +14,9 @@ against a simulated console, and what to do next).
 - `npm test` must pass before every push (about 15 s). `npm run e2e` runs the page in a real browser (needs Chrome).
 - Push to `main`. A server at home runs this repository (`docs/deploy-nas.md`): its supervisor takes each new commit
   within about a minute, **after starting it on the side and finding that nobody is playing**. So `main` must always
-  start. The page shows the running commit in small print at the bottom.
+  start. The page shows the running version in small print at the bottom (and the bridge prints it when it starts): `0.2.68` is
+  package.json's first two numbers and the number of commits, so every push makes it larger by itself. Raise the second
+  number in `package.json` by hand when something big lands. When you report a push, say the number it will show.
 
 ## Conventions
 

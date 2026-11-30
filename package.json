@@ -1,6 +1,6 @@
 {
   "name": "great-theft-ps",
-  "version": "0.0.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Great Theft P.S (GTP): a PlayStation Remote Play client with precise keyboard and mouse mapping, shareable per-game profiles and bandwidth control.",
   "license": "AGPL-3.0-only",

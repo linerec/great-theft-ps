@@ -116,7 +116,7 @@ export interface BridgeOptions {
   /** Live reload for whoever is developing (see devreload.ts). Only offered on the loopback address, never to other devices. */
   devReload?: DevReload;
   /** What is running, for the page's small version line (GET /api/version). */
-  version?: { commit: string; subject: string; startedAt: string };
+  version?: { number?: string; commit: string; subject: string; startedAt: string };
   /** Replaces network discovery and registration. For tests. */
   api?: Pick<ApiOptions, 'discover' | 'register' | 'psn' | 'session' | 'network' | 'wake'>;
   log?: (line: string) => void;

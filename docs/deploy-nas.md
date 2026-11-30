@@ -19,7 +19,9 @@ folder, and `tools/supervise.mjs` keeps the bridge running from it and takes new
 - a commit that does not start is written to `bad-commits.txt` and left alone until `main` moves on; the old version
   keeps running. `deploy.log` (next to it) says what happened and why.
 
-So the way to work is: push to `main`, and about a minute later the server runs it.
+So the way to work is: push to `main`, and about a minute later the server runs it. The page's bottom line and `GET /api/version` say which
+version runs (`0.2.<number of commits>`, then the commit and when it started): if the number is the one that was
+announced, the update arrived.
 
 ## Setting it up
 

@@ -277,8 +277,8 @@ export const KO_PAGE: Record<string, string> = {
   'Follow device setting': '기기 설정 따라가기',
   'Screen color: {theme} (click to change)': '화면 색: {theme} (누르면 바뀜)',
   'Screen color: {theme}': '화면 색: {theme}',
-  'Version {commit} · {subject} · started {time}': '버전 {commit} · {subject} · {time}에 시작',
-  'Version {commit} · {subject}': '버전 {commit} · {subject}',
+  'Version {number} · {commit} · {subject} · started {time}': '버전 {number} · {commit} · {subject} · {time}에 시작',
+  'Version {number} · {commit} · {subject}': '버전 {number} · {commit} · {subject}',
   // The key guide beside the picture
   'Key guide': '키 안내',
   'Hide the key guide (B)': '키 안내 숨기기 (B)',

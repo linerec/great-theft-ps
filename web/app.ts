@@ -99,6 +99,7 @@ $<HTMLSelectElement>('gameMode').value = labGame;
 
 // What is running, in small print at the bottom: after a push, this is how to see that the server has it.
 interface Version {
+  number?: string;
   commit?: string;
   subject?: string;
   startedAt?: string;
@@ -108,12 +109,12 @@ let version: Version | null = null;
 function paintVersion(): void {
   const el = document.getElementById('versionLine');
   const v = version;
-  if (!el || !v?.commit) return;
-  const vars = { commit: v.commit, subject: v.subject ?? '' };
+  if (!el || !(v?.number || v?.commit)) return;
+  const vars = { number: v.number ?? '', commit: v.commit ?? '', subject: v.subject ?? '' };
   // h23 and not hour12: false, which some browsers write as 24:05 just after midnight.
   el.textContent = v.startedAt
-    ? t('Version {commit} · {subject} · started {time}', { ...vars, time: new Date(v.startedAt).toLocaleString(locale(), { hourCycle: 'h23' }) })
-    : t('Version {commit} · {subject}', vars);
+    ? t('Version {number} · {commit} · {subject} · started {time}', { ...vars, time: new Date(v.startedAt).toLocaleString(locale(), { hourCycle: 'h23' }) })
+    : t('Version {number} · {commit} · {subject}', vars);
 }
 onLang(paintVersion);
 void fetch('/api/version')

@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 
 import { locateConsole } from '../console/locate.ts';
 import { ConsoleStore, defaultStorePath } from '../console/store.ts';
-import { execFileSync } from 'node:child_process';
+import { readVersion } from './version.ts';
 import { AccountStore } from './accounts.ts';
 import { DevReload } from './devreload.ts';
 import { CoreLink } from './core-link.ts';
@@ -137,15 +137,8 @@ const accounts = args.accounts
   : undefined;
 const token: string | undefined = args.token?.[0] ?? (accounts ? undefined : trustHosts.length > 0 ? keptToken() : loopback ? undefined : randomBytes(16).toString('hex'));
 const linkKind = first('link', 'ps5');
-// What is running, for the page's version line: the commit this folder is on, if it is a git folder.
-const version = (() => {
-  try {
-    const [commit = '', subject = ''] = execFileSync('git', ['-c', 'safe.directory=*', 'log', '-1', '--format=%h%x09%s'], { cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), encoding: 'utf8', timeout: 5000 }).trim().split('\t');
-    return { commit, subject, startedAt: new Date().toISOString() };
-  } catch {
-    return { commit: '', subject: '', startedAt: new Date().toISOString() };
-  }
-})();
+// What is running, for the page's version line and the log: "0.2.68" (package.json's first two numbers and the commit count).
+const version = readVersion(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const log = (line: string): void => console.log(`[${new Date().toISOString().slice(11, 19)}] ${line}`);
 
@@ -205,7 +198,7 @@ const bridge = await startBridge({
   process.exit(1);
 });
 
-console.log(`\nGreat Theft P.S bridge (${linkKind === 'ps5' ? 'PS5, TypeScript port' : 'gtp-core'})`);
+console.log(`\nGreat Theft P.S v${version.number}${version.commit ? ` (${version.commit})` : ''} bridge (${linkKind === 'ps5' ? 'PS5, TypeScript port' : 'gtp-core'})`);
 console.log(`Open:  ${bridge.url}${token ? `#token=${token}` : ''}`);
 if (!loopback) console.log('WARNING: listening beyond this computer. Anyone on the network who has the token can press buttons on your console.');
 if (tls) {
