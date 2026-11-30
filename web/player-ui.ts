@@ -14,7 +14,7 @@ import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
 import { consoleName } from './ps5.ts';
 import { study } from './study-ui.ts';
 import { mouseFeel, stage } from './tester.ts';
-import { save, saved, toast } from './ui.ts';
+import { save, saved, toast, wireTabs } from './ui.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const player = $<HTMLElement>('ps5Stage');
@@ -191,10 +191,21 @@ function moveOptions(into: 'panel' | 'card'): void {
   $<HTMLElement>('optSlot').dataset.moved = String(into === 'panel');
 }
 
+/**
+ * The mouse feel lives in the card beside the picture, so it can be changed with the game in view; while its panel over the
+ * picture is open (the way to reach it in full screen) it is in the panel, and goes back when the panel closes.
+ */
+function moveFeel(into: 'panel' | 'card'): void {
+  $<HTMLElement>(into === 'panel' ? 'feelPanelSlot' : 'feelSlot').append($<HTMLElement>('feelBody'));
+}
+
 function openPanel(id: PanelId, open: boolean): void {
   if (open) {
     if (LEFT.includes(id)) for (const other of LEFT) if (other !== id) openPanel(other, false);
-    if (id === 'feelPanel') paintFeel();
+    if (id === 'feelPanel') {
+      moveFeel('panel');
+      paintFeel();
+    }
     if (id === 'studyPanel') study.paint();
     if (id === 'keysPanel') {
       $('keysName').textContent = $('layoutName').textContent ?? '';
@@ -203,6 +214,7 @@ function openPanel(id: PanelId, open: boolean): void {
     }
     if (id === 'optPanel') moveOptions('panel');
   } else if (id === 'optPanel' && !panelEl(id).hidden) moveOptions('card');
+  else if (id === 'feelPanel' && !panelEl(id).hidden) moveFeel('card');
   panelEl(id).hidden = !open;
   $<HTMLButtonElement>(panelButton[id]).setAttribute('aria-pressed', String(open));
   hud.panelOpen = PANELS.some((p) => !panelEl(p).hidden);
@@ -219,6 +231,9 @@ $<HTMLButtonElement>('hudQuality').addEventListener('click', () => togglePanel('
 for (const b of hudEl.querySelectorAll<HTMLButtonElement>('[data-close]')) b.addEventListener('click', () => openPanel(b.dataset.close as PanelId, false));
 
 // ------------------------------------------------------------------ the mouse feel
+
+// The card beside the picture (my PS5, the options, the route) and the mouse feel each show one part at a time.
+for (const list of document.querySelectorAll<HTMLElement>('[role="tablist"][data-tabs]')) wireTabs(list);
 
 const feelHint = $<HTMLElement>('feelHint');
 const feelPresets = $<HTMLElement>('feelPresets');
@@ -274,7 +289,7 @@ paintFeel();
   select.addEventListener('change', paint);
   paint();
   document.addEventListener('gtp:stats', (e) => {
-    if (panelEl('feelPanel').hidden) return;
+    if ($<HTMLElement>('q_delay').offsetParent === null) return; // not in sight: in a closed panel or a hidden tab
     const d = (e as CustomEvent<{ delayMs: number; latencyMs: number }>).detail;
     $('q_delay').textContent = t('Display +{delay} ms · input to screen {latency}', { delay: d.delayMs.toFixed(0), latency: d.latencyMs > 0 ? `${d.latencyMs.toFixed(0)} ms` : '-' });
   });

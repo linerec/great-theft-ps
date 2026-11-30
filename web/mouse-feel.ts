@@ -23,17 +23,18 @@ export interface FeelPreset {
  * Starting points to compare, not measured optima. They differ in the low-pass filter only, because that is what sets the
  * delay and the evenness (tools/research/feel-sim.mjs, in the engine alone, against a game that is what the profile says):
  *  - "sharp", no filter: no delay at all, but a slow pan reaches the game as ones and zeros (the angle per frame spreads
- *    18 % at 3 deg/s);
- *  - "smooth", 12 ms at every speed, the profile's old value: the slow pan is even (7 %), but a turn starts 24 ms late and
- *    runs 92 ms on after the hand stops;
+ *    18 % at 3 deg/s). The owner found it the best in GTA V on the PS5 (2026-11-29), and the page starts with it;
  *  - "balanced", 12 ms that fades out between 20 and 40 deg/s: as even as "smooth" at the slow pan (7 %) and no delay and
- *    no run-on for a real turn.
- * The carry-over stays at 300 ms in all three: it only acts on a swipe faster than the game can turn.
+ *    no run-on for a real turn;
+ *  - "smooth", 12 ms at every speed: the slow pan is even (7 %), but a turn starts 24 ms late and runs 92 ms on after the
+ *    hand stops.
+ * The carry-over is 100 ms in all three: it only acts on a swipe faster than the game can turn, and against GTA V's slow
+ * full-stick turn 300 ms made a quick swipe run on well past where the hand stopped.
  */
 export const FEEL_PRESETS: readonly FeelPreset[] = [
-  { id: 'sharp', name: N_('Crisp'), hint: N_('No delay at all. The view may tremble a little when you move very slowly.'), set: { smoothingMs: 0, smoothingFadeRate: 0, carryMs: 300, curve: 1 } },
-  { id: 'balanced', name: N_('Balanced'), hint: N_('Smooth when you move slowly, no delay when you turn. Try this one first.'), set: { smoothingMs: 12, smoothingFadeRate: 40, carryMs: 300, curve: 1 } },
-  { id: 'smooth', name: N_('Smooth'), hint: N_('The old default. Always smooth, but it starts a little late when you begin to turn and runs on for about 0.1 s after your hand stops.'), set: { smoothingMs: 12, smoothingFadeRate: 0, carryMs: 300, curve: 1 } },
+  { id: 'sharp', name: N_('Crisp'), hint: N_('No delay at all; what the page starts with. The view may tremble a little when you move very slowly.'), set: { smoothingMs: 0, smoothingFadeRate: 0, carryMs: 100, curve: 1 } },
+  { id: 'balanced', name: N_('Balanced'), hint: N_('Smooth when you move slowly, no delay when you turn.'), set: { smoothingMs: 12, smoothingFadeRate: 40, carryMs: 100, curve: 1 } },
+  { id: 'smooth', name: N_('Smooth'), hint: N_('Always smooth, but it starts a little late when you begin to turn and runs on for about 0.1 s after your hand stops.'), set: { smoothingMs: 12, smoothingFadeRate: 0, carryMs: 100, curve: 1 } },
 ];
 
 /** The preset these values are, or null when they have been changed by hand. */

@@ -6,7 +6,7 @@
 
 import { MappingEngine } from '../src/engine/engine.ts';
 import { describeKnobs, ROUND_1, TrialMeter } from '../src/engine/feel-study.ts';
-import { defaultProfile, gtaProfile, parseProfileText, PRESETS, validateProfile, type Profile } from '../src/engine/profile.ts';
+import { consoleProfile, defaultProfile, gtaProfile, parseProfileText, PRESETS, validateProfile, type Profile } from '../src/engine/profile.ts';
 import { BUTTON, BUTTON_NAMES, emptyPadState, type VirtualPadState } from '../src/engine/types.ts';
 import { FpsGame, defaultGameSettings } from '../src/testbed/fps.ts';
 import { applyMeasuredCalibration, measureCalibration, type GameFactory } from '../src/testbed/measure.ts';
@@ -44,7 +44,8 @@ const fps = new FpsGame(defaultGameSettings());
 const tps = new TpsGame(defaultTpsSettings());
 /** The test game the readouts refer to. In console mode there is no game, so this is only a placeholder. */
 const active = (): FpsGame | TpsGame => (mode === 'tps' ? tps : fps);
-const presetProfile = (m: Mode): Profile => (m === 'tps' ? gtaProfile() : defaultProfile());
+// The console starts from the measured game and the chosen feel; the test beds from their own plain presets.
+const presetProfile = (m: Mode): Profile => (m === 'tps' ? gtaProfile() : m === 'console' ? consoleProfile() : defaultProfile());
 
 const client = new BridgeClient();
 const player = new VideoPlayer(document.getElementById('game') as HTMLCanvasElement);
@@ -227,7 +228,7 @@ export function setMode(next: Mode, loadPreset: boolean): void {
   const from = mode;
   mode = next;
   // Coming back to the console from a test bed: the console's own profile again, not the test bed's preset.
-  if (next === 'console' && from !== 'console') applyProfile(workingProfile() ?? defaultProfile());
+  if (next === 'console' && from !== 'console') applyProfile(workingProfile() ?? consoleProfile());
   $<HTMLElement>('fpsSettings').hidden = mode !== 'fps';
   $<HTMLElement>('tpsSettings').hidden = mode !== 'tps';
   $<HTMLElement>('hintFps').hidden = mode !== 'fps';
@@ -1760,15 +1761,27 @@ async function runE2e(): Promise<void> {
     await sleep(50);
     check('the stats button opens the connection panel', !$<HTMLElement>('statsPanel').hidden && $<HTMLElement>('hudStats').getAttribute('aria-pressed') === 'true');
     click('hudStats');
-    // The mouse feel: a panel of its own on the left, the starting points and sliders change the profile the settings page shows.
+    // The mouse feel: in a card beside the picture (to be changed with the game in view), and in a panel of its own on the left
+    // over the picture (for full screen); the starting points and sliders change the profile the settings page shows.
+    check('the mouse feel is in its card beside the picture while its panel is closed', $<HTMLElement>('feelSlot').contains($<HTMLElement>('qSens')));
+    const tab = (pane: string): HTMLButtonElement => document.querySelector<HTMLButtonElement>(`[role="tab"][aria-controls="${pane}"]`)!;
+    tab('feelTabFine').click();
+    check('the "Fine-tune" tab shows the sliders and hides the presets', !$<HTMLElement>('feelTabFine').hidden && $<HTMLElement>('feelTabPresets').hidden && tab('feelTabFine').getAttribute('aria-selected') === 'true');
+    tab('feelTabPresets').click();
+    check('and "Presets" the other way round', $<HTMLElement>('feelTabFine').hidden && !$<HTMLElement>('feelTabPresets').hidden);
+    tab('sideTabRoute').click();
+    check('the PS5 card shows one part at a time: the route', !$<HTMLElement>('sideTabRoute').hidden && $<HTMLElement>('sideTabConsole').hidden && $<HTMLElement>('sideTabOpts').hidden);
+    tab('sideTabConsole').click();
+    check('and back to the console', !$<HTMLElement>('sideTabConsole').hidden && $<HTMLElement>('sideTabRoute').hidden);
     click('hudFeel');
     await sleep(50);
     check('the mouse feel button opens its panel, in the place of the others on the left', !$<HTMLElement>('feelPanel').hidden && $<HTMLElement>('statsPanel').hidden && $<HTMLElement>('hudFeel').getAttribute('aria-pressed') === 'true');
-    const sensBefore = profile.mouse.degPerCount;
+    check('and the controls are in the panel now', $<HTMLElement>('feelPanelSlot').contains($<HTMLElement>('qSens')) && !$<HTMLElement>('feelSlot').contains($<HTMLElement>('qSens')));
+    const feelWas = mouseFeel.read();
     const sharp = document.querySelector<HTMLButtonElement>('#feelPresets [data-preset="sharp"]');
     sharp?.click();
-    check('"Crisp" takes away the smoothing', profile.mouse.smoothingMs === 0 && profile.mouse.smoothingFadeRate === 0 && profile.mouse.carryMs === 300 && sharp?.getAttribute('aria-pressed') === 'true', `${profile.mouse.smoothingMs} ${profile.mouse.carryMs}`);
-    check('and the settings page shows the same numbers', $<HTMLInputElement>('smoothingMs').value === '0' && $<HTMLInputElement>('carryMs').value === '300');
+    check('"Crisp" takes away the smoothing', profile.mouse.smoothingMs === 0 && profile.mouse.smoothingFadeRate === 0 && profile.mouse.carryMs === 100 && sharp?.getAttribute('aria-pressed') === 'true', `${profile.mouse.smoothingMs} ${profile.mouse.carryMs}`);
+    check('and the settings page shows the same numbers', $<HTMLInputElement>('smoothingMs').value === '0' && $<HTMLInputElement>('carryMs').value === '100');
     const qs = $<HTMLInputElement>('qSens');
     qs.value = '0.07';
     qs.dispatchEvent(new Event('input'));
@@ -1776,8 +1789,8 @@ async function runE2e(): Promise<void> {
     document.querySelector<HTMLButtonElement>('#feelPresets [data-preset="balanced"]')?.click();
     check('"Balanced" fades the smoothing out with speed, and the settings page shows it', profile.mouse.smoothingMs === 12 && profile.mouse.smoothingFadeRate === 40 && $<HTMLInputElement>('smoothingFadeRate').value === '40' && $<HTMLInputElement>('qFade').value === '40');
     document.querySelector<HTMLButtonElement>('#feelPresets [data-preset="smooth"]')?.click();
-    mouseFeel.set({ degPerCount: sensBefore });
-    check('the feel can be put back as it was', profile.mouse.smoothingMs === 12 && profile.mouse.smoothingFadeRate === 0 && profile.mouse.carryMs === 300 && profile.mouse.degPerCount === sensBefore);
+    mouseFeel.set(feelWas);
+    check('the feel can be put back as it was', JSON.stringify(mouseFeel.read()) === JSON.stringify(feelWas), JSON.stringify(mouseFeel.read()));
     const delayBtn = (v: string): HTMLButtonElement => document.querySelector<HTMLButtonElement>(`#feelDelay [data-playout="${v}"]`)!;
     delayBtn('immediate').click();
     check('"Lowest delay" in the panel is the same choice as in the options', $<HTMLSelectElement>('playoutMode').value === 'immediate' && player.playout.mode === 'immediate' && delayBtn('immediate').getAttribute('aria-pressed') === 'true' && delayBtn('smooth').getAttribute('aria-pressed') === 'false');
@@ -1800,6 +1813,7 @@ async function runE2e(): Promise<void> {
     calApply.hidden = applyWas;
     click('hudFeel');
     check('the panel closes with its button', $<HTMLElement>('feelPanel').hidden);
+    check('and the controls go back to their card', $<HTMLElement>('feelSlot').contains($<HTMLElement>('qSens')));
 
     // The study of the feel: candidates one after another, a score for each, kept here and on the server. Nothing in this page can lock
     // the mouse, so the time with it in the game's hands is given to the meter by hand.

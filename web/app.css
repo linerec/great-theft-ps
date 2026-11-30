@@ -120,6 +120,16 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .card > .btn.primary, .card > .btn.quiet { margin-top: 4px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .consoles { display: grid; gap: 8px; }
+/* Tabs in a card: the PS5 card (console, options, route) and the mouse feel (presets, fine-tune). */
+.ctabs { display: flex; gap: 2px; padding: 3px; margin-bottom: 12px; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; }
+.ctabs [role="tab"] { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; font-size: .8rem; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 9px; padding: 7px 4px; cursor: pointer; white-space: nowrap; }
+.ctabs [role="tab"][aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-s); }
+.ctabs [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tab-pane { display: grid; gap: 8px; }
+.tab-pane[hidden], .feel [role="tabpanel"][hidden] { display: none; }
+.tab-tools { display: flex; justify-content: flex-end; margin-bottom: -4px; }
+#feelBody .ctabs { margin: 2px 0 0; }
+.card .feel-cal { border-top-color: var(--line); }
 .console { text-align: left; font: inherit; color: inherit; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: grid; gap: 4px; transition: border-color .15s, transform .1s; }
 .console:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 .console:active { transform: scale(.99); }

@@ -33,6 +33,8 @@ export const KO_PAGE: Record<string, string> = {
   'Play time': '플레이 시간',
   'To change it, go to <b>Settings → Input mapping</b>': '바꾸려면 <b>설정 → 입력 매핑</b>',
   'Mouse feel': '마우스 느낌',
+  'Presets': '프리셋',
+  'Fine-tune': '세부 설정',
   'Pick a feel': '느낌 고르기',
   'Screen delay': '화면 지연',
   'How the picture is shown': '화면 표시 방식',

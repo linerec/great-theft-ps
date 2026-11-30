@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { MappingEngine } from '../src/engine/engine.ts';
+import { consoleProfile, defaultProfile, parseProfileText, validateProfile, type Profile } from '../src/engine/profile.ts';
+
+/** The largest right-stick deflection while the mouse turns at `degPerSecond` for half a second. */
+function stickFor(profile: Profile, degPerSecond: number): number {
+  const engine = new MappingEngine(profile);
+  const counts = (degPerSecond * 0.004) / profile.mouse.degPerCount;
+  let most = 0;
+  for (let i = 0; i < 125; i++) {
+    engine.mouseMove(counts, 0);
+    most = Math.max(most, Math.abs(engine.tick(0.004).rightX));
+  }
+  return most;
+}
+
+describe('the profile the page starts with for a console', () => {
+  it('is a valid profile that survives being saved and read back', () => {
+    const p = consoleProfile();
+    const checked = validateProfile(p);
+    assert.ok(checked.ok, checked.ok ? '' : checked.errors.join('; '));
+    const back = parseProfileText(JSON.stringify(p));
+    assert.ok(back.ok, back.ok ? '' : back.errors.join('; '));
+    assert.deepEqual(back.profile, p);
+  });
+
+  it("gets an ordinary turn past GTA V's measured dead zone, where the generic profile stayed inside it", () => {
+    // 45 deg/s is an ordinary turn of the hand. GTA V does not move the camera below 0.37 of the stick (measured).
+    assert.ok(stickFor(defaultProfile(), 45) < 0.37, 'the generic profile: the view did not move (the reported fault)');
+    assert.ok(stickFor(consoleProfile(), 45) > 0.37);
+  });
+
+  it('has the feel the owner chose: no smoothing, a short carry-over, no ramp on keys', () => {
+    const p = consoleProfile();
+    assert.equal(p.mouse.smoothingMs, 0);
+    assert.equal(p.mouse.carryMs, 100);
+    assert.equal(p.keys.rampUpMs, 0);
+    assert.equal(p.mouse.degPerCount, 0.053);
+  });
+
+  it('leaves the generic profile as it was (the tests and the practice range build on it)', () => {
+    assert.equal(defaultProfile().inGame.innerDeadzone, 0.1);
+    assert.equal(defaultProfile().calibration.horizontal, null);
+  });
+});

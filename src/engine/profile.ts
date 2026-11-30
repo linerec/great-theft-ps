@@ -407,6 +407,32 @@ export function shooterProfile(): Profile {
   return p;
 }
 
+/**
+ * What the page starts with for a real console: the general layout, GTA V's response as measured on the PS5, and the feel
+ * the owner chose after trying it there (2026-11-29, docs/status-and-next.md). `defaultProfile` stays a plain, generic
+ * game, because the tests and the practice range build on it.
+ *  - The game: the camera does not move below 0.37 of the stick and then speeds up steeply. The degrees rest on an assumed
+ *    field of view (the full turn was not recognised) and GTA's look acceleration is inside them. With the old guess (0.10
+ *    and a straight line to 360 deg/s) an ordinary turn asked for a stick inside the dead zone, and the view did not move.
+ *    For another game, run "Auto-calibrate to the game".
+ *  - The feel: no smoothing (no delay); a short carry-over, because 300 ms made a quick swipe run on well past where the
+ *    hand stopped against the game's slow full-stick turn; no ramp on a key's stick direction (felt as a delay in walking
+ *    off); and the sensitivity the owner settled on.
+ */
+export function consoleProfile(): Profile {
+  const p = defaultProfile();
+  p.inGame.innerDeadzone = 0.37;
+  p.inGame.maxTurnRateAtFullStick = 68;
+  p.inGame.verticalRateRatio = 0.7;
+  p.calibration.horizontal = [[0, 0], [0.37, 0], [0.4, 1.1], [0.5, 4.6], [0.6, 10.1], [0.7, 19.8], [0.8, 38.1], [0.9, 53.2], [1, 68.4]];
+  p.mouse.degPerCount = 0.053;
+  p.mouse.smoothingMs = 0;
+  p.mouse.smoothingFadeRate = 0;
+  p.mouse.carryMs = 100;
+  p.keys.rampUpMs = 0;
+  return p;
+}
+
 /** The presets a person can start from. The names are sentences for t(): the page shows them in its language. */
 export const PRESETS: ReadonlyArray<{ id: string; name: string; make: () => Profile }> = [
   { id: 'default', name: N_('Default (general)'), make: defaultProfile },

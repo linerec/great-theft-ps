@@ -139,36 +139,8 @@
 
             <div id="feelPanel" class="panel panel-left feel" hidden>
               <div class="panel-head"><h3 data-i18n>Mouse feel</h3><button class="icon-btn small" type="button" data-close="feelPanel" data-i18n-attr="aria-label" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-              <div id="feelPresets" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Pick a feel"></div>
-              <p id="feelHint" class="muted small"></p>
-              <div class="feel-delay">
-                <div class="feel-delay-head"><span data-i18n>Screen delay</span><output id="q_delay">-</output></div>
-                <div id="feelDelay" class="seg" role="group" data-i18n-attr="aria-label" aria-label="How the picture is shown">
-                  <button type="button" data-playout="smooth" data-i18n>Smooth</button>
-                  <button type="button" data-playout="balanced" data-i18n>Balanced</button>
-                  <button type="button" data-playout="immediate" data-i18n>Minimum delay</button>
-                </div>
-                <p class="muted small" data-i18n>Aiming is the most sensitive to delay. If the picture sometimes hitches, go up one step.</p>
-              </div>
-              <label><span data-i18n>Sensitivity</span> <output id="q_sens"></output>
-                <input id="qSens" type="range" min="0.005" max="0.3" step="0.001">
-              </label>
-              <label data-i18n-attr="title" title="Higher values make movement smoother but slower to follow."><span data-i18n>Smoothness (ms)</span> <output id="q_smooth"></output>
-                <input id="qSmooth" type="range" min="0" max="60" step="1">
-              </label>
-              <label data-i18n-attr="title" title="When turning fast, smoothing only adds delay, so from half of this speed (°/s) the smoothness fades and at this speed it is gone. At 0, every speed gets the same smoothness."><span data-i18n>Release smoothness at speed (°/s)</span> <output id="q_fade"></output>
-                <input id="qFade" type="range" min="0" max="200" step="5">
-              </label>
-              <label data-i18n-attr="title" title="When your hand moves faster than the game can turn, this is the longest time the angle that could not be turned keeps turning after you stop. It has no effect on movement at a normal speed; at 0, the faster you swing, the less you turn."><span data-i18n>Fast-swing carry-over (ms)</span> <output id="q_carry"></output>
-                <input id="qCarry" type="range" min="0" max="600" step="20">
-              </label>
-              <p class="muted small" data-i18n>While the mouse is locked: <kbd>PageUp</kbd> <kbd>PageDown</kbd> sensitivity, <kbd>Home</kbd> change feel</p>
-              <div class="feel-cal">
-                <button id="feelCal" class="btn small" type="button" data-i18n>Auto-calibrate to the game</button>
-                <button id="feelCalStop" class="btn small" type="button" hidden data-i18n>Stop</button>
-                <button id="feelCalApply" class="btn small primary" type="button" hidden data-i18n>Apply to profile</button>
-                <p id="feelCalStatus" class="muted small" data-i18n>The view turns by itself for about 40 seconds. Do it in an open area, not inside a car or while the scene is changing. Keyboard and mouse are ignored meanwhile.</p>
-              </div>
+              <!-- The controls live in the card beside the picture; while this panel is open they are here (full screen). -->
+              <div id="feelPanelSlot"></div>
             </div>
 
             <!-- The study of the mouse feel: its body is drawn by study-ui.ts (it changes with every step), the head is here. -->
@@ -210,82 +182,127 @@
         </section>
 
         <aside class="side">
-          <section class="card" aria-labelledby="h-console">
-            <div class="card-head">
-              <h2 id="h-console" data-i18n>My PS5</h2>
-              <button id="ps5Refresh" class="icon-btn small" type="button" data-i18n-attr="aria-label title" aria-label="Refresh" title="Refresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+          <section class="card" aria-label="PS5">
+            <!-- One card with tabs, so that the mouse feel under it stays in sight beside the picture. -->
+            <div class="ctabs" role="tablist" data-tabs="side" aria-label="PS5">
+              <button type="button" role="tab" aria-controls="sideTabConsole" data-i18n>My PS5</button>
+              <button type="button" role="tab" aria-controls="sideTabOpts" data-i18n>Connection options</button>
+              <button type="button" role="tab" aria-controls="sideTabRoute" data-i18n>Connection route</button>
             </div>
-            <div id="ps5Consoles" class="consoles"></div>
-            <ol id="ps5Steps" class="steps" data-i18n-attr="aria-label" aria-label="Setup steps"></ol>
-            <button id="ps5Cta" class="btn primary" type="button" data-i18n>Loading…</button>
-            <p id="ps5CtaNote" class="muted small"></p>
-            <p id="ps5Msg" class="callout" role="status" hidden></p>
-            <button id="addConsole" class="btn ghost small" type="button" data-i18n>+ Add console</button>
-          </section>
-
-          <section class="card" aria-labelledby="h-opts">
-            <div class="card-head"><h2 id="h-opts" data-i18n>Connection options</h2></div>
-            <div id="optSlot" data-i18n-attr="data-note" data-note="While connected, change these in the ⚙ panel over the picture.">
-              <!-- These move into the player's panel while it plays (so they are in reach in full screen), and back. -->
-              <div id="connOptions" class="opts">
-                <div class="opt">
-                  <label for="qualityPreset" data-i18n>Quality</label>
-                  <select id="qualityPreset">
-                    <option value="saver" data-i18n>Data saver</option>
-                    <option value="balanced" selected data-i18n>Balanced</option>
-                    <option value="low-latency" data-i18n>Low latency</option>
-                    <option value="quality" data-i18n>High quality</option>
-                  </select>
-                  <span id="qualityNote" class="muted small"></span>
-                  <span class="muted small" data-i18n>Changing this while connected briefly disconnects, then reconnects at the new quality.</span>
+            <div id="sideTabConsole" class="tab-pane" role="tabpanel">
+              <div class="tab-tools"><button id="ps5Refresh" class="icon-btn small" type="button" data-i18n-attr="aria-label title" aria-label="Refresh" title="Refresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
+              <div id="ps5Consoles" class="consoles"></div>
+              <ol id="ps5Steps" class="steps" data-i18n-attr="aria-label" aria-label="Setup steps"></ol>
+              <button id="ps5Cta" class="btn primary" type="button" data-i18n>Loading…</button>
+              <p id="ps5CtaNote" class="muted small"></p>
+              <p id="ps5Msg" class="callout" role="status" hidden></p>
+              <button id="addConsole" class="btn ghost small" type="button" data-i18n>+ Add console</button>
+            </div>
+            <div id="sideTabOpts" class="tab-pane" role="tabpanel" hidden>
+              <div id="optSlot" data-i18n-attr="data-note" data-note="While connected, change these in the ⚙ panel over the picture.">
+                <!-- These move into the player's panel while it plays (so they are in reach in full screen), and back. -->
+                <div id="connOptions" class="opts">
+                  <div class="opt">
+                    <label for="qualityPreset" data-i18n>Quality</label>
+                    <select id="qualityPreset">
+                      <option value="saver" data-i18n>Data saver</option>
+                      <option value="balanced" selected data-i18n>Balanced</option>
+                      <option value="low-latency" data-i18n>Low latency</option>
+                      <option value="quality" data-i18n>High quality</option>
+                    </select>
+                    <span id="qualityNote" class="muted small"></span>
+                    <span class="muted small" data-i18n>Changing this while connected briefly disconnects, then reconnects at the new quality.</span>
+                  </div>
+                  <div class="opt" data-i18n-attr="title" title="Smooth: frames are shown at a steady beat, delayed only by the lag seen in the last minute, so late frames do not look like stalls. Balanced: the same, but delayed less. Minimum delay: frames are shown as they arrive.">
+                    <label for="playoutMode" data-i18n>Display mode</label>
+                    <select id="playoutMode">
+                      <option value="smooth" selected data-i18n>Smooth (up to +100ms)</option>
+                      <option value="balanced" data-i18n>Balanced (up to +50ms)</option>
+                      <option value="immediate" data-i18n>Minimum delay</option>
+                    </select>
+                  </div>
+                  <div class="opt opt-sound" data-i18n-attr="title" title="Plays the PS5's sound (Opus) on this page. If the browser cannot decode it, the reason is shown below. iPhone needs iOS 26 or later; the sound is set to play even with the silent switch on, but if you hear nothing, check the switch and the volume.">
+                    <label class="switch"><input id="soundToggle" type="checkbox" checked><span data-i18n>Sound</span></label>
+                    <input id="volume" class="range" type="range" min="0" max="100" step="1" value="100" data-i18n-attr="aria-label" aria-label="Volume">
+                    <span id="soundNote" class="muted small"></span>
+                  </div>
+                  <div class="opt" data-i18n-attr="title" title="If it is not locked, this connection is handed over automatically when Great Theft P.S on another of your devices tries to connect to this PS5. If it is locked, it is not handed over. This rule only works between copies of Great Theft P.S with the same registration, not with the official app or chiaki.">
+                    <label class="switch"><input id="lockToggle" type="checkbox"><span data-i18n>Lock so other devices cannot take over</span></label>
+                  </div>
+                  <div class="opt" data-i18n-attr="title" title="Shows a virtual pad on screen that you control with your fingers. Once connected, the picture fills the screen and the buttons appear over it. It turns on automatically on phones.">
+                    <label class="switch"><input id="touchToggle" type="checkbox"><span data-i18n>Touch pad (play with your fingers)</span></label>
+                  </div>
+                  <details class="look">
+                  <summary data-i18n>Picture look</summary>
+                  <div class="opt">
+                    <label for="fitMode" data-i18n>Fit</label>
+                    <select id="fitMode">
+                      <option value="contain" data-i18n>Keep aspect ratio (with margins)</option>
+                      <option value="cover" data-i18n>Fill (edges cropped)</option>
+                      <option value="fill" data-i18n>Stretch to fill</option>
+                    </select>
+                  </div>
+                  <label class="slider"><span data-i18n>Brightness</span> <output id="o_lookBrightness"></output><input id="lookBrightness" class="range" type="range" min="50" max="150" step="5"></label>
+                  <label class="slider"><span data-i18n>Contrast</span> <output id="o_lookContrast"></output><input id="lookContrast" class="range" type="range" min="50" max="150" step="5"></label>
+                  <label class="slider"><span data-i18n>Saturation</span> <output id="o_lookSaturation"></output><input id="lookSaturation" class="range" type="range" min="0" max="200" step="5"></label>
+                  <button id="lookReset" class="btn ghost small" type="button" data-i18n>Reset picture look</button>
+                  </details>
                 </div>
-                <div class="opt" data-i18n-attr="title" title="Smooth: frames are shown at a steady beat, delayed only by the lag seen in the last minute, so late frames do not look like stalls. Balanced: the same, but delayed less. Minimum delay: frames are shown as they arrive.">
-                  <label for="playoutMode" data-i18n>Display mode</label>
-                  <select id="playoutMode">
-                    <option value="smooth" selected data-i18n>Smooth (up to +100ms)</option>
-                    <option value="balanced" data-i18n>Balanced (up to +50ms)</option>
-                    <option value="immediate" data-i18n>Minimum delay</option>
-                  </select>
-                </div>
-                <div class="opt opt-sound" data-i18n-attr="title" title="Plays the PS5's sound (Opus) on this page. If the browser cannot decode it, the reason is shown below. iPhone needs iOS 26 or later; the sound is set to play even with the silent switch on, but if you hear nothing, check the switch and the volume.">
-                  <label class="switch"><input id="soundToggle" type="checkbox" checked><span data-i18n>Sound</span></label>
-                  <input id="volume" class="range" type="range" min="0" max="100" step="1" value="100" data-i18n-attr="aria-label" aria-label="Volume">
-                  <span id="soundNote" class="muted small"></span>
-                </div>
-                <div class="opt" data-i18n-attr="title" title="If it is not locked, this connection is handed over automatically when Great Theft P.S on another of your devices tries to connect to this PS5. If it is locked, it is not handed over. This rule only works between copies of Great Theft P.S with the same registration, not with the official app or chiaki.">
-                  <label class="switch"><input id="lockToggle" type="checkbox"><span data-i18n>Lock so other devices cannot take over</span></label>
-                </div>
-                <div class="opt" data-i18n-attr="title" title="Shows a virtual pad on screen that you control with your fingers. Once connected, the picture fills the screen and the buttons appear over it. It turns on automatically on phones.">
-                  <label class="switch"><input id="touchToggle" type="checkbox"><span data-i18n>Touch pad (play with your fingers)</span></label>
-                </div>
-                <details class="look">
-                <summary data-i18n>Picture look</summary>
-                <div class="opt">
-                  <label for="fitMode" data-i18n>Fit</label>
-                  <select id="fitMode">
-                    <option value="contain" data-i18n>Keep aspect ratio (with margins)</option>
-                    <option value="cover" data-i18n>Fill (edges cropped)</option>
-                    <option value="fill" data-i18n>Stretch to fill</option>
-                  </select>
-                </div>
-                <label class="slider"><span data-i18n>Brightness</span> <output id="o_lookBrightness"></output><input id="lookBrightness" class="range" type="range" min="50" max="150" step="5"></label>
-                <label class="slider"><span data-i18n>Contrast</span> <output id="o_lookContrast"></output><input id="lookContrast" class="range" type="range" min="50" max="150" step="5"></label>
-                <label class="slider"><span data-i18n>Saturation</span> <output id="o_lookSaturation"></output><input id="lookSaturation" class="range" type="range" min="0" max="200" step="5"></label>
-                <button id="lookReset" class="btn ghost small" type="button" data-i18n>Reset picture look</button>
-                </details>
               </div>
             </div>
+            <div id="sideTabRoute" class="tab-pane" role="tabpanel" hidden>
+              <div class="tab-tools"><button id="routeMore" class="btn ghost small" type="button" data-i18n>Show all routes</button></div>
+              <p class="route-name"><strong id="routeName"></strong></p>
+              <p id="routeReason" class="muted small"></p>
+              <div id="routeDiagram"></div>
+              <p id="routeStatus" class="muted small"></p>
+            </div>
           </section>
 
-          <section class="card" aria-labelledby="h-route">
-            <div class="card-head">
-              <h2 id="h-route" data-i18n>Connection route</h2>
-              <button id="routeMore" class="btn ghost small" type="button" data-i18n>Show all routes</button>
+          <section class="card" aria-labelledby="h-feel">
+            <div class="card-head"><h2 id="h-feel" data-i18n>Mouse feel</h2></div>
+            <div id="feelSlot">
+              <div id="feelBody" class="feel">
+                <label><span data-i18n>Sensitivity</span> <output id="q_sens"></output>
+                  <input id="qSens" type="range" min="0.005" max="0.3" step="0.001">
+                </label>
+                <div class="ctabs" role="tablist" data-tabs="feel" data-i18n-attr="aria-label" aria-label="Mouse feel">
+                  <button type="button" role="tab" aria-controls="feelTabPresets" data-i18n>Presets</button>
+                  <button type="button" role="tab" aria-controls="feelTabFine" data-i18n>Fine-tune</button>
+                </div>
+                <div id="feelTabPresets" class="feel" role="tabpanel">
+                  <div id="feelPresets" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Pick a feel"></div>
+                  <p id="feelHint" class="muted small"></p>
+                  <div class="feel-delay">
+                    <div class="feel-delay-head"><span data-i18n>Screen delay</span><output id="q_delay">-</output></div>
+                    <div id="feelDelay" class="seg" role="group" data-i18n-attr="aria-label" aria-label="How the picture is shown">
+                      <button type="button" data-playout="smooth" data-i18n>Smooth</button>
+                      <button type="button" data-playout="balanced" data-i18n>Balanced</button>
+                      <button type="button" data-playout="immediate" data-i18n>Minimum delay</button>
+                    </div>
+                    <p class="muted small" data-i18n>Aiming is the most sensitive to delay. If the picture sometimes hitches, go up one step.</p>
+                  </div>
+                </div>
+                <div id="feelTabFine" class="feel" role="tabpanel" hidden>
+                  <label data-i18n-attr="title" title="Higher values make movement smoother but slower to follow."><span data-i18n>Smoothness (ms)</span> <output id="q_smooth"></output>
+                    <input id="qSmooth" type="range" min="0" max="60" step="1">
+                  </label>
+                  <label data-i18n-attr="title" title="When turning fast, smoothing only adds delay, so from half of this speed (°/s) the smoothness fades and at this speed it is gone. At 0, every speed gets the same smoothness."><span data-i18n>Release smoothness at speed (°/s)</span> <output id="q_fade"></output>
+                    <input id="qFade" type="range" min="0" max="200" step="5">
+                  </label>
+                  <label data-i18n-attr="title" title="When your hand moves faster than the game can turn, this is the longest time the angle that could not be turned keeps turning after you stop. It has no effect on movement at a normal speed; at 0, the faster you swing, the less you turn."><span data-i18n>Fast-swing carry-over (ms)</span> <output id="q_carry"></output>
+                    <input id="qCarry" type="range" min="0" max="600" step="20">
+                  </label>
+                  <div class="feel-cal">
+                    <button id="feelCal" class="btn small" type="button" data-i18n>Auto-calibrate to the game</button>
+                    <button id="feelCalStop" class="btn small" type="button" hidden data-i18n>Stop</button>
+                    <button id="feelCalApply" class="btn small primary" type="button" hidden data-i18n>Apply to profile</button>
+                    <p id="feelCalStatus" class="muted small" data-i18n>The view turns by itself for about 40 seconds. Do it in an open area, not inside a car or while the scene is changing. Keyboard and mouse are ignored meanwhile.</p>
+                  </div>
+                </div>
+                <p class="muted small" data-i18n>While the mouse is locked: <kbd>PageUp</kbd> <kbd>PageDown</kbd> sensitivity, <kbd>Home</kbd> change feel</p>
+              </div>
             </div>
-            <p class="route-name"><strong id="routeName"></strong></p>
-            <p id="routeReason" class="muted small"></p>
-            <div id="routeDiagram"></div>
-            <p id="routeStatus" class="muted small"></p>
           </section>
         </aside>
       </div>

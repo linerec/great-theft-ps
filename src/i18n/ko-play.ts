@@ -20,11 +20,11 @@ export const KO_PLAY: Record<string, string> = {
 
   // web/mouse-feel.ts
   'Crisp': '또렷하게',
-  'No delay at all. The view may tremble a little when you move very slowly.': '지연이 전혀 없습니다. 아주 천천히 움직일 때 시점이 조금 떨릴 수 있습니다.',
+  'No delay at all; what the page starts with. The view may tremble a little when you move very slowly.': '지연이 전혀 없습니다. 처음 열면 이 설정입니다. 아주 천천히 움직일 때 시점이 조금 떨릴 수 있습니다.',
   'Balanced': '균형',
-  'Smooth when you move slowly, no delay when you turn. Try this one first.': '천천히 움직일 땐 부드럽게, 돌릴 땐 지연 없이. 먼저 써 보기를 권합니다.',
+  'Smooth when you move slowly, no delay when you turn.': '천천히 움직일 땐 부드럽게, 돌릴 땐 지연 없이.',
   'Smooth': '부드럽게',
-  'The old default. Always smooth, but it starts a little late when you begin to turn and runs on for about 0.1 s after your hand stops.': '기존 기본값. 항상 부드럽지만, 돌리기 시작할 때 조금 늦고 손을 멈춘 뒤에도 0.1초쯤 더 돕니다.',
+  'Always smooth, but it starts a little late when you begin to turn and runs on for about 0.1 s after your hand stops.': '항상 부드럽지만, 돌리기 시작할 때 조금 늦고 손을 멈춘 뒤에도 0.1초쯤 더 돕니다.',
 
   // web/player-ui.ts
   'Full screen. Esc releases the mouse; hold it to leave full screen.': '전체 화면 중입니다. Esc는 마우스를 풀고, 길게 누르면 전체 화면이 꺼집니다.',

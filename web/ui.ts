@@ -24,6 +24,42 @@ export function save(key: string, value: string): void {
   }
 }
 
+// ------------------------------------------------------------------ tabs
+
+/**
+ * Tabs in a card: each `[role=tab]` in `list` shows the element its `aria-controls` names and hides the others. The tab
+ * chosen last is remembered per list (`data-tabs`), so a card opens on the part the person was using. Arrow keys move
+ * between the tabs, as a tab list is expected to. Returns the way to choose a tab from code.
+ */
+export function wireTabs(list: HTMLElement): (index: number) => void {
+  const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const key = `gtp.tab.${list.dataset.tabs ?? ''}`;
+  const choose = (index: number, focus = false): void => {
+    const i = Math.max(0, Math.min(tabs.length - 1, index));
+    tabs.forEach((tab, k) => {
+      const on = k === i;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      const pane = document.getElementById(tab.getAttribute('aria-controls') ?? '');
+      if (pane) pane.hidden = !on;
+    });
+    if (focus) tabs[i]?.focus();
+    save(key, String(i));
+  };
+  tabs.forEach((tab, k) => {
+    tab.addEventListener('click', () => choose(k));
+    tab.addEventListener('keydown', (e) => {
+      const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (step === 0) return;
+      e.preventDefault();
+      choose((k + step + tabs.length) % tabs.length, true);
+    });
+  });
+  const kept = Number(saved(key, '0'));
+  choose(Number.isInteger(kept) ? kept : 0);
+  return (index) => choose(index);
+}
+
 // ------------------------------------------------------------------ toasts
 
 export type ToastKind = 'info' | 'ok' | 'warn' | 'err';

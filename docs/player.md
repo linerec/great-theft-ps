@@ -6,8 +6,10 @@ What the page does around the picture, where it lives, and how far each part has
 
 **Before the stream.** The picture area shows the console (its name, "On" or "Rest mode"), and one big button in the middle:
 "Connect" or "Wake and connect". While it connects the icon breathes and a line says what is happening; when the stream ends the
-reason is written in words and the button says "Reconnect". The cards beside it keep the list of consoles, the steps, the
-connection options and the route.
+reason is written in words and the button says "Reconnect". Beside it are two cards. The first has three tabs: my PS5 (the
+list of consoles and the steps), the connection options, and the route. The second is the mouse feel (below), so that it can be
+changed with the game in view; it has the sensitivity on top and two tabs, the presets (with the picture delay) and fine-tune
+(the sliders and the measuring of the game). The tab chosen last is remembered (`gtp.tab.side`, `gtp.tab.feel`).
 
 **While it plays.** Over the picture, shown when the mouse moves and gone after about three seconds of quiet:
 
@@ -43,11 +45,15 @@ keyboard is locked and most of those reach the game too.
 (no layout binds them): `PageUp` / `PageDown` raise and lower the mouse sensitivity by 6 % and say the new value in a toast,
 `Home` goes to the next starting point of the mouse feel.
 
-**Mouse feel** (the mouse button in the bar, or `G`). A panel with three starting points, a choice of how the picture is
+**Mouse feel** (the card beside the picture; in full screen the mouse button in the bar, or `G`, opens it as a panel over the
+picture, and the controls move into it and back). Three starting points, a choice of how the picture is
 shown with the delay it has now, and sliders, so that what a mouse feels like can be tried and compared in the game
-instead of read about in the settings. The starting points differ in the low-pass filter only: "Crisp" none, "Balanced" 12 ms
-that fades out between 20 and 40 degrees a second (`mouse.smoothingFadeRate`), "Smooth" 12 ms at every speed (what the
-profile always had). The sliders are the sensitivity, the filter, where it fades out and the carry-over; the profile is what
+instead of read about in the settings. The starting points differ in the low-pass filter only: "Crisp" none (what the page
+starts with for a console, chosen by the owner in GTA V on 2026-11-29), "Balanced" 12 ms that fades out between 20 and 40
+degrees a second (`mouse.smoothingFadeRate`), "Smooth" 12 ms at every speed; all three carry over 100 ms. A new browser starts
+from `consoleProfile()`: GTA V's measured response, Crisp, sensitivity 0.053, no ramp on a key's stick direction. Checked by the
+page's self-test in Chrome (the tabs, the move into the panel and back) and looked at with the pretend console; not yet on the
+real console. The sliders are the sensitivity, the filter, where it fades out and the carry-over; the profile is what
 they change, so the settings page and the saved profile show the same numbers. A profile that is already saved keeps its
 values until a starting point is chosen. The panel also starts the measuring of the game's stick response ("Auto-calibrate to the
 game", see `status-and-next.md`) with the game in view, which is where a safe place for the 40 seconds of turning is chosen.

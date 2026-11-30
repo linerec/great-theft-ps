@@ -30,9 +30,11 @@ describe('the first round of candidates', () => {
     assert.equal(round[4]!.kind, 'single');
   });
 
-  it('starts with the three known starting points, which are the ones the panel offers', () => {
+  it("starts with the three known starting points, which are the panel's presets as they were when the round was made", () => {
     assert.deepEqual(round.slice(0, 3).map((c) => c.kind), ['anchor', 'anchor', 'anchor']);
-    const offered = FEEL_PRESETS.map((p) => p.set);
+    // The round is fixed (a rating names its candidate). The panel's presets have since had their carry-over shortened from
+    // 300 to 100 ms (2026-11-29, after the owner tried them in GTA V); apart from that they are the same filters.
+    const offered = FEEL_PRESETS.map((p) => ({ ...p.set, carryMs: 300 }));
     for (const a of ANCHORS) assert.ok(offered.some((o) => knobsEqual(o, a)), `${describeKnobs(a)} is not one of the panel's presets`);
     assert.equal(ANCHORS.length, offered.length);
   });

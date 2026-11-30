@@ -2,13 +2,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { defaultProfile } from '../src/engine/profile.ts';
+import { consoleProfile } from '../src/engine/profile.ts';
 import { FEEL_PRESETS, presetOf, RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, stepSensitivity } from '../web/mouse-feel.ts';
 
 describe('the starting points for the mouse feel', () => {
-  it('include what the profile has always had, so that it can be gone back to', () => {
-    const m = defaultProfile().mouse;
-    assert.equal(presetOf(m), 'smooth');
+  it('include what the page starts with for a console, so that it can be gone back to', () => {
+    assert.equal(presetOf(consoleProfile().mouse), 'sharp');
   });
 
   it('are different from each other, and each is recognised by its own values', () => {
