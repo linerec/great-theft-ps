@@ -11,6 +11,8 @@
 //          --trust-host <name>   the HTTPS name another device reaches the bridge under (see below)
 //          --tls-cert <file> --tls-key <file>   serve HTTPS itself, with the files `tailscale cert <name>` writes
 //          --link-sim <profile>  put a simulated mobile network between the bridge and the page (linksim.ts)
+//          --no-rtc              keep the picture on the WebSocket: do not answer a page's WebRTC offer (rtc/peer.ts)
+//          --rtc-drop <share>    throw away that share (0 to 0.5) of the data channel's datagrams, to try its recovery at a desk
 //          --live                reload the page when a file under web/ or src/ is saved (for developing; npm run dev does it)
 //          --accounts            people log in (see accounts.ts): the owner has no limit, others have minutes per day. Needed for the internet.
 //          --time-zone <name>    where a day ends for those minutes (default: GTP_TIMEZONE or America/New_York)
@@ -183,6 +185,7 @@ const bridge = await startBridge({
   ...(tls ? { tls: { cert: tls.cert, key: tls.key } } : {}),
   ...(phone ? { also: [{ host: phone.host, port, token: args.token?.[0] ?? keptToken(), trustedHosts: [phone.name], tls: { cert: phone.tls.cert, key: phone.tls.key } }] } : {}),
   ...(linkSim ? { linkSim } : {}),
+  ...(args['no-rtc'] ? { rtc: { enabled: false } } : args['rtc-drop'] ? { rtc: { dropOutgoing: Math.min(0.5, Math.max(0, Number(args['rtc-drop'][0]) || 0)) } } : {}),
   ...(accounts ? { accounts } : {}),
   study: new StudyStore(path.join(path.dirname(defaultStorePath()), 'study')),
   settings: new SettingsStore(path.join(path.dirname(defaultStorePath()), 'settings')),

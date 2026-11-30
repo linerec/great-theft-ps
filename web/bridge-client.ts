@@ -2,14 +2,36 @@
 //
 // Browser side of the bridge connection: authentication, pad sending (only when something changed, plus a
 // keepalive), ping/RTT, and input-to-picture latency where the source echoes the input sequence.
+//
+// Once the bridge is ready, the page also offers a WebRTC data channel (UDP; see src/bridge/rtc/peer.ts). When it
+// opens, the picture, the sound, the pads and the pings go that way: a lost packet then costs that packet, where on
+// the WebSocket (TCP) it holds back everything behind it until it is sent again. If the channel does not open within
+// a few seconds, or closes, everything stays on (or goes back to) the WebSocket.
 
-import { decodeAudio, decodePong, decodeVideo, encodePad, encodePing, MSG, type VideoHeader } from '../src/bridge/protocol.ts';
+import { decodeAudio, decodePong, decodeVideo, encodePad, encodePing, MSG, PartAssembler, SoundOrder, type VideoHeader } from '../src/bridge/protocol.ts';
 import { getLang, t } from '../src/i18n/index.ts';
 import type { VirtualPadState } from '../src/engine/types.ts';
 
 export type BridgeState = 'idle' | 'connecting' | 'ready' | 'closed';
 
 const KEEPALIVE_MS = 100;
+const RTC_OPEN_MS = 5000;
+/** Over an open channel something comes at least once a second (a pong, the picture); silence this long means it is gone. */
+const RTC_QUIET_MS = 2500;
+/** After the channel went, it is offered again this much later, a few times per connection. */
+const RTC_RETRY_MS = 3000;
+const RTC_TRIES = 4;
+
+/** Whether this page tries the data channel: on, unless `?rtc=0` or the setting says no. */
+export function rtcWanted(search = typeof location === 'undefined' ? '' : location.search): boolean {
+  const q = new URLSearchParams(search).get('rtc');
+  if (q !== null) return q !== '0' && q !== 'off';
+  try {
+    return localStorage.getItem('gtp.rtc') !== 'off';
+  } catch {
+    return true;
+  }
+}
 
 export class BridgeClient {
   state: BridgeState = 'idle';
@@ -21,12 +43,20 @@ export class BridgeClient {
   kbpsIn = 0;
   serverStats: Record<string, unknown> = {};
   link = '';
+  /** How the picture comes: 'udp' (the data channel) or 'tcp' (the WebSocket). */
+  transport: 'udp' | 'tcp' = 'tcp';
+  /** Pictures given up over the data channel (a piece did not come in time). */
+  get partsLost(): number {
+    return this.#parts.lost;
+  }
 
   onVideo: (header: VideoHeader, payload: Uint8Array) => void = () => {};
   /** The console's sound is Opus: the format, once, before the first frame. */
   onAudioInfo: (info: { channels: number; bits: number; rate: number; frameSize: number }) => void = () => {};
   /** One Opus frame, or (lost) news that a frame never came. */
   onAudio: (lost: boolean, payload: Uint8Array) => void = () => {};
+  /** A picture did not come whole over the data channel: what follows cannot be decoded until the next key frame. */
+  onVideoLost: () => void = () => {};
   onChange: () => void = () => {};
 
   #ws: WebSocket | null = null;
@@ -39,6 +69,21 @@ export class BridgeClient {
   #frames = 0;
   #bytes = 0;
   #timer: ReturnType<typeof setInterval> | null = null;
+  #pc: RTCPeerConnection | null = null;
+  #dc: RTCDataChannel | null = null;
+  #rtcTimer: ReturnType<typeof setTimeout> | null = null;
+  #partTimer: ReturnType<typeof setInterval> | null = null;
+  #parts = new PartAssembler();
+  #sound = new SoundOrder();
+  /** The newest frame handed to the player, so that one coming late the other way round is not decoded out of order. */
+  #lastFrameId: number | null = null;
+  #lastChannelAt = 0;
+  #rtcTries = 0;
+
+  constructor() {
+    this.#parts.onMessage = (m) => this.#binary(m);
+    this.#parts.onLost = () => this.onVideoLost();
+  }
 
   /**
    * `token` is only needed when the bridge listens beyond its own computer. `quality` is what the stream starts with.
@@ -58,6 +103,7 @@ export class BridgeClient {
     ws.onclose = (e) => {
       if (this.#ws === ws) {
         this.#stopTimer();
+        this.#closeRtc();
         this.#set('closed', e.code === 4401 ? t('You need to log in. Reloading the page opens the login window. (If the bridge needs a token, open the address the bridge printed)') : e.code === 4403 ? (this.detail.startsWith('error: ') ? this.detail.slice(7) : t('Your time for today has ended')) : e.code === 4409 ? 'another client is connected' : this.detail.startsWith('error: ') ? this.detail.slice(7) : `closed (${e.code})`);
       }
     };
@@ -68,6 +114,7 @@ export class BridgeClient {
     const ws = this.#ws;
     this.#ws = null;
     this.#stopTimer();
+    this.#closeRtc();
     if (ws && ws.readyState <= 1) {
       try {
         ws.send(JSON.stringify({ type: 'bye' }));
@@ -99,7 +146,110 @@ export class BridgeClient {
     this.#lastSendAt = now;
     this.#sentAt.set(this.#seq, now);
     if (this.#sentAt.size > 512) this.#sentAt.delete(this.#sentAt.keys().next().value as number);
-    this.#ws.send(bytes);
+    this.#sendBinary(bytes);
+  }
+
+  /** Over the data channel when it is open, otherwise over the WebSocket. */
+  #sendBinary(bytes: Uint8Array): void {
+    const dc = this.#dc;
+    if (dc && dc.readyState === 'open') {
+      try {
+        dc.send(bytes as Uint8Array<ArrayBuffer>);
+        return;
+      } catch {
+        /* closing: the WebSocket takes it */
+      }
+    }
+    if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(bytes as Uint8Array<ArrayBuffer>);
+  }
+
+  /** Offer the bridge a data channel. Called once the bridge is ready; nothing changes if it never opens. */
+  async #startRtc(): Promise<void> {
+    if (typeof RTCPeerConnection === 'undefined' || !rtcWanted() || this.#rtcTries >= RTC_TRIES) return;
+    this.#rtcTries++;
+    const ws = this.#ws;
+    try {
+      const pc = new RTCPeerConnection({ iceServers: [] });
+      // Agreed in advance (no opening handshake), unordered and with no retransmits of the page's own: a pad is sent
+      // again anyway every 100 ms with the whole state, and a stale one is worse than none.
+      const dc = pc.createDataChannel('gtp', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
+      dc.binaryType = 'arraybuffer';
+      this.#pc = pc;
+      dc.onopen = () => {
+        if (this.#pc !== pc) return;
+        if (this.#rtcTimer) clearTimeout(this.#rtcTimer);
+        this.#rtcTimer = null;
+        this.#dc = dc;
+        this.#lastChannelAt = performance.now();
+        this.transport = 'udp';
+        // The bridge moves the picture once something came through: a ping does, and measures the new way at once.
+        dc.send(encodePing(performance.now()));
+        this.onChange();
+      };
+      dc.onmessage = (e) => {
+        this.#lastChannelAt = performance.now();
+        this.#fromChannel(new Uint8Array(e.data as ArrayBuffer));
+      };
+      dc.onclose = () => this.#rtcGone(pc);
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed' || pc.connectionState === 'disconnected') this.#rtcGone(pc);
+      };
+      await pc.setLocalDescription(await pc.createOffer());
+      if (this.#pc !== pc || this.#ws !== ws) return;
+      this.sendJson({ type: 'rtc-offer', sdp: pc.localDescription?.sdp ?? '' });
+      this.#rtcTimer = setTimeout(() => {
+        if (this.#pc === pc && this.#dc === null) this.#closeRtc();
+      }, RTC_OPEN_MS);
+    } catch {
+      this.#closeRtc();
+    }
+  }
+
+  async #answer(m: { sdp?: unknown; error?: unknown }): Promise<void> {
+    const pc = this.#pc;
+    if (!pc) return;
+    if (typeof m.sdp !== 'string') return this.#closeRtc();
+    try {
+      await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+    } catch {
+      this.#closeRtc();
+    }
+  }
+
+  /** The channel went: everything goes back to the WebSocket (the bridge notices on its side and does the same). */
+  #rtcGone(pc: RTCPeerConnection): void {
+    if (this.#pc !== pc) return;
+    const wasOpen = this.#dc !== null;
+    this.#closeRtc();
+    if (wasOpen) {
+      this.onVideoLost(); // what was on its way is lost: wait for the key frame the bridge asks for
+      this.onChange();
+      // The WebSocket carries on meanwhile; the channel may come back (the Wi-Fi was only away for a moment).
+      const ws = this.#ws;
+      setTimeout(() => {
+        if (this.#ws === ws && ws?.readyState === WebSocket.OPEN && this.state === 'ready' && !this.#pc) void this.#startRtc();
+      }, RTC_RETRY_MS);
+    }
+  }
+
+  #closeRtc(): void {
+    if (this.#rtcTimer) clearTimeout(this.#rtcTimer);
+    this.#rtcTimer = null;
+    const pc = this.#pc;
+    this.#pc = null;
+    this.#dc = null;
+    this.transport = 'tcp';
+    try {
+      pc?.close();
+    } catch {
+      /* already closed */
+    }
+  }
+
+  #fromChannel(bytes: Uint8Array): void {
+    if (bytes[0] === MSG.PART) this.#parts.push(bytes, performance.now());
+    else if (bytes[0] === MSG.SOUND) for (const a of this.#sound.push(bytes)) this.#binary(a);
+    else this.#binary(bytes);
   }
 
   #set(state: BridgeState, detail: string): void {
@@ -111,6 +261,8 @@ export class BridgeClient {
   #stopTimer(): void {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
+    if (this.#partTimer) clearInterval(this.#partTimer);
+    this.#partTimer = null;
   }
 
   #message(data: string | ArrayBuffer): void {
@@ -130,8 +282,19 @@ export class BridgeClient {
           this.#frames = 0;
           this.#bytes = 0;
           this.sendPing();
+          if (this.#dc && this.#pc && performance.now() - this.#lastChannelAt > RTC_QUIET_MS) this.#rtcGone(this.#pc);
           this.onChange();
         }, 1000);
+        this.#parts = new PartAssembler();
+        this.#parts.onMessage = (msg) => this.#binary(msg);
+        this.#parts.onLost = () => this.onVideoLost();
+        this.#sound = new SoundOrder();
+        this.#lastFrameId = null;
+        this.#rtcTries = 0;
+        this.#partTimer = setInterval(() => this.#parts.tick(performance.now()), 50);
+        void this.#startRtc();
+      } else if (m.type === 'rtc-answer') {
+        void this.#answer(m);
       } else if (m.type === 'audio') {
         const n = (k: string): number => (typeof m[k] === 'number' ? (m[k] as number) : 0);
         this.onAudioInfo({ channels: n('channels'), bits: n('bits'), rate: n('rate'), frameSize: n('frameSize') });
@@ -146,10 +309,20 @@ export class BridgeClient {
       }
       return;
     }
-    const bytes = new Uint8Array(data);
+    this.#binary(new Uint8Array(data));
+  }
+
+  #binary(bytes: Uint8Array): void {
     if (bytes[0] === MSG.VIDEO) {
       const v = decodeVideo(bytes);
       if (!v) return;
+      // Around a switch between the two ways a frame may come after a newer one; decoding it then breaks the picture.
+      // A key frame is always taken: a new stream from the console starts with one and counts from 0 again.
+      if (this.#lastFrameId !== null && !v.header.key) {
+        const back = (this.#lastFrameId - v.header.frameId) | 0;
+        if (back >= 0 && back < 64) return;
+      }
+      this.#lastFrameId = v.header.frameId;
       this.#frames++;
       this.#bytes += bytes.length;
       this.#noteLatency(v.header);
@@ -164,7 +337,7 @@ export class BridgeClient {
   }
 
   sendPing(): void {
-    if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(encodePing(performance.now()));
+    this.#sendBinary(encodePing(performance.now()));
   }
 
   #noteLatency(h: VideoHeader): void {

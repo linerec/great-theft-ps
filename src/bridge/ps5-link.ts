@@ -107,6 +107,13 @@ export class StreamResearch {
     this.client.paths.push({ t: this.#elapsedS(), path: path.path, os: path.os });
   }
 
+  /** The picture moved to the data channel ("udp") or back to the WebSocket ("tcp"). A few changes are kept. */
+  noteTransport(transport: string): void {
+    if (!this.client) return;
+    const list = (this.client.transports ??= []);
+    if (list.length < 8) list.push({ t: this.#elapsedS(), transport });
+  }
+
   /** One second of the way to the page: frames and bits sent, frames left out because the page was behind. */
   addLeg(sample: { frames: number; kbps: number; dropped: number }): void {
     if (this.state !== 'streaming') return;
@@ -204,6 +211,8 @@ export interface RunClient {
   kind: ClientKind;
   device: string;
   paths: Array<{ t: number; path: string; os: string }>;
+  /** How the picture went to the page, when it changed: "udp" (the data channel) or "tcp" (the WebSocket). */
+  transports?: Array<{ t: number; transport: string }>;
 }
 
 /** One second of the way from the bridge to the page. */

@@ -11,8 +11,9 @@ A PlayStation Remote Play client that runs in a web browser, in early developmen
 Architecture: `PS5 <-> Remote Play (LAN) <-> bridge <-> WebSocket <-> browser`. The bridge is a small Node program on a
 computer in the same network as the console. Its console side (`src/console/`) is a TypeScript port of the Remote Play
 protocol from [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng): no native code, nothing to compile. The mapping engine
-runs in the browser. WebSocket (TCP) is the first transport between browser and bridge; WebRTC is planned for use over
-the internet.
+runs in the browser. Between browser and bridge the picture, sound and pads go over a WebRTC data channel (UDP, written
+here without a library: `src/bridge/rtc/`) when the network allows it, and over the WebSocket (TCP) otherwise; the
+WebSocket always carries the login and the control messages.
 
 **What works today, on a real PS5:** finding the console, registering with it, connecting, the picture in the browser
 (H.264, up to 1920x1080 at 60), and keyboard and mouse input reaching the console. **Written but not yet heard on a real console:** sound (see below). **Not there yet:** the login PIN prompt, connecting from
@@ -29,6 +30,7 @@ from and for trademark notes.
 | Mapping engine + test beds (pad-only FPS, GTA V style third-person) | **working** (browser self-test) |
 | Console link, a TypeScript port of the Remote Play protocol (`src/console/`) | **working on a real PS5**: discovery, registration, session, control connection, Takion transport, video with error correction, input. Checked against chiaki-ng's own test vectors as well. Details and what is unverified: `docs/ts-protocol-port.md` |
 | Bridge: WebSocket server, safety, API, measurements | **working** |
+| WebRTC data channel to the page (ICE-lite, DTLS 1.2, SCTP with a deadline per message) | **working in Chrome** against the test double, on one computer, with 5 % of the datagrams thrown away on purpose; **not yet** over a real home network or with a real console (`docs/stream-research.md`) |
 | Browser client: H.264 through WebCodecs, paced playout, pad sending, quality presets | **working** (Chrome; real-browser checks with and without a console) |
 | Handing the console over between your own clients, with a lock | **working** between two computers (signals checked both ways; see below) |
 | Waking a console in rest mode | works on a real PS5 (woke in 13 s, then accepted a session); not yet tried through the page |
@@ -253,6 +255,7 @@ src/bridge/      the bridge
   playout.ts                                       when to show each frame (used by the page)
   handover.ts                                      handing the console over between your own clients
   protocol.ts, quality.ts, h264.ts                 wire format shared with the page, quality presets, H.264 helpers
+  rtc/                                             the WebRTC data channel: stun, dtls, cert, sctp, peer (the glue), addresses
 web/             the page: PS5 view and its player (full screen, controls, clips), test beds, settings, video player, bridge client
 tools/           connect, discover, register, consoles, handover, snap-console (real console + real browser), e2e-browser
 test/            tests, the reference's vectors, and test doubles (test/support/)

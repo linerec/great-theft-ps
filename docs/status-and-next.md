@@ -184,6 +184,17 @@ Also needed for playing away from home:
 - Replace the link simulator's assumed profiles with a recording from the real mobile line (the page already pings
   the bridge; it only has to keep the series).
 
+## The picture over UDP (2026-11-30)
+
+The owner saw the picture go blocky and stop for a moment now and then. On the way from the bridge to the page that
+is what TCP does with a lost packet (see 8 in `docs/stream-research.md`). The picture, sound and pads now go over a
+WebRTC data channel when it opens, written here without a library (`src/bridge/rtc/`), with the WebSocket taking
+over again when it does not open or goes quiet. Option "Fast path (UDP)" in the options (on by default), `--no-rtc` on
+the bridge. Checked in Chrome against the test double, also with 5 % of the datagrams thrown away; **not yet** on the
+real network or with the real console. What to do next: one evening of GTA V with it on and off, the same scene,
+Wi-Fi and then wired, and compare the runs (`npm run runs`). If the page stays on TCP at home, look first at a
+firewall on the server (UDP 8788 must come in from the home network).
+
 ## Reported and fixed last, not yet confirmed in a game
 
 "In a real game the view turns a little and then stands still, however far the mouse moves." Cause: movement faster

@@ -139,7 +139,8 @@ export function summarizeRun(snapshot: Obj): RunSummary {
   const asked = video.width ? `${num(video.width)}x${num(video.height)} @${num(video.maxFps)}, ${num(video.bitrateKbps)} kbps` : '?';
   const client = obj(snapshot.client);
   const paths = arr(client.paths).map((p) => `${p.path}`);
-  const clientText = [client.kind ?? '?', client.device && client.device !== 'unknown' ? client.device : '', paths.length ? [...new Set(paths)].join('→') : ''].filter(Boolean).join(' · ');
+  const transports = arr(client.transports).map((p) => `${p.transport}`);
+  const clientText = [client.kind ?? '?', client.device && client.device !== 'unknown' ? client.device : '', paths.length ? [...new Set(paths)].join('→') : '', transports.length ? transports.join('→') : ''].filter(Boolean).join(' · ');
 
   const leg = obj(snapshot.leg);
   const legTotals = obj(leg.totals);

@@ -9,10 +9,15 @@
 //   VIDEO (bridge -> client)  1 + u8 codec + u8 flags + u32 frameId + u32 inputSeq + f64 ptsMs + payload
 //   AUDIO (bridge -> client)  1 + u8 flags (bit 0: lost, no payload follows) + payload (one Opus frame)
 //   PONG  (bridge -> client)  1 + f64 client time + f64 bridge time
+//
+// Over the WebRTC data channel (rtc/, unordered: each datagram is handed over the moment it arrives) the same messages
+// go out as they are, except two that need more than a datagram can say:
+//   PART  (bridge -> client)  1 + u32 message number + u16 index + u16 count + a piece of a VIDEO message
+//   SOUND (bridge -> client)  1 + u16 sequence number + an AUDIO message (so that a lost or late one is noticed)
 
 import { emptyPadState, type VirtualPadState } from '../engine/types.ts';
 
-export const MSG = { PAD: 0x01, PING: 0x02, VIDEO: 0x10, AUDIO: 0x11, PONG: 0x12 } as const;
+export const MSG = { PAD: 0x01, PING: 0x02, VIDEO: 0x10, AUDIO: 0x11, PONG: 0x12, PART: 0x20, SOUND: 0x21 } as const;
 export const CODEC = { H264: 1, HEVC: 2, PNG: 3 } as const;
 
 const PAD_BASE = 18;
@@ -145,6 +150,166 @@ export function decodePong(buf: Uint8Array): { clientTime: number; bridgeTime: n
   return { clientTime: v.getFloat64(1, true), bridgeTime: v.getFloat64(9, true) };
 }
 
+// ------------------------------------------------------------------ the data channel's own framing
+
+const PART_HEADER = 9;
+/** What one piece may carry so that, with PART's header, it fits one SCTP message (rtc/sctp.ts MAX_SCTP_MESSAGE). */
+export const PART_PAYLOAD = 1100;
+
+/** Cut a message (a VIDEO message) into pieces that fit one datagram each. */
+export function encodeParts(message: Uint8Array, messageNo: number, payload = PART_PAYLOAD): Uint8Array[] {
+  const count = Math.max(1, Math.ceil(message.length / payload));
+  if (count > 0xffff) throw new Error('message too large to cut into parts');
+  const parts: Uint8Array[] = [];
+  for (let i = 0; i < count; i++) {
+    const slice = message.subarray(i * payload, Math.min(message.length, (i + 1) * payload));
+    const out = new Uint8Array(PART_HEADER + slice.length);
+    const v = new DataView(out.buffer);
+    out[0] = MSG.PART;
+    v.setUint32(1, messageNo >>> 0, true);
+    v.setUint16(5, i, true);
+    v.setUint16(7, count, true);
+    out.set(slice, PART_HEADER);
+    parts.push(out);
+  }
+  return parts;
+}
+
+/**
+ * Puts the pieces of PART messages back together and hands the whole messages over in the order they were numbered,
+ * because a picture can only be decoded in order. A message that is not whole is waited for while the bridge may
+ * still be sending its lost pieces again; once a later one is whole and `waitMs` has passed, it is given up and
+ * reported, so that the player can wait for the next key frame instead of decoding a broken picture.
+ */
+export class PartAssembler {
+  /** Whole messages, in order. */
+  onMessage: (message: Uint8Array) => void = () => {};
+  /** A message was given up (`count` of them in a row). */
+  onLost: (count: number) => void = () => {};
+  lost = 0;
+  #waitMs: number;
+  /** The bridge numbers the messages of a connection from 0. */
+  #next: number | null = 0;
+  #pending = new Map<number, { parts: Array<Uint8Array | undefined>; got: number; size: number }>();
+  #done = new Map<number, Uint8Array>();
+  /** Since when a later message is whole while #next is not. */
+  #blockedSince = 0;
+
+  constructor(waitMs = 600) {
+    this.#waitMs = waitMs;
+  }
+
+  push(b: Uint8Array, now: number): void {
+    if (b[0] !== MSG.PART || b.length < PART_HEADER) return;
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const no = v.getUint32(1, true);
+    const index = v.getUint16(5, true);
+    const count = v.getUint16(7, true);
+    if (count === 0 || index >= count) return;
+    if (this.#next === null) this.#next = no;
+    const ahead = (no - this.#next) | 0;
+    if (ahead < 0) return; // given up already, or a copy of one handed over
+    if (ahead > 4096) {
+      // Far ahead: the stream started over (a new connection to the console). Start from here.
+      this.#reset(no);
+    }
+    if (this.#done.has(no)) return;
+    let p = this.#pending.get(no);
+    if (!p) {
+      p = { parts: new Array<Uint8Array | undefined>(count), got: 0, size: 0 };
+      this.#pending.set(no, p);
+    }
+    if (p.parts.length !== count || p.parts[index]) return;
+    const piece = b.subarray(PART_HEADER);
+    p.parts[index] = piece;
+    p.got++;
+    p.size += piece.length;
+    if (p.got === count) {
+      const whole = new Uint8Array(p.size);
+      let at = 0;
+      for (const part of p.parts) {
+        whole.set(part!, at);
+        at += part!.length;
+      }
+      this.#pending.delete(no);
+      this.#done.set(no, whole);
+    }
+    this.#flush(now);
+  }
+
+  /** Give up on what waited too long. Call now and then (a few times a second is enough). */
+  tick(now: number): void {
+    this.#flush(now);
+  }
+
+  #reset(no: number): void {
+    this.#next = no;
+    this.#pending.clear();
+    this.#done.clear();
+    this.#blockedSince = 0;
+  }
+
+  #flush(now: number): void {
+    if (this.#next === null) return;
+    for (;;) {
+      const whole = this.#done.get(this.#next);
+      if (whole) {
+        this.#done.delete(this.#next);
+        this.#next = (this.#next + 1) >>> 0;
+        this.#blockedSince = 0;
+        this.onMessage(whole);
+        continue;
+      }
+      if (this.#done.size === 0) return;
+      if (this.#blockedSince === 0) this.#blockedSince = now;
+      if (now - this.#blockedSince < this.#waitMs) return;
+      // Give up everything before the oldest whole message.
+      let oldest = -1;
+      for (const k of this.#done.keys()) if (oldest < 0 || ((k - oldest) | 0) < 0) oldest = k;
+      const skipped = (oldest - this.#next) >>> 0;
+      for (let k = this.#next; k !== oldest; k = (k + 1) >>> 0) this.#pending.delete(k);
+      this.#next = oldest;
+      this.#blockedSince = 0;
+      this.lost += skipped;
+      this.onLost(skipped);
+    }
+  }
+}
+
+export function encodeSound(seq: number, audio: Uint8Array): Uint8Array {
+  const out = new Uint8Array(3 + audio.length);
+  out[0] = MSG.SOUND;
+  new DataView(out.buffer).setUint16(1, seq & 0xffff, true);
+  out.set(audio, 3);
+  return out;
+}
+
+/**
+ * Sound over the data channel: in order, with a frame that never came (or came too late to be played in turn) told to
+ * the player as lost, so that it conceals it instead of shifting what follows.
+ */
+export class SoundOrder {
+  #last: number | null = null;
+
+  /** The AUDIO messages to hand on for this SOUND message: lost ones first (at most a few), then it. */
+  push(b: Uint8Array): Uint8Array[] {
+    if (b[0] !== MSG.SOUND || b.length < 5) return [];
+    const seq = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(1, true);
+    const audio = b.subarray(3);
+    if (this.#last === null) {
+      this.#last = seq;
+      return [audio];
+    }
+    const ahead = (seq - this.#last) & 0xffff;
+    if (ahead === 0 || ahead > 0x8000) return []; // a copy, or late: its turn has passed
+    this.#last = seq;
+    const out: Uint8Array[] = [];
+    for (let i = 1; i < Math.min(ahead, 6); i++) out.push(encodeAudio(null));
+    out.push(audio);
+    return out;
+  }
+}
+
 // ------------------------------------------------------------------ control messages (JSON text frames)
 
 export type ClientControl =
@@ -156,10 +321,14 @@ export type ClientControl =
   /** Once a second from the page: what went on the screen (see DisplaySample in playout.ts). Kept for study only. */
   | { type: 'display'; [key: string]: unknown }
   | { type: 'keyframe' }
+  /** The page's WebRTC offer (rtc/peer.ts): it would like the picture, sound and pads over UDP. */
+  | { type: 'rtc-offer'; sdp: string }
   | { type: 'bye' };
 
 export type ServerControl =
   | { type: 'ready'; link: string; quality: unknown }
   | { type: 'status'; state: string; detail?: string }
   | { type: 'stats'; [key: string]: unknown }
+  /** The answer to 'rtc-offer', or why there is none (then everything stays on the WebSocket). */
+  | { type: 'rtc-answer'; sdp?: string; error?: string }
   | { type: 'error'; code: string; message: string };

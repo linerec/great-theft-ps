@@ -93,6 +93,15 @@ export class VideoPlayer {
     if (visible) this.onNeedKeyframe();
   }
 
+  /**
+   * A picture never came (given up on the data channel, or lost when the way to the bridge changed). Every frame up to
+   * the next key frame builds on it, so none is decoded until that key frame, which is asked for.
+   */
+  lost(): void {
+    this.#waitKey = true;
+    this.onNeedKeyframe();
+  }
+
   /** Decoded frames waiting for their turn. */
   get waiting(): number {
     return this.#waiting.length;

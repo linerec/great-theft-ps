@@ -16,7 +16,7 @@ import { renderTps } from '../src/testbed/tpsrender.ts';
 import { CODEC } from '../src/bridge/protocol.ts';
 import { QUALITY_PRESETS, megabytesPerHour, type QualityPreset } from '../src/bridge/quality.ts';
 import { clearMissing, getLang, LANG_NAMES, missingKeys, N_, onLang, t, translate } from '../src/i18n/index.ts';
-import { BridgeClient } from './bridge-client.ts';
+import { BridgeClient, rtcWanted } from './bridge-client.ts';
 import { mountKeymap, renderPadMap } from './keymap.ts';
 import { chooseStyle, styleOf, type KeyStyle } from './key-style.ts';
 import { mountTouch, prefersTouch } from './touch.ts';
@@ -607,6 +607,17 @@ lockToggle.addEventListener('change', () => {
   if (client.state === 'ready') client.sendJson({ type: 'lock', locked: lockToggle.checked });
 });
 
+// The data channel (UDP) for the picture, sound and pads; read when a connection starts (bridge-client.ts rtcWanted).
+const rtcToggle = $<HTMLInputElement>('rtcToggle');
+rtcToggle.checked = rtcWanted();
+rtcToggle.addEventListener('change', () => {
+  try {
+    localStorage.setItem('gtp.rtc', rtcToggle.checked ? 'on' : 'off');
+  } catch {
+    /* not remembered, that is all */
+  }
+});
+
 // ---------------------------------------------------------------- how frames are paced on the screen
 //
 // 'smooth' holds frames back by the little it takes to keep an even pace when one arrives late; 'immediate' shows
@@ -980,6 +991,14 @@ mountConsoleCalibration({
   },
 });
 player.onNeedKeyframe = () => client.requestKeyframe();
+client.onVideoLost = () => player.lost();
+/** Which way the picture comes, and over UDP how much had to be sent again or was given up. */
+const paintPath = (): void => {
+  const rtc = client.serverStats.rtc as { resent?: number; givenUp?: number } | undefined;
+  $<HTMLElement>('cPath').textContent =
+    client.state !== 'ready' ? '-' : client.transport === 'udp' ? t('UDP (WebRTC) · sent again {resent} · pictures given up {lost}', { resent: rtc?.resent ?? 0, lost: client.partsLost }) : t('TCP (WebSocket)');
+};
+onLang(paintPath);
 const paintLatency = (): void => {
   $<HTMLElement>('cLatency').textContent = client.inputLatencyMs > 0 ? t('{ms} ms (median)', { ms: client.inputLatencyMs.toFixed(0) }) : '-';
 };
@@ -988,6 +1007,7 @@ client.onChange = () => {
   $<HTMLElement>('cStatus').textContent = `${client.state}${client.detail ? ` · ${client.detail}` : ''}`;
   $<HTMLElement>('cRate').textContent = client.state === 'ready' ? `${client.fpsIn} fps / ${client.kbpsIn} kbps` : '-';
   $<HTMLElement>('cRtt').textContent = client.rttMs > 0 ? `${client.rttMs.toFixed(1)} ms` : '-';
+  paintPath();
   paintLatency();
   document.dispatchEvent(new CustomEvent('gtp:link', { detail: { state: client.state, detail: client.detail, link: String(client.serverStats.link ?? '') } }));
   applyTouch();
@@ -1745,6 +1765,11 @@ async function runE2e(): Promise<void> {
     }
     await until(() => player.decoded >= 20, 4000);
     check('PNG video frames reach the canvas', player.decoded >= 20, `${player.decoded} decoded, ${player.dropped} dropped`);
+    // The data channel (UDP) opens by itself next to the WebSocket, and the picture moves to it.
+    await until(() => client.transport === 'udp' && client.serverStats.transport === 'udp', 6000);
+    const decodedBefore = player.decoded;
+    await until(() => player.decoded >= decodedBefore + 10, 3000);
+    check('the picture comes over the data channel (UDP), next to the WebSocket', client.transport === 'udp' && client.serverStats.transport === 'udp' && player.decoded >= decodedBefore + 10, `${client.transport}/${String(client.serverStats.transport)}, ${player.decoded - decodedBefore} more decoded, ${$<HTMLElement>('cPath').textContent}`);
     await until(() => client.inputLatencyMs > 0, 3000);
     check('input to picture latency measured', client.inputLatencyMs > 0 && client.inputLatencyMs < 500, `${client.inputLatencyMs.toFixed(0)} ms median`);
     await until(() => Number(client.serverStats.padsPerSecond) > 0, 3000);

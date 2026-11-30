@@ -121,6 +121,7 @@
                 <div class="wide"><dt data-i18n>Status</dt><dd id="cStatus" data-i18n>Disconnected</dd></div>
                 <div><dt data-i18n>Received</dt><dd id="cRate">-</dd></div>
                 <div><dt data-i18n>Round-trip delay (RTT)</dt><dd id="cRtt">-</dd></div>
+                <div class="wide"><dt data-i18n>Picture path</dt><dd id="cPath">-</dd></div>
                 <div><dt data-i18n>Input → screen</dt><dd id="cLatency">-</dd></div>
                 <div><dt data-i18n>Display delay</dt><dd id="cBuffer">-</dd></div>
                 <div><dt data-i18n>Picture stalls</dt><dd id="cHitch">-</dd></div>
@@ -228,6 +229,9 @@
                   </div>
                   <div class="opt" data-i18n-attr="title" title="If it is not locked, this connection is handed over automatically when Great Theft P.S on another of your devices tries to connect to this PS5. If it is locked, it is not handed over. This rule only works between copies of Great Theft P.S with the same registration, not with the official app or chiaki.">
                     <label class="switch"><input id="lockToggle" type="checkbox"><span data-i18n>Lock so other devices cannot take over</span></label>
+                  </div>
+                  <div class="opt" data-i18n-attr="title" title="Sends the picture, sound and controls over UDP (WebRTC) when the network allows it. A lost packet then costs only that packet, instead of holding back everything after it. If it cannot connect, the usual way (WebSocket) is used. Applies from the next connection.">
+                    <label class="switch"><input id="rtcToggle" type="checkbox" checked><span data-i18n>Fast path (UDP)</span></label>
                   </div>
                   <div class="opt" data-i18n-attr="title" title="Shows a virtual pad on screen that you control with your fingers. Once connected, the picture fills the screen and the buttons appear over it. It turns on automatically on phones.">
                     <label class="switch"><input id="touchToggle" type="checkbox"><span data-i18n>Touch pad (play with your fingers)</span></label>

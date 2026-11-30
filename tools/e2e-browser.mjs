@@ -76,6 +76,8 @@ const bridge = await startBridge({
     return mock;
   },
   onE2eReport: (r) => resolveReport(r),
+  // E2E_RTC_DROP=0.05 throws away that share of the data channel's datagrams: the page must not notice.
+  ...(process.env.E2E_RTC_DROP ? { rtc: { dropOutgoing: Number(process.env.E2E_RTC_DROP) } } : {}),
 });
 
 const profileDir = mkdtempSync(path.join(tmpdir(), 'gtp-e2e-'));

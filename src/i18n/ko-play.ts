@@ -175,6 +175,8 @@ export const KO_PLAY: Record<string, string> = {
   'There is no saved profile called "{name}".': '"{name}"(이)라는 저장된 프로필이 없습니다.',
   'Deleted the profile "{name}". The layout in use is unchanged.': '"{name}" 프로필을 지웠습니다. 지금 쓰고 있는 배치는 그대로입니다.',
   '{ms} ms (median)': '{ms} ms (중앙값)',
+  'UDP (WebRTC) · sent again {resent} · pictures given up {lost}': 'UDP (WebRTC) · 재전송 {resent} · 포기한 화면 {lost}',
+  'TCP (WebSocket)': 'TCP (WebSocket)',
   'Profile applied.': '프로필을 적용했습니다.',
   'Back to the default layout.': '기본 배치로 되돌렸습니다.',
   'Calibration done: dead zone edge {edge}, max {rate}°/s, vertical ratio {ratio}, round shape, aim scale {aim}, table of {points} points': '보정 완료: 데드존 끝 {edge}, 최대 {rate}°/s, 세로 비율 {ratio}, 모양 원형, 조준 배율 {aim}, 표 {points}점',

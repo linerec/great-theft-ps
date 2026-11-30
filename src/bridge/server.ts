@@ -10,7 +10,10 @@
 //    that runs out of minutes is ended;
 //  - one client at a time; a second one is refused;
 //  - when the client goes quiet or disconnects the pad is released, so no button can stay stuck on the console;
-//  - messages are size limited and rate limited; video is dropped (not queued) when the client cannot keep up.
+//  - messages are size limited and rate limited; video is dropped (not queued) when the client cannot keep up;
+//  - the picture, sound and pads may move to a WebRTC data channel (rtc/), set up over this logged-in WebSocket: its
+//    UDP socket answers only checks made with the password given in that answer, and only the certificate named in
+//    the page's offer. The WebSocket stays for everything else, and carries the picture again if the channel goes.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
@@ -20,7 +23,9 @@ import type { AddressInfo } from 'node:net';
 import { emptyPadState, type VirtualPadState } from '../engine/types.ts';
 import { langOf, translate } from '../i18n/index.ts';
 import type { ConsoleLink } from './console-link.ts';
-import { decodePad, decodePing, encodeAudio, encodePong, encodeVideo, isNeutral, MSG, type ClientControl } from './protocol.ts';
+import { decodePad, decodePing, encodeAudio, encodeParts, encodePong, encodeSound, encodeVideo, isNeutral, MSG, type ClientControl } from './protocol.ts';
+import { RtcPeer } from './rtc/peer.ts';
+import { rtcPlace } from './rtc/addresses.ts';
 import { DEFAULT_QUALITY, parseQuality, type QualityRequest } from './quality.ts';
 import type { ConsoleStore } from '../console/store.ts';
 import type { AccountStore, PublicUser } from './accounts.ts';
@@ -44,6 +49,11 @@ const SILENCE_MS = 2000;
 const BACKPRESSURE_BYTES = 1_500_000;
 const MAX_PADS_PER_SECOND = 2000;
 const USAGE_FLUSH_SECONDS = 5;
+// How long a lost piece may still be sent again over the data channel. A piece of the picture is worth waiting for a
+// while: without it every frame up to the next key frame is lost, and a key frame costs about 0.9 s (see
+// docs/stream-research.md). Sound is played in turn and a late frame is concealed anyway. A pong is a measurement.
+const RTC_VIDEO_LIFETIME_MS = 400;
+const RTC_SOUND_LIFETIME_MS = 40;
 
 /** One more address the same bridge answers on, with its own token, TLS and trusted names (see BridgeOptions.also). */
 export interface ExtraListener {
@@ -110,6 +120,11 @@ export interface BridgeOptions {
   /** Replaces network discovery and registration. For tests. */
   api?: Pick<ApiOptions, 'discover' | 'register' | 'psn' | 'session' | 'network' | 'wake'>;
   log?: (line: string) => void;
+  /**
+   * The WebRTC data channel for the picture, sound and pads (on unless `enabled` is false). `dropOutgoing` throws away
+   * that share of its datagrams, to try the recovery at a desk.
+   */
+  rtc?: { enabled?: boolean; dropOutgoing?: number };
   /** Test hook: when set, a client message {type:'e2e', ...} is passed to it. Off in normal use. */
   onE2eReport?: (report: unknown) => void;
 }
@@ -207,6 +222,13 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     let padsLastSecond = 0;
     const counters = { frames: 0, bytes: 0, dropped: 0 };
     let dropStreak = false;
+    /** The data channel, once the page asked for one; `rtcLive` once something came through it. */
+    let rtc: RtcPeer | null = null;
+    let rtcLive = false;
+    let partNo = 0;
+    let soundNo = 0;
+    /** The newest pad sequence from the page: a pad may come over both ways around a switch, and an older one is stale. */
+    let lastClientSeq = 0;
     const timers: ReturnType<typeof setInterval>[] = [];
     let closed = false;
 
@@ -245,6 +267,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       connections.delete(conn);
       down?.close();
       up?.close();
+      rtc?.close();
       clearTimeout(authTimer);
       timers.forEach(clearInterval);
       flushUsage();
@@ -292,7 +315,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
               // The page is not taking frames as fast as they come. A frame that is left out breaks every frame after
               // it up to the next key frame (each one builds on the one before), so once one is dropped they all are,
               // and a key frame is asked for. Sending the later ones anyway would show a broken picture.
-              if (!f.header.key && (dropStreak || conn.bufferedBytes + (down?.queuedBytes ?? 0) > BACKPRESSURE_BYTES)) {
+              const backlog = rtcLive && rtc ? rtc.bufferedBytes : conn.bufferedBytes + (down?.queuedBytes ?? 0);
+              if (!f.header.key && (dropStreak || backlog > BACKPRESSURE_BYTES)) {
                 counters.dropped++;
                 if (!dropStreak) link?.requestKeyframe();
                 dropStreak = true;
@@ -300,9 +324,21 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
               }
               dropStreak = false;
               const bytes = encodeVideo(f.header, f.data);
+              if (rtcLive && rtc) {
+                // Piece by piece: a lost one is sent again alone, and the rest are not held up behind it.
+                const parts = encodeParts(bytes, partNo++);
+                let ok = true;
+                for (const part of parts) ok = rtc.send(part, RTC_VIDEO_LIFETIME_MS) && ok;
+                if (!ok) {
+                  // The browser's window is full: the frame cannot be whole, so wait for a key frame as above.
+                  counters.dropped++;
+                  link?.requestKeyframe();
+                  dropStreak = true;
+                  return;
+                }
+              } else sendBinary(bytes);
               counters.frames++;
               counters.bytes += bytes.length;
-              sendBinary(bytes);
             },
             // The sound: Opus, one small message per frame (about 10 ms of sound). The page is told the format once.
             onAudioHeader: (h) => {
@@ -312,6 +348,10 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
               if (closed) return;
               // A gap in the sound is heard at once and a late frame of the picture is not, so the sound goes out unless
               // the page is far behind (then it could not play it in time anyway).
+              if (rtcLive && rtc) {
+                if (rtc.bufferedBytes <= BACKPRESSURE_BYTES) rtc.send(encodeSound(soundNo++, encodeAudio(frame)), RTC_SOUND_LIFETIME_MS);
+                return;
+              }
               if (conn.bufferedBytes + (down?.queuedBytes ?? 0) > BACKPRESSURE_BYTES) return;
               sendBinary(encodeAudio(frame));
             },
@@ -358,6 +398,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
             fps: counters.frames,
             kbps: Math.round((counters.bytes * 8) / 1000),
             dropped: counters.dropped,
+            transport: rtcLive ? 'udp' : 'tcp',
+            ...(rtc ? { rtc: rtc.stats } : {}),
             padsPerSecond: padsLastSecond,
             lastPad: { buttons: lastPadWire.buttons, l2: lastPadWire.l2, r2: lastPadWire.r2, lx: lastPadWire.lx, ly: lastPadWire.ly, rx: lastPadWire.rx, ry: lastPadWire.ry },
           });
@@ -381,7 +423,41 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       if (up) up.push(typeof data === 'string' ? data : Uint8Array.from(data), data.length);
       else received(data);
     };
-    function received(data: string | Uint8Array): void {
+    /** The page offers a data channel: answer it, and move the picture there once something has come through it. */
+    async function startRtc(sdp: string): Promise<void> {
+      if (opts.rtc?.enabled === false) return sendJson({ type: 'rtc-answer', error: 'off' });
+      rtc?.close();
+      rtc = null;
+      const loopbackOnly = (face.host === '127.0.0.1' || face.host === '::1' || face.host === 'localhost') && face.trusted.length === 0;
+      const place = rtcPlace({ local: from.local, remote: from.remote, loopbackOnly });
+      const peer = await RtcPeer.start({ offer: sdp, ...place, port: face.bound, log, ...(opts.rtc?.dropOutgoing ? { dropOutgoing: opts.rtc.dropOutgoing } : {}) });
+      if (closed) return peer?.close();
+      if (!peer) return sendJson({ type: 'rtc-answer', error: 'could not answer the offer' });
+      rtc = peer;
+      peer.onMessage = (d) => {
+        if (rtc !== peer) return;
+        if (!rtcLive) {
+          rtcLive = true;
+          log(`picture over the data channel (udp ${peer.port})`);
+          opts.research?.noteTransport('udp');
+        }
+        received(d, true);
+      };
+      peer.onClose = (reason) => {
+        if (rtc !== peer) return;
+        rtc = null;
+        if (rtcLive) {
+          // Back to the WebSocket. What was in flight is lost, so the picture starts again from a key frame.
+          rtcLive = false;
+          link?.requestKeyframe();
+          opts.research?.noteTransport('tcp');
+          if (!closed) sendJson({ type: 'status', state: 'rtc', detail: `closed: ${reason}` });
+        }
+      };
+      sendJson({ type: 'rtc-answer', sdp: peer.answer });
+    }
+
+    function received(data: string | Uint8Array, viaRtc = false): void {
       if (closed) return;
       if (typeof data === 'string') {
         let msg: ClientControl;
@@ -402,6 +478,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
           link?.setLocked?.(msg.locked === true);
         } else if (msg.type === 'display') {
           opts.research?.addDisplay(msg);
+        } else if (msg.type === 'rtc-offer') {
+          void startRtc(typeof msg.sdp === 'string' ? msg.sdp : '');
         } else if (msg.type === 'bye') {
           conn.close(1000, 'bye');
         } else if ((msg as { type?: string }).type === 'e2e' && opts.onE2eReport) {
@@ -420,6 +498,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         if (++padWindowCount > MAX_PADS_PER_SECOND) return;
         const pad = decodePad(data);
         if (!pad) return;
+        if (pad.seq <= lastClientSeq) return; // older than one already applied (it came the other way round)
+        lastClientSeq = pad.seq;
         lastSeq = pad.seq;
         lastPad = pad.state;
         lastPadWire.buttons = pad.state.buttons;
@@ -432,7 +512,9 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         link.sendPad(pad.seq, pad.state);
       } else if (data[0] === MSG.PING) {
         const t = decodePing(data);
-        if (t !== null) sendBinary(encodePong(t, Date.now()));
+        if (t === null) return;
+        if (viaRtc && rtc) rtc.send(encodePong(t, Date.now()), 0);
+        else sendBinary(encodePong(t, Date.now()));
       }
     }
   }

@@ -149,6 +149,11 @@ describe('the summary of a stream', () => {
     assert.equal(s.error, '');
   });
 
+  it('says which way the picture went to the page, and when it changed', () => {
+    const s = summarizeRun(snapshot({ client: { kind: 'local', device: 'Windows', paths: [], transports: [{ t: 0, transport: 'udp' }, { t: 300, transport: 'tcp' }] } }));
+    assert.equal(s.client, 'local · Windows · udp→tcp');
+  });
+
   it('copes with a stream nobody watched on a page, and with an empty or odd snapshot', () => {
     const s = summarizeRun(snapshot({ display: null, leg: null, client: null }));
     assert.equal(s.onScreen, null);

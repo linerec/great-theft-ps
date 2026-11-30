@@ -57,6 +57,8 @@ GET /api/handover                whether this client hands the console over to t
 |---|---|---|
 | page, "Display mode" (or `?playout=`) | `smooth` / `balanced` / `immediate` / a number | paced playout with up to 100 ms or 50 ms of delay, showing on arrival, or a fixed delay in ms |
 | page, "Quality" (or `?quality=`) | `saver`, `balanced`, `low-latency`, `quality` | 640x360@30 to 1920x1080@60; fixed when the stream starts |
+| page, "Fast path (UDP)" (or `?rtc=0`) | on / off | the picture, sound and pads over the WebRTC data channel (see 8 below), or all on the WebSocket |
+| bridge, `--no-rtc` / `--rtc-drop <share>` | | never answer the page's offer / throw away that share of the channel's datagrams (to try the recovery) |
 | `/api/stream/tuning` | `enableIdrOnFecFailure` | ask for a key frame when error correction fails (the reference's option; off by default) |
 | | `packetLossMax` | the most loss reported to the console per interval (default 0.05, the reference's value) |
 | | `congestionIntervalMs`, `heartbeatIntervalMs` | how often loss is reported (200) and the keep-alive is sent (1000) |
@@ -115,6 +117,34 @@ Both tools take part in the handover: connect from a page while one runs and it 
    when only the bridge ran. The buffer is now 4 MiB; with the GPU decoding, loss was 0 again. Which of the two changes
    removed it has not been separated.
 
+8. **The way to the page over UDP** (written 2026-11-30). The WebSocket is TCP: one lost packet holds back everything
+   behind it until it is sent again, and TCP then halves its rate and builds it back slowly, so a hiccup of the Wi-Fi
+   becomes a backlog, the backlog makes the bridge leave frames out (`BACKPRESSURE_BYTES`), and that costs a key frame,
+   about 0.9 s of still picture (3 above). Now the page offers a WebRTC data channel right after it is ready, and when it
+   opens the picture, the sound, the pads and the pings go that way; the WebSocket stays for the login and the control
+   messages, and takes the picture back when the channel goes quiet (2.5 s on the page, 4 s on the bridge; the page
+   offers it again a few seconds later, up to four times a connection).
+
+   It is written here without a library (`src/bridge/rtc/`), because the home server runs the repository as it is,
+   with no `npm install`, and because what this needs is not what a general SCTP gives: each message is one unordered
+   datagram, so the browser hands it over the moment it comes; a frame is cut into pieces of 1100 bytes and put
+   together by the page (`PartAssembler`), which knows which piece is missing; a lost piece is sent again as soon as the
+   browser's SACK shows the gap (about one round trip at home) or after a short timeout, but only for 400 ms, then it is
+   given up and FORWARD-TSN says so; sound is never waited for more than 40 ms, a pong never. There is no congestion
+   window: the console already sends at the rate that was asked for. ICE is lite (the bridge only answers, with its own
+   addresses as host candidates), DTLS is 1.2 with one suite (ECDHE-ECDSA-AES128-GCM-SHA256, the extended master secret),
+   and both certificates are checked against the fingerprints in the offer and the answer, which went over the
+   logged-in WebSocket. The UDP socket exists only while a page plays, on the bridge's port number (UDP 8788 on the
+   home server, any free port when that is taken), and answers nothing that was not made with that session's password.
+
+   Checked: in Chrome against the test double on one computer (`npm run e2e`: the picture moves to the channel, round
+   trip about 1 ms, nothing sent again); with 5 % of the bridge's datagrams thrown away (`E2E_RTC_DROP=0.05`: 29 pieces
+   sent again in the test, no picture given up, every check of the page passing); with all of them thrown away once the
+   channel is open (the picture goes back to the WebSocket and carries on). Found on the way: a browser drops a chunk
+   that is not padded to four bytes, which a size that happened to be a multiple of four hid. **Not checked:** a real
+   home network, Wi-Fi, a phone, a tailnet, the real console's H.264 over it, the home server's CPU at 15 Mbit/s, and
+   whether a firewall on the server lets UDP 8788 in (if not, the page stays on the WebSocket after 5 s).
+
 ## Not yet looked at
 
 - The official app on the same network, measured the same way (only a guess so far that it sees the same stalls).
@@ -123,6 +153,6 @@ Both tools take part in the handover: connect from a page while one runs and it 
   `enableIdrOnFecFailure` helps or hurts given what a key frame costs.
 - The bitrate the console actually sends against the one asked for (a still menu sends about 1 Mbit/s of the 15 asked).
 - Input to picture latency with a real console (it needs a way to see the effect of an input in the picture).
-- The browser hop over a real network: WebSocket is TCP, so one lost packet holds back everything behind it.
-  WebRTC or WebTransport datagrams are the planned answer.
+- The browser hop over a real network, now that it can be UDP (8 above): the same run with "Fast path (UDP)" on and
+  off, the same scene, Wi-Fi and wired. `npm run runs` shows which way each run went (`udp`, `tcp`, or `udp→tcp`).
 - Audio.
