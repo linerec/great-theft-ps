@@ -39,6 +39,7 @@ import { DevReload } from './devreload.ts';
 import { CoreLink } from './core-link.ts';
 import { Handover } from './handover.ts';
 import { StudyStore } from './study-store.ts';
+import { SettingsStore } from './settings-store.ts';
 import { LINK_PROFILES, parseLinkSim } from './linksim.ts';
 import { PHONE_PORT, planPhone, realPhoneDeps, type PhonePlan } from './phone.ts';
 import { firstFreePort } from './ports.ts';
@@ -184,6 +185,7 @@ const bridge = await startBridge({
   ...(linkSim ? { linkSim } : {}),
   ...(accounts ? { accounts } : {}),
   study: new StudyStore(path.join(path.dirname(defaultStorePath()), 'study')),
+  settings: new SettingsStore(path.join(path.dirname(defaultStorePath()), 'settings')),
   version,
   ...(args.live ? { devReload: new DevReload({ dirs: [path.join(root, 'web'), path.join(root, 'src')] }) } : {}),
   root,

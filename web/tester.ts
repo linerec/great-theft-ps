@@ -18,6 +18,7 @@ import { QUALITY_PRESETS, megabytesPerHour, type QualityPreset } from '../src/br
 import { clearMissing, getLang, LANG_NAMES, missingKeys, N_, onLang, t, translate } from '../src/i18n/index.ts';
 import { BridgeClient } from './bridge-client.ts';
 import { mountKeymap, renderPadMap } from './keymap.ts';
+import { chooseStyle, styleOf, type KeyStyle } from './key-style.ts';
 import { mountTouch, prefersTouch } from './touch.ts';
 import { AudioPlayer } from './audio-player.ts';
 import { mountConsoleCalibration } from './calibrate-console.ts';
@@ -716,6 +717,8 @@ $<HTMLButtonElement>('bridgeDisconnect').addEventListener('click', () => client.
 
 const STORE_PROFILES = 'gtp.profiles';
 const STORE_WORKING = 'gtp.profile.working';
+/** The key layout a person made by hand, remembered while a ready-made one is in use (key-style.ts). */
+const STORE_CUSTOM = 'gtp.keys.custom';
 
 function readStore<T>(key: string, fallback: T): T {
   try {
@@ -745,6 +748,14 @@ function workingProfile(): Profile | null {
   const checked = validateProfile(readStore<unknown>(STORE_WORKING, null));
   return checked.ok ? checked.profile : null;
 }
+
+/** Layers that came from a file or a server, checked as the layers of a profile (which is what they are); null when they are not. */
+function checkedLayers(raw: unknown): Profile['layers'] | null {
+  if (!Array.isArray(raw)) return null;
+  const checked = validateProfile({ ...defaultProfile(), layers: raw });
+  return checked.ok ? checked.profile.layers : null;
+}
+let customLayers: Profile['layers'] | null = checkedLayers(readStore<unknown>(STORE_CUSTOM, null));
 
 const profilePick = $<HTMLSelectElement>('profilePick');
 const profileName = $<HTMLInputElement>('profileName');
@@ -822,23 +833,97 @@ renderProfilePick();
 onLang(renderProfilePick);
 
 // The key layout editor (Settings → Input mapping) and the layout shown next to the picture.
-const keymap = mountKeymap($<HTMLElement>('keymap'), {
-  getProfile: () => profile,
-  setProfile: (next) => {
+const keymapHost = {
+  getProfile: (): Profile => profile,
+  setProfile: (next: Profile): void => {
     applyProfile(next);
     syncControls();
   },
-  say: (text, kind) => message(text, kind),
-});
+  say: (text: string, kind: 'ok' | 'error'): void => message(text, kind),
+};
+const keymap = mountKeymap($<HTMLElement>('keymap'), keymapHost);
 function renderLegend(): void {
   $<HTMLElement>('layoutName').textContent = `· ${profile.game.name}`;
   // The layout drawn as a pad, twice: in the card under the player, and in the guide that stays in sight while playing (under the
   // picture, above it in full screen).
-  renderPadMap($<HTMLElement>('layoutList'), profile);
-  renderPadMap($<HTMLElement>('keyGuideList'), profile);
+  // The keys as they are now: a layer that a key switched on (driving) replaces some of them, and the guide follows.
+  const on = engine.latchedLayers;
+  drawnLayers = on.join('+');
+  renderPadMap($<HTMLElement>('layoutList'), profile, on);
+  renderPadMap($<HTMLElement>('keyGuideList'), profile, on);
 }
+let drawnLayers = '';
+// Getting into a car switches the keys: looked at a few times a second, which is soon enough for a guide and costs nothing.
+setInterval(() => {
+  if (mode === 'console' && engine.latchedLayers.join('+') !== drawnLayers) renderLegend();
+}, 250);
 // The names of the keys and the buttons are words (padGuide): a change of language draws them again.
 onLang(renderLegend);
+
+// ---------------------------------------------------------------- the settings follow the person, not the browser
+//
+// The profile in use and the layout made by hand are kept on the bridge under the name of whoever is logged in (GET and
+// PUT /api/settings), so that the next day, or on another computer, the page starts with them. The browser's own copy stays:
+// it is what is used when the bridge cannot be asked (not logged in yet, an old bridge).
+//
+// The account's copy wins when the page opens. Nothing is sent before that answer has come: otherwise a browser that
+// was last used a month ago would overwrite the account's settings with its own on the first change.
+
+/** Where the settings are kept, for the line in the panel: not known yet, with the account, or in this browser only. */
+let settingsKept: 'unknown' | 'account' | 'browser' = 'unknown';
+let settingsAsked = false;
+let pushTimer: ReturnType<typeof setTimeout> | undefined;
+const saidKept = (where: 'account' | 'browser'): void => {
+  settingsKept = where;
+  document.dispatchEvent(new CustomEvent('gtp:settings'));
+};
+function pushSettings(): void {
+  if (!settingsAsked) return;
+  clearTimeout(pushTimer);
+  // A slider being dragged changes the profile many times a second: send once it has settled.
+  pushTimer = setTimeout(() => {
+    void api('PUT', '/api/settings', { profile, customLayers })
+      .then((r) => saidKept(r.ok ? 'account' : 'browser'))
+      .catch(() => saidKept('browser'));
+  }, 1000);
+}
+async function pullSettings(): Promise<void> {
+  try {
+    const r = await api('GET', '/api/settings');
+    if (!r.ok) return saidKept('browser');
+    const kept = r.data.settings as { profile?: unknown; customLayers?: unknown } | null;
+    const checked = kept ? validateProfile(kept.profile) : null;
+    if (kept && checked?.ok) {
+      customLayers = checkedLayers(kept.customLayers);
+      writeStore(STORE_CUSTOM, customLayers);
+      if (mode === 'console') useProfile(checked.profile);
+      else writeStore(STORE_WORKING, checked.profile);
+    }
+    settingsAsked = true;
+    saidKept('account');
+    // Nothing kept yet (the first time with this account): what this browser has becomes the account's.
+    if (!checked?.ok) pushSettings();
+  } catch {
+    saidKept('browser');
+  }
+}
+
+/** The choice of key layout beside the mouse feel (player-ui.ts draws it): the layout for GTA VI, the general one, a person's own. */
+export const keyLayout = {
+  style: (): KeyStyle => styleOf(profile),
+  choose(style: KeyStyle): void {
+    const next = chooseStyle(profile, style, customLayers);
+    customLayers = next.custom;
+    writeStore(STORE_CUSTOM, customLayers);
+    useProfile(next.profile);
+  },
+  /** The editor of Settings → Input mapping, a second time, for changing a key without leaving the game. */
+  mountEditor: (root: HTMLElement): { refresh(): void } => mountKeymap(root, keymapHost),
+  get kept(): 'unknown' | 'account' | 'browser' {
+    return settingsKept;
+  },
+};
+
 let refreshQueued = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 onProfileChanged = () => {
@@ -854,8 +939,14 @@ onProfileChanged = () => {
     });
   }
   if (mode === 'console') {
+    // A layout that is neither of the ready-made ones is the person's own: remembered, so that trying another costs nothing.
+    if (styleOf(profile) === 'custom') {
+      customLayers = JSON.parse(JSON.stringify(profile.layers)) as Profile['layers'];
+      writeStore(STORE_CUSTOM, customLayers);
+    }
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => writeStore(STORE_WORKING, profile), 300);
+    pushSettings();
   }
 };
 // On the console, start with the profile that was in use last time.
@@ -864,6 +955,7 @@ if (mode === 'console') {
   if (last) applyProfile(last);
 }
 onProfileChanged();
+void pullSettings();
 
 client.onVideo = (header, payload) => player.push(header, payload);
 client.onAudioInfo = (info) => void audio.start(info);
@@ -1921,6 +2013,37 @@ async function runE2e(): Promise<void> {
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab', bubbles: true, cancelable: true }));
     view.blur();
     check('while the game has the keyboard the browser does not act on a key, held or not; Esc stays the browser\'s', document.activeElement !== view && first && held && !esc && !pressed('Tab', false), `first ${first}, held ${held}, esc ${esc}`);
+    // The key layout is a tab beside the mouse feel: a choice of three, kept with the account.
+    const feelTab = (pane: string): void => document.querySelector<HTMLButtonElement>(`[role="tab"][aria-controls="${pane}"]`)!.click();
+    feelTab('feelTabKeys');
+    const styleNow = (): string => $<HTMLElement>('keyStyles').querySelector('[aria-pressed="true"]')?.getAttribute('data-style') ?? '';
+    const sensKept = profile.mouse.degPerCount;
+    $<HTMLElement>('keyStyles').querySelector<HTMLButtonElement>('[data-style="gta6"]')!.click();
+    await sleep(80);
+    check('the keyboard tab switches to the layout for GTA VI, and leaves the mouse alone', !$<HTMLElement>('feelTabKeys').hidden && $<HTMLElement>('feelTabPresets').hidden && styleNow() === 'gta6' && profile.layers[0]!.bindings.KeyQ === 'btn:r1' && profile.mouse.degPerCount === sensKept && $<HTMLElement>('keyStyleEditor').hidden, `${styleNow()} ${profile.layers[0]!.bindings.KeyQ}`);
+    const r2Keys = (): string => $<HTMLElement>('keyGuideList').querySelector('[data-pad="r2"] span')?.textContent ?? '';
+    const r2OnFoot = r2Keys();
+    engine.keyDown('KeyF');
+    await sleep(60);
+    engine.keyUp('KeyF');
+    await sleep(600);
+    const r2Driving = r2Keys();
+    engine.keyDown('CapsLock');
+    await sleep(60);
+    engine.keyUp('CapsLock');
+    await sleep(600);
+    check('the guide shows the keys of now: R2 is the left click on foot, W after F (driving), the left click again after Caps Lock', r2OnFoot === 'Left click' && r2Driving === 'W' && r2Keys() === 'Left click', `${r2OnFoot} / ${r2Driving} / ${r2Keys()}`);
+    $<HTMLElement>('keyStyles').querySelector<HTMLButtonElement>('[data-style="custom"]')!.click();
+    await sleep(80);
+    check('"My own" opens the editor, on the layout made by hand earlier (it was remembered while GTA VI was in use)', styleNow() === 'custom' && !$<HTMLElement>('keyStyleEditor').hidden && $<HTMLElement>('keyStyleEditor').querySelectorAll('.keymap-row').length > 10 && styleOf(profile) === 'custom', `${styleNow()} ${styleOf(profile)} ${$<HTMLElement>('keyStyleEditor').querySelectorAll('.keymap-row').length}`);
+    $<HTMLElement>('keyStyles').querySelector<HTMLButtonElement>('[data-style="gta6"]')!.click();
+    await sleep(1600);
+    const keptOnServer = (await api('GET', '/api/settings')).data.settings as { profile: Profile } | null;
+    check('the choice is kept with the account, and the panel says so', keptOnServer?.profile.layers[0]?.bindings.KeyQ === 'btn:r1' && /account/.test($<HTMLElement>('keyStyleSaved').textContent ?? ''), $<HTMLElement>('keyStyleSaved').textContent ?? '');
+    $<HTMLElement>('keyStyles').querySelector<HTMLButtonElement>('[data-style="default"]')!.click();
+    await sleep(80);
+    feelTab('feelTabPresets');
+    check('"Default" puts the general layout back, and the first tab is the mouse feel again', styleOf(profile) === 'default' && !$<HTMLElement>('feelTabPresets').hidden && $<HTMLElement>('feelTabKeys').hidden);
     // The key guide: under the picture, and what goes over the picture keeps off it.
     const box = (id: string): DOMRect => $<HTMLElement>(id).getBoundingClientRect();
     await sleep(100);

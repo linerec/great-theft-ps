@@ -174,23 +174,34 @@ export interface PadGuide {
   notes: Array<{ label: string; keys: string }>;
 }
 
-export function padGuide(profile: Profile): PadGuide {
+/**
+ * `switchedOn`: the layers that a key has switched on (the driving keys, after getting into a car). A layer like that replaces
+ * keys of the general layout while it is on, so the guide shows the keys as they are NOW: W is the stick on foot and the
+ * accelerator in a car, never both in one line. A layer that is on only while its key is held (aiming) is always shown: its
+ * key is how one gets there.
+ */
+export function padGuide(profile: Profile, switchedOn: readonly string[] = []): PadGuide {
+  // What each key does now: the general layout, with the keys of the switched-on layers in place of its own.
+  const now = new Map<string, string>(Object.entries(profile.layers[0]?.bindings ?? {}));
+  const held: Array<[string, string]> = [];
+  for (const layer of profile.layers.slice(1)) {
+    if (layer.holdKey) held.push(...Object.entries(layer.bindings));
+    else if (switchedOn.includes(layer.name)) for (const [key, text] of Object.entries(layer.bindings)) now.set(key, text);
+  }
   const by = new Map<string, string[]>();
-  for (const layer of profile.layers) {
-    for (const [key, text] of Object.entries(layer.bindings)) {
-      const k = splitBindingKey(key);
-      if (!k) continue;
-      // A key may do several things at once ("btn:pyramid+toggle:vehicle": get in the car and switch to driving). The key is listed
-      // under every button it presses; what else it does (a layer it switches) is not a button and is left out. Without this, the
-      // key for getting into a car was missing from the guide that is shown beside the picture.
-      for (const part of text.split('+')) {
-        const b = readBinding(part);
-        if (!b) continue;
-        const markWord = STYLE_MARK[b.style];
-        const mark = markWord ? ` (${t(markWord)})` : '';
-        const when = k.activator === 'regular' ? '' : ` ${t(ACTIVATOR_TEXT[k.activator])}`;
-        by.set(b.control, [...(by.get(b.control) ?? []), `${keyName(k.code)}${when}${mark}`]);
-      }
+  for (const [key, text] of [...now, ...held]) {
+    const k = splitBindingKey(key);
+    if (!k) continue;
+    // A key may do several things at once ("btn:pyramid+toggle:vehicle": get in the car and switch to driving). The key is listed
+    // under every button it presses; what else it does (a layer it switches) is not a button and is left out. Without this, the
+    // key for getting into a car was missing from the guide that is shown beside the picture.
+    for (const part of text.split('+')) {
+      const b = readBinding(part);
+      if (!b) continue;
+      const markWord = STYLE_MARK[b.style];
+      const mark = markWord ? ` (${t(markWord)})` : '';
+      const when = k.activator === 'regular' ? '' : ` ${t(ACTIVATOR_TEXT[k.activator])}`;
+      by.set(b.control, [...(by.get(b.control) ?? []), `${keyName(k.code)}${when}${mark}`]);
     }
   }
   const buttons: Record<string, string> = {};
@@ -200,6 +211,9 @@ export function padGuide(profile: Profile): PadGuide {
   for (const layer of profile.layers) {
     if (layer.holdKey && layer.leftStickScale < 1) notes.push({ label: t('Walk'), keys: t('Hold {key} and move', { key: keyName(layer.holdKey) }) });
   }
+  // Which keys these are, when a layer has been switched on: the same picture means other things on foot and in a car.
+  const on = profile.layers.filter((l) => !l.holdKey && switchedOn.includes(l.name)).map((l) => l.name);
+  if (on.length) notes.push({ label: t('Keys now'), keys: on.map((name) => t('{layer} layer', { layer: name })).join(', ') });
   return {
     buttons,
     move: { up: dir('up'), left: dir('left'), down: dir('down'), right: dir('right') },
@@ -217,8 +231,8 @@ const PAD_GLYPH: Record<string, string> = { dpad_up: '↑', dpad_right: '→', d
  * would. Left: L2 and L1 over the D-pad. Middle: CREATE, touchpad, OPTIONS over the two sticks with PS between them. Right: R2 and
  * R1 over the four face buttons in their diamond. A button with no key is drawn faint, so the shape stays whole.
  */
-export function renderPadMap(root: HTMLElement, profile: Profile): void {
-  const g = padGuide(profile);
+export function renderPadMap(root: HTMLElement, profile: Profile, switchedOn: readonly string[] = []): void {
+  const g = padGuide(profile, switchedOn);
   const button = (id: string, place = ''): HTMLElement => {
     const c = CONTROLS.find((x) => x.id === id)!;
     const keys = g.buttons[id] ?? '';

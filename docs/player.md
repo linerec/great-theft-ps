@@ -58,6 +58,21 @@ they change, so the settings page and the saved profile show the same numbers. A
 values until a starting point is chosen. The panel also starts the measuring of the game's stick response ("Auto-calibrate to the
 game", see `status-and-next.md`) with the game in view, which is where a safe place for the 40 seconds of turning is chosen.
 
+**The key layout** is the third tab of the mouse feel card ("Keyboard"; in full screen it comes into the `G` panel with the
+rest). A choice of three: "GTA VI" (`docs/keyboard-mouse-mapping.md`
+has the table and where it came from; not tried in the game), "Default" (the general layout), and "My own", which opens the
+editor of Settings → Input mapping in the card, starting from the layout in use. A choice changes the keys and nothing else
+(the mouse feel and the measured response stay), and a layout made by hand is remembered while a ready-made one is in use,
+so that going back to it is one click (`web/key-style.ts`). The guide under the picture shows the keys as they are now: a
+layer that a key has switched on (the driving keys after `F`) replaces the keys it changes, and a line says so.
+
+**The settings follow the person.** The profile in use (keys and mouse feel) and the layout made by hand are kept on the bridge
+under the name of whoever is logged in (`GET` and `PUT /api/settings`, `src/bridge/settings-store.ts`; one file in `GTP_HOME`),
+sent a second after the last change and read when the page opens, where the account's copy wins over the browser's. The
+card says which it is ("Saved with your account" or "Kept in this browser only"). Without logins there is one set for
+everybody who uses the bridge. Not kept with the account: the profiles saved under a name in Settings, the sound, the look of
+the picture, the language (those stay in the browser).
+
 What the starting points do to the stick, in the engine alone (`node tools/research/feel-sim.mjs`; a simulated hand that
 makes whole counts, and the profile's own model of the game; no console): at a turn of 120 degrees a second the stick starts
 0, 0 and 24 ms after the hand and runs on 0, 0 and 92 ms after it stops; at a slow pan of 3 degrees a second the angle the

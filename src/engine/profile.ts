@@ -383,6 +383,79 @@ export function gtaProfile(): Profile {
 }
 
 /**
+ * GTA VI on PS5 (the game's "Default" control scheme), laid out the way the PC versions of the earlier games are played, so
+ * that a hand that knows those finds its keys. NOT tried against the game: the buttons are taken from guides written by players
+ * in the week after it came out (docs/keyboard-mouse-mapping.md lists them, and where they disagree), not from the game's own
+ * screen. Where they disagree the key is still on the button; what the button does is the game's to say.
+ *
+ * On foot (the pad's button in brackets):
+ *   W A S D move · Left Shift run, again to sprint [L3] · Space jump, climb; block in a fight [✕] · C crouch, hold to rest [○]
+ *   R melee [□] · E interact, swap weapon while aiming [△] · F the same AND switch to the driving keys (get in, get out)
+ *   Left click shoot [R2] · Right click aim [L2] · wheel while aiming: zoom [D-pad ↑ ↓] · Q cover [R1]
+ *   Tab weapons: tap to holster, hold for the loadout [L1] · V or wheel click look behind, zoom [R3] · Z focus [L3 + R3]
+ *   G detonate, hold for the partner menu [D-pad →] · 1 or ↑ phone · 3 or ↓ objective · 4 or ← radio · M map [touchpad]
+ *   P pause [OPTIONS] · X held: walk
+ * Driving (after F; Caps Lock switches by hand when the two have drifted apart, since △ is also "open this door"):
+ *   W accelerate [R2] · S brake, reverse [L2] · A D steer · Space handbrake [✕] · Left click shoot [R1]
+ *   E horn, nitrous [L3] · Q radio and the vehicle menu, held [D-pad ←] · H headlights [○] · C look behind [R3]
+ *   I K nose down and up in an aircraft, lean on a bike [left stick] · F get out
+ */
+export function gta6Profile(): Profile {
+  const p = defaultProfile();
+  p.game = { name: 'GTA VI', platform: 'PS5', id: null };
+  p.layers = [
+    {
+      name: 'default',
+      holdKey: null,
+      leftStickScale: 1,
+      lookScale: 1,
+      bindings: {
+        // Everything of the general layout that is not said otherwise below: W A S D, Shift on L3 (run), Space on ✕ (jump), C on ○
+        // (crouch), R on □ (melee), the mouse buttons, V on R3, the number row and the arrows on the D-pad, Enter and Backspace.
+        ...defaultProfile().layers[0]!.bindings,
+        // △ is "interact" with everything: a door, a thing on the ground, a car. F is the key for a car on a PC, so F also switches
+        // to the driving keys; E presses △ and switches nothing, for all the rest.
+        KeyF: 'btn:pyramid+toggle:vehicle',
+        KeyE: 'btn:pyramid',
+        CapsLock: 'toggle:vehicle',
+        // Cover is Q and the weapons are Tab on a PC. Tab is held for the loadout and tapped to put the weapon away, as L1 is.
+        KeyQ: 'btn:r1',
+        Tab: 'btn:l1',
+        // Focus is both sticks pressed at once: one key.
+        KeyZ: 'btn:l3+btn:r3',
+        KeyG: 'btn:dpad_right',
+        // P pauses on a PC. The PS button moves to O.
+        KeyP: 'btn:options',
+        KeyO: 'btn:ps',
+      },
+    },
+    { name: 'walk', holdKey: 'KeyX', leftStickScale: 0.45, lookScale: 1, bindings: {} },
+    // While aiming the wheel zooms the scope, as the D-pad does.
+    { name: 'aim', holdKey: 'Mouse2', leftStickScale: 1, lookScale: 1, bindings: { Mouse2: 'trigger:l2', WheelUp: 'btn:dpad_up', WheelDown: 'btn:dpad_down' } },
+    {
+      name: 'vehicle',
+      holdKey: null,
+      leftStickScale: 1,
+      lookScale: 1,
+      bindings: {
+        KeyW: 'trigger:r2',
+        KeyS: 'trigger:l2',
+        // From a vehicle the game shoots with R1, not R2 (which is the accelerator here).
+        Mouse0: 'btn:r1',
+        KeyE: 'btn:l3',
+        KeyQ: 'btn:dpad_left',
+        KeyH: 'btn:moon',
+        KeyC: 'btn:r3',
+        // W and S are the pedals now, so the stick's up and down (the nose of an aircraft, leaning on a bike) need keys of their own.
+        KeyI: 'stick:left:up',
+        KeyK: 'stick:left:down',
+      },
+    },
+  ];
+  return p;
+}
+
+/**
  * An example of splitting one pad button into two keys by press length, for shooters where a button does one thing
  * when tapped and another when held (reload and pick up on the same button, crouch and prone on the same button).
  * It is an example to adapt, not the layout of one particular game: check the game's own button list.
@@ -438,6 +511,7 @@ export const PRESETS: ReadonlyArray<{ id: string; name: string; make: () => Prof
   { id: 'default', name: N_('Default (general)'), make: defaultProfile },
   { id: 'shooter', name: N_('Shooter example (short and long press on different keys)'), make: shooterProfile },
   { id: 'gta', name: N_('GTA V style'), make: gtaProfile },
+  { id: 'gta6', name: N_('GTA VI style'), make: gta6Profile },
 ];
 
 export type ParseResult = { ok: true; profile: Profile } | { ok: false; errors: string[] };

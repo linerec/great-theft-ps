@@ -326,6 +326,20 @@ the number, the progress and whether there has been time to score; **one number 
 when the 8 s are there. The keys while the mouse is locked were exercised by calling the page's functions, not with a locked
 mouse (a script cannot lock it).
 
+## A key layout for GTA VI, a Keyboard tab, settings kept with the account (2026-11-29)
+
+Asked for by the owner. A layout for GTA VI on PS5 after the PC versions of the earlier games (`gta6Profile`,
+`docs/keyboard-mouse-mapping.md`); a "Keyboard" tab in the mouse feel card with GTA VI, Default and "My own" (the editor, in the
+card); and the profile in use kept on the bridge per person, so that it is the same the next day and on another computer
+(`docs/player.md`). The guide under the picture now shows the keys of the mode in use instead of both at once.
+Checked: what the layout sends to the pad (unit tests on the engine), the file and the API with two logins (unit tests: each
+their own, nobody another's, what is not a profile refused), and in a real Chrome by the page's self-test against the test
+double: the tab, the three choices, the guide changing with `F` and Caps Lock, and that the server has the choice afterwards.
+**Not checked:** the layout in the game (the buttons come from players' guides, which disagree in places; the doc lists
+them), a real console, two browsers on one account (the account's copy wins when a page opens; a page that stays open does
+not notice a change made elsewhere), logging in on the page and seeing the settings arrive (the API with logins was tested, the
+page was only run without logins).
+
 ## The key guide drawn as a pad (2026-11-29)
 
 Asked for by the owner: the list of chips ("△ F", "R2 Left click") was confusing, so the guide, the key layout panel and the

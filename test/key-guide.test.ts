@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
 import { setLang } from '../src/i18n/index.ts';
-import { defaultProfile, gtaProfile } from '../src/engine/profile.ts';
+import { defaultProfile, gta6Profile, gtaProfile } from '../src/engine/profile.ts';
 import { padGuide } from '../web/keymap.ts';
 
 afterEach(() => setLang('en'));
@@ -42,6 +42,25 @@ describe('the key guide', () => {
     Object.assign(profile.layers[0]!.bindings, { KeyW: 'none', KeyS: 'none', KeyA: 'none', KeyD: 'none', KeyE: 'stick:left:up', KeyD2: 'none', KeyF: 'stick:left:right' });
     assert.deepEqual(padGuide(profile).move, { up: 'E', left: '?', down: '?', right: 'F' });
     assert.deepEqual(padGuide(gtaProfile()).move, { up: 'W', left: 'A', down: 'S', right: 'D' });
+  });
+
+  it('shows the keys as they are now: W is the stick on foot and the accelerator once the driving keys are switched on', () => {
+    const onFoot = padGuide(gta6Profile());
+    assert.equal(onFoot.buttons.r2, 'Left click');
+    assert.equal(onFoot.buttons.r1, 'Q, Mouse forward');
+    assert.equal(onFoot.move.up, 'W');
+    assert.equal(onFoot.buttons.l3, 'Left Shift, Z');
+    assert.equal(onFoot.buttons.l2, 'Right click', 'a layer that is on while its key is held is always shown');
+    assert.deepEqual(onFoot.notes.map((n) => n.label), ['Walk']);
+    const driving = padGuide(gta6Profile(), ['vehicle']);
+    assert.equal(driving.buttons.r2, 'W');
+    assert.equal(driving.buttons.l2, 'S, Right click');
+    assert.equal(driving.buttons.r1, 'Left click, Mouse forward');
+    assert.equal(driving.buttons.l3, 'E, Left Shift, Z');
+    assert.deepEqual(driving.move, { up: 'I', left: 'A', down: 'K', right: 'D' });
+    assert.deepEqual(driving.notes.at(-1), { label: 'Keys now', keys: 'vehicle layer' });
+    // A layer that is not switched on by a key (it has a hold key) is not something to switch on from outside.
+    assert.deepEqual(padGuide(gta6Profile(), ['aim']).buttons, onFoot.buttons);
   });
 
   it('is the same pad in Korean, with the same keys', () => {

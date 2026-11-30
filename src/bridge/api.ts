@@ -31,6 +31,8 @@
 //   GET    /api/study/ratings     the asker's own scores from the mouse-feel study (?user=all: everybody's, for the owner)
 //   POST   /api/study/ratings     { ratings: [...] }  keeps the ones that pass the check and have not been kept before
 //   DELETE /api/study/ratings/<id>  takes back one of the asker's own scores
+//   GET    /api/settings          the asker's own settings of the page: { settings: { profile, customLayers, savedAt } | null }
+//   PUT    /api/settings          { profile, customLayers? }  keeps them in place of the earlier ones, after checking the profile
 //
 // Same rules as the WebSocket: loopback Host, same-origin Origin when the browser sends one, and the token when one is
 // configured (Authorization: Bearer). POST needs Content-Type: application/json, so a plain cross-site form cannot post.
@@ -51,6 +53,8 @@ import type { AccountStore } from './accounts.ts';
 import { json, readBody } from './http-util.ts';
 import { parseRating } from '../engine/feel-study.ts';
 import type { StudyStore } from './study-store.ts';
+import type { SettingsStore } from './settings-store.ts';
+import { defaultProfile, validateProfile } from '../engine/profile.ts';
 import { originAllowed } from './static.ts';
 import { accountHint, profileIdOf, type ConsoleStore } from '../console/store.ts';
 
@@ -78,6 +82,8 @@ export interface ApiOptions {
   handover?: Handover;
   /** Where the scores of the mouse-feel study are kept. Without it /api/study/ answers 404. */
   study?: StudyStore;
+  /** Where each person's settings of the page are kept. Without it /api/settings answers 404. */
+  settings?: SettingsStore;
   /** This computer's usable network addresses. Replaced by tests. */
   network?: () => NetworkInterfaceInfo[];
   log?: (line: string) => void;
@@ -290,6 +296,29 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, opts:
       log(`waking ${rec.nickname || rec.mac} at ${rec.host}`);
       await (opts.wake ?? ((host, c, ps5) => wakeup(host, c, ps5)))(rec.host, credential, isPs5Target(rec.target));
       json(res, 200, { ok: true, sent: true });
+    } else if (url.pathname === '/api/settings') {
+      const settings = opts.settings;
+      if (!settings) return json(res, 404, { error: 'unknown endpoint' }), true;
+      // A person's own, like the scores (see `me` above): nobody reads or writes another's.
+      if (req.method === 'GET') {
+        json(res, 200, { settings: settings.get(me) });
+      } else if (req.method === 'PUT') {
+        const body = (await readBody(req, 64 * 1024)) as { profile?: unknown; customLayers?: unknown };
+        const checked = validateProfile(body.profile);
+        if (!checked.ok) return json(res, 400, { error: 'invalid-input', message: checked.errors.slice(0, 3).join('; ') }), true;
+        // The layout made by hand is checked as the layers of a profile, which is what it is.
+        let customLayers = null;
+        if (body.customLayers !== undefined && body.customLayers !== null) {
+          const custom = validateProfile({ ...defaultProfile(), layers: body.customLayers });
+          if (!custom.ok) return json(res, 400, { error: 'invalid-input', message: custom.errors.slice(0, 3).join('; ') }), true;
+          customLayers = custom.profile.layers;
+        }
+        const stored = settings.put(me, { profile: checked.profile, customLayers });
+        if (!stored) return json(res, 507, { error: 'full', message: 'No room for another person\'s settings' }), true;
+        json(res, 200, { ok: true, savedAt: stored.savedAt });
+      } else {
+        json(res, 405, { error: 'method-not-allowed' });
+      }
     } else if (url.pathname.startsWith('/api/study/')) {
       const study = opts.study;
       if (!study) return json(res, 404, { error: 'unknown endpoint' }), true;

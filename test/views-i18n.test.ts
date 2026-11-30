@@ -83,9 +83,9 @@ describe('the key layout editor', () => {
   });
 
   it('shows the names of the layouts that come with it in either language', () => {
-    assert.deepEqual(PRESETS.map((p) => t(p.name)), ['Default (general)', 'Shooter example (short and long press on different keys)', 'GTA V style']);
+    assert.deepEqual(PRESETS.map((p) => t(p.name)), ['Default (general)', 'Shooter example (short and long press on different keys)', 'GTA V style', 'GTA VI style']);
     setLang('ko');
-    assert.deepEqual(PRESETS.map((p) => t(p.name)), ['기본 (범용)', '슈터 예시 (짧게/길게를 다른 키로)', 'GTA V 스타일']);
+    assert.deepEqual(PRESETS.map((p) => t(p.name)), ['기본 (범용)', '슈터 예시 (짧게/길게를 다른 키로)', 'GTA V 스타일', 'GTA VI 스타일']);
   });
 });
 

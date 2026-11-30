@@ -13,6 +13,7 @@ import { FakeLink } from '../test/support/fake-link.ts';
 import { startBridge } from '../src/bridge/server.ts';
 import { ConsoleStore } from '../src/console/store.ts';
 import { StudyStore } from '../src/bridge/study-store.ts';
+import { SettingsStore } from '../src/bridge/settings-store.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const candidates = [
@@ -38,6 +39,7 @@ const reported = new Promise((r) => (resolveReport = r));
 const storeDir = mkdtempSync(path.join(tmpdir(), 'gtp-e2e-store-'));
 const store = new ConsoleStore(path.join(storeDir, 'consoles.json'));
 const study = new StudyStore(path.join(storeDir, 'study'));
+const settings = new SettingsStore(path.join(storeDir, 'settings'));
 let registerCall;
 let psnCode;
 const bridge = await startBridge({
@@ -46,6 +48,7 @@ const bridge = await startBridge({
   root,
   store,
   study,
+  settings,
   api: {
     psn: async (code) => {
       psnCode = code;
@@ -81,7 +84,7 @@ const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run'
 
 let exitCode = 1;
 try {
-  const report = await Promise.race([reported, new Promise((_, rej) => setTimeout(() => rej(new Error('no report from the browser within 40 s')), 40000))]);
+  const report = await Promise.race([reported, new Promise((_, rej) => setTimeout(() => rej(new Error('no report from the browser within 45 s')), 45000))]);
   console.log(report.lines.join('\n'));
   if (process.env.E2E_FRAME_OUT && typeof report.frame === 'string' && report.frame.startsWith('data:image/png;base64,')) {
     writeFileSync(process.env.E2E_FRAME_OUT, Buffer.from(report.frame.slice(22), 'base64'));

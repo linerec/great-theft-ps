@@ -161,7 +161,7 @@
               <button id="hudShot" class="hb" type="button" data-i18n-attr="title" title="Screenshot (P)"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></button>
               <button id="hudRecBtn" class="hb" type="button" data-i18n-attr="title" title="Record (R)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use id="hudRecIcon" href="#i-record"/></svg></button>
               <button id="hudStats" class="hb" type="button" data-i18n-attr="title" title="Connection status (S)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg></button>
-              <button id="hudFeel" class="hb" type="button" data-i18n-attr="title" title="Mouse feel (G)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-mouse"/></svg></button>
+              <button id="hudFeel" class="hb" type="button" data-i18n-attr="title" title="Mouse feel and key layout (G)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-mouse"/></svg></button>
               <button id="hudStudy" class="hb" type="button" data-i18n-attr="title" title="Mouse feel study: try settings and score them (L)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg></button>
               <button id="hudKeys" class="hb" type="button" data-i18n-attr="title" title="Key layout (K)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-keyboard"/></svg></button>
               <button id="hudOpts" class="hb" type="button" data-i18n-attr="title" title="Picture, sound and connection settings (O)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg></button>
@@ -269,6 +269,7 @@
                 <div class="ctabs" role="tablist" data-tabs="feel" data-i18n-attr="aria-label" aria-label="Mouse feel">
                   <button type="button" role="tab" aria-controls="feelTabPresets" data-i18n>Presets</button>
                   <button type="button" role="tab" aria-controls="feelTabFine" data-i18n>Fine-tune</button>
+                  <button type="button" role="tab" aria-controls="feelTabKeys" data-i18n>Keyboard</button>
                 </div>
                 <div id="feelTabPresets" class="feel" role="tabpanel">
                   <div id="feelPresets" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Pick a feel"></div>
@@ -282,6 +283,13 @@
                     </div>
                     <p class="muted small" data-i18n>Aiming is the most sensitive to delay. If the picture sometimes hitches, go up one step.</p>
                   </div>
+                </div>
+                <!-- Which key layout is in use: the one for GTA VI, the general one, or the person's own, made here (player-ui.ts). -->
+                <div id="feelTabKeys" class="feel" role="tabpanel" hidden>
+                  <div id="keyStyles" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Pick a key layout"></div>
+                  <p id="keyStyleHint" class="muted small"></p>
+                  <div id="keyStyleEditor" class="keymap" hidden></div>
+                  <p id="keyStyleSaved" class="muted small"></p>
                 </div>
                 <div id="feelTabFine" class="feel" role="tabpanel" hidden>
                   <label data-i18n-attr="title" title="Higher values make movement smoother but slower to follow."><span data-i18n>Smoothness (ms)</span> <output id="q_smooth"></output>
@@ -707,7 +715,7 @@
       <div><dt><kbd>S</kbd></dt><dd data-i18n>Connection status (delay, frames, graph)</dd></div>
       <div><dt><kbd>K</kbd></dt><dd data-i18n>Show the key layout</dd></div>
       <div><dt><kbd>B</kbd></dt><dd data-i18n>Show or hide the key guide beside the picture</dd></div>
-      <div><dt><kbd>G</kbd></dt><dd data-i18n>Mouse feel: sensitivity, smoothness, fast-swing carry-over</dd></div>
+      <div><dt><kbd>G</kbd></dt><dd data-i18n>Mouse feel (sensitivity, smoothness) and the key layout (GTA VI, default, your own)</dd></div>
       <div><dt><kbd>L</kbd></dt><dd data-i18n>Mouse feel study: try settings one after another and score them</dd></div>
       <div><dt><kbd>O</kbd></dt><dd data-i18n>Picture, sound and connection settings panel</dd></div>
       <div><dt><kbd>PageUp</kbd> <kbd>PageDown</kbd></dt><dd data-i18n>Raise or lower the sensitivity. Works while the mouse is locked too</dd></div>

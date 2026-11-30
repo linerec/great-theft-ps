@@ -211,3 +211,58 @@ On a touch screen none of this is needed: the stick is a real distance already (
 - Dolphin, the modifier key for keyboard-bound sticks: https://bugs.dolphin-emu.org/issues/9218 and https://forums.dolphin-emu.org/Thread-dolphin-gamepad-configuration?pid=241575
 - Analog key depth in a browser (WebHID): https://developer.chrome.com/docs/capabilities/hid and https://www.npmjs.com/package/wooting-js
 - Steam Input, mouse as joystick and its limits: https://www.pcgamer.com/steam-controller-setup-guide/3/ and https://partner.steamgames.com/doc/features/steam_controller/input_source_modes
+
+## The layout for GTA VI (2026-11-29)
+
+`gta6Profile()` in `src/engine/profile.ts`, "GTA VI" in the Keyboard tab of the player. **Not tried in the game.** The buttons are
+the game's "Default" control scheme as written down by players in the ten days after it came out, not read off the game's own
+screen:
+
+- https://www.gtabase.com/articles/gta-6/gta-6-controls-guide-ps5-xbox-button-layout (read in full)
+- https://allthings.how/gta-6-ps5-controls-how-to-sprint-with-l3-and-every-default-button/ (read in full; no aircraft or swimming)
+- https://www.gta6map.net/wiki/gta-6/guides/gta-6-controls (read through a summary of the page, not word for word)
+
+The keys follow the PC versions of the earlier games (W A S D, F for a car, Q cover, Tab weapons, Space handbrake, E horn,
+H headlights, C look behind in a car), except where a browser is in the way: crouch is C and not Ctrl (Ctrl+W closes the tab),
+pause is P and not Esc (Esc lets go of the mouse).
+
+| Key | Button | On foot | Driving (after F, or Caps Lock) |
+|---|---|---|---|
+| W A S D | left stick | move | A D steer; W S are the pedals |
+| W / S | R2 / L2 | | accelerate / brake, reverse |
+| I / K | left stick up / down | | nose down / up in an aircraft, lean on a bike |
+| Mouse | right stick | look | look |
+| Left click | R2 on foot, R1 driving | shoot | shoot from the vehicle |
+| Right click | L2 | aim (and "interact with people") | brake (it is L2) |
+| Wheel, while aiming | D-pad up / down | zoom the scope | |
+| Left Shift | L3 | run; again to sprint | horn, nitrous |
+| Space | Cross | jump, climb; block in a fight | handbrake |
+| C | Circle on foot, R3 driving | crouch; hold to rest | look behind |
+| H | Circle | | headlights |
+| R | Square | melee | melee (hit with the door) |
+| E | Triangle on foot, L3 driving | interact; swap weapon while aiming | horn, nitrous |
+| F | Triangle, and switches the keys | get in | get out |
+| Q | R1 on foot, D-pad left driving | take or leave cover | radio and the vehicle menu (hold) |
+| Tab, mouse back | L1 | tap: holster; hold: loadout | tap: sidearm; hold: vehicle weapon |
+| V, wheel click | R3 | look behind (hold); zoom while aiming | look behind |
+| Z | L3 + R3 | focus | |
+| G, 2, → | D-pad right | detonate; hold: partner menu | indicator right |
+| 1, ↑ | D-pad up | phone; hold: the WAiNK app | phone |
+| 3, ↓ | D-pad down | objective; hold: quick navigation | objective |
+| 4, ← | D-pad left | radio (hold) | indicator left, vehicle menu |
+| M | touchpad | map | map |
+| P, ` | OPTIONS | pause | pause |
+| O / T | PS / CREATE | | |
+| X (held) | | walk | |
+| Caps Lock | | switch between the on-foot and the driving keys by hand | |
+
+Why F and E both press Triangle: Triangle is "interact" with everything (a door, a thing on the ground, a car). F also switches
+to the driving keys, so it is for cars; E switches nothing. When the two have drifted apart (F on a door), Caps Lock puts
+them right, and the guide under the picture says which keys are in use ("Keys now: vehicle layer").
+
+Where the guides disagree, the key is on the button anyway and the game decides what it does: in a car Circle is the
+headlights in two guides and "duck" in one; R3 is "look behind" in two and "yell" in one; D-pad left and right are the
+indicators in two and the vehicle menu in one; whether a second press of L3 sprints is said by one guide only. Not bound,
+because only one guide has it or none says how: switching between the two characters (hold D-pad right and press R1),
+reloading, the camera view. Swimming (L3 faster, R1 dive, Cross surface) and the parachute (Cross open, Triangle detach) work
+with the on-foot keys as they are. The "Classic" scheme of the game is not what this layout is for.

@@ -77,6 +77,7 @@ export const KO_VIEWS: Record<string, string> = {
   '{key} is used by the browser (refresh, full screen, developer tools).': '{key}는 브라우저가 씁니다 (새로고침, 전체 화면, 개발자 도구).',
   'Hold {key} and move': '{key} 누른 채 이동',
   '{layer} layer': '{layer} 레이어',
+  'Keys now': '지금 키',
   'Remove {key}': '{key} 삭제',
   'Add a key to {control}': '{control}에 키 추가',
   '{key}: moved from {from} to {to}.': '{key}: {from}에서 {to}(으)로 옮겼습니다.',
@@ -395,6 +396,7 @@ export const KO_VIEWS: Record<string, string> = {
   'Default (general)': '기본 (범용)',
   'Shooter example (short and long press on different keys)': '슈터 예시 (짧게/길게를 다른 키로)',
   'GTA V style': 'GTA V 스타일',
+  'GTA VI style': 'GTA VI 스타일',
 
   // src/testbed: what the practice game draws
   'Driving': '운전',

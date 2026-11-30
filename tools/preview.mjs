@@ -23,6 +23,7 @@ import { DevReload } from '../src/bridge/devreload.ts';
 import { startBridge } from '../src/bridge/server.ts';
 import { AccountStore } from '../src/bridge/accounts.ts';
 import { ConsoleStore } from '../src/console/store.ts';
+import { SettingsStore } from '../src/bridge/settings-store.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -64,6 +65,7 @@ const bridge = await startBridge({
   port,
   root,
   store,
+  settings: new SettingsStore(path.join(dir, 'settings')),
   devReload: new DevReload({ dirs: [path.join(root, 'web'), path.join(root, 'src')] }),
   api: {
     discover: async () => ({

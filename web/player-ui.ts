@@ -6,14 +6,15 @@
 // tested; this file is the part that needs a browser. The input itself stays in tester.ts.
 
 import { QUALITY_PRESETS, type QualityPreset } from '../src/bridge/quality.ts';
-import { onLang, t } from '../src/i18n/index.ts';
+import { N_, onLang, t } from '../src/i18n/index.ts';
 import {
   captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, pickClipFormat, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, type PictureLook,
 } from './player-logic.ts';
 import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
 import { consoleName } from './ps5.ts';
 import { study } from './study-ui.ts';
-import { mouseFeel, stage } from './tester.ts';
+import { keyLayout, mouseFeel, stage } from './tester.ts';
+import { KEY_STYLES, type KeyStyle } from './key-style.ts';
 import { save, saved, toast, wireTabs } from './ui.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -271,6 +272,50 @@ function paintFeel(): void {
 }
 document.addEventListener('gtp:profile', paintFeel);
 paintFeel();
+
+// ------------------------------------------------------------------ the key layout, a tab of the mouse feel
+
+// Which keys press which buttons, as a choice of three: the layout for GTA VI, the general one, or the person's own, which is
+// changed here key by key (the same editor as Settings → Input mapping). It is the profile that changes, so the guide under
+// the picture follows, and it is kept with the account (tester.ts), so it is the same the next day.
+const keyStylesEl = $<HTMLElement>('keyStyles');
+const keyEditorEl = $<HTMLElement>('keyStyleEditor');
+let keyEditor: { refresh(): void } | null = null;
+/** "Own" was asked for while a ready-made layout is in use: the editor is open, and the first change makes the layout the person's own. */
+let editingKeys = false;
+const KEY_STYLE_NAMES: ReadonlyArray<{ id: KeyStyle; name: string }> = [...KEY_STYLES.map((s) => ({ id: s.id as KeyStyle, name: s.name })), { id: 'custom', name: N_('My own') }];
+for (const s of KEY_STYLE_NAMES) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.style = s.id;
+  b.addEventListener('click', () => {
+    editingKeys = s.id === 'custom';
+    keyLayout.choose(s.id);
+    paintKeys();
+  });
+  keyStylesEl.append(b);
+}
+function paintKeys(): void {
+  const real = keyLayout.style();
+  const now: KeyStyle = editingKeys ? 'custom' : real;
+  for (const b of keyStylesEl.querySelectorAll<HTMLButtonElement>('button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.style === now));
+    b.textContent = t(KEY_STYLE_NAMES.find((s) => s.id === b.dataset.style)!.name);
+  }
+  const ready = KEY_STYLES.find((s) => s.id === now);
+  $<HTMLElement>('keyStyleHint').textContent = ready ? t(ready.hint) : t('Your own layout. Press "+ Key" beside a button and then the key for it; "×" takes a key away. It starts from the layout you had.');
+  keyEditorEl.hidden = now !== 'custom';
+  if (now === 'custom') {
+    if (!keyEditor) keyEditor = keyLayout.mountEditor(keyEditorEl);
+    else keyEditor.refresh();
+  }
+  $<HTMLElement>('keyStyleSaved').textContent =
+    keyLayout.kept === 'account' ? t('Saved with your account: the same next time, on any computer.') : keyLayout.kept === 'browser' ? t('Kept in this browser only: the server could not save it for your account.') : '';
+}
+document.addEventListener('gtp:profile', paintKeys);
+document.addEventListener('gtp:settings', paintKeys);
+onLang(paintKeys);
+paintKeys();
 
 // The delay of the picture is the other half of how a mouse feels (the hand moves, the picture answers): the three ways
 // of showing frames (the options panel has the same choice) sit beside the numbers they change.
