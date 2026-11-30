@@ -31,6 +31,13 @@ over the picture, the bar and the panels, starts under it). It is about 145 px t
 that presses a button and also switches a layer (`F`: get in the car and switch to driving) is at its button. The same
 drawing is in the key layout panel (`K`) and in the card under the player (`renderPadMap` in `web/keymap.ts`).
 
+**A key of the game is the game's alone.** While the game has the mouse (or the picture has the keyboard), the page takes
+every key away from the browser, the repeats of a held key included: Tab does not move the focus, Space does not scroll,
+Backspace and the side buttons of the mouse do not go back, F5 does not reload. Checked in Chrome by the page's self-test
+(the events are refused); not tried by hand, nor in Firefox or Safari. What a page cannot take away stays the browser's
+or the system's: Ctrl/Cmd+W, T, N and Q, Alt+Tab, the Windows key, F11. In the browser's own full screen on Chromium the
+keyboard is locked and most of those reach the game too.
+
 **Keys** (only when the mouse is not locked): `F` full screen, `T` a wider picture, `M` sound, `P` screenshot, `R` clip,
 `S` connection, `K` key layout, `B` key guide, `G` mouse feel, `O` options, `?` the list. Three keys work while the game has the mouse too
 (no layout binds them): `PageUp` / `PageDown` raise and lower the mouse sensitivity by 6 % and say the new value in a toast,

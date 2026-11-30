@@ -1029,11 +1029,15 @@ export const mouseFeel = {
 window.addEventListener('blur', () => engine.releaseAll());
 
 window.addEventListener('keydown', (e) => {
-  if (calibStick) return;
-  if (!isActive() || e.repeat) return;
+  if (!isActive()) return;
   if (e.code === 'Escape') return; // let the browser release the pointer lock
-  engine.keyDown(e.code);
+  // While the game has the keyboard, a key is the game's alone: the browser must not act on it as well. This comes before
+  // anything else, because a key that is held arrives again and again (`repeat`), and the engine wants only the first: when
+  // the repeats were let through untouched, holding Tab (the map) walked the browser's focus off the picture, Space
+  // scrolled the page, Backspace went back.
   e.preventDefault();
+  if (calibStick || e.repeat) return;
+  engine.keyDown(e.code);
 });
 
 window.addEventListener('keyup', (e) => {
@@ -1068,6 +1072,11 @@ document.addEventListener('mouseup', (e) => {
 });
 
 document.addEventListener('contextmenu', (e) => {
+  if (isLocked()) e.preventDefault();
+});
+
+// The side buttons of a mouse go back and forward in the browser on the click that follows the release.
+document.addEventListener('auxclick', (e) => {
   if (isLocked()) e.preventDefault();
 });
 
@@ -1885,6 +1894,19 @@ async function runE2e(): Promise<void> {
     check('M mutes when the game does not have the mouse', soundToggle.checked !== soundBefore);
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', bubbles: true, cancelable: true }));
     check('and unmutes', soundToggle.checked === soundBefore);
+    // A key of the game is not the browser's as well, the repeats of a held key included (holding Tab moved the focus away).
+    view.focus();
+    const pressed = (code: string, repeat: boolean): boolean => {
+      const e = new KeyboardEvent('keydown', { code, repeat, bubbles: true, cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const first = pressed('Tab', false);
+    const held = pressed('Tab', true) && pressed('Space', true) && pressed('F5', true);
+    const esc = pressed('Escape', false);
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab', bubbles: true, cancelable: true }));
+    view.blur();
+    check('while the game has the keyboard the browser does not act on a key, held or not; Esc stays the browser\'s', document.activeElement !== view && first && held && !esc && !pressed('Tab', false), `first ${first}, held ${held}, esc ${esc}`);
     // The key guide: under the picture, and what goes over the picture keeps off it.
     const box = (id: string): DOMRect => $<HTMLElement>(id).getBoundingClientRect();
     await sleep(100);
