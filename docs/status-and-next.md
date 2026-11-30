@@ -49,6 +49,25 @@ auto-centres or is blocked by a wall during the turn (a warning, or a wrong scal
 degrees across and says so), a game whose camera acceleration is not about time held (then the table is only right for
 flicks of about half a second), traffic or crowds that outvote the background. The first real run will show.
 
+## First measurement of GTA V's camera on the real console (2026-11-29)
+
+Run from the owner's page during a real session (owner present, on foot in an open street, GTA's own look settings as they
+were), with "Auto-calibrate to the game". Result: **dead zone 0.37** of the stick, and a steep curve after it: in the window of
+a flick (0.1 to 0.7 s after the push) the camera turned about 1 deg/s at 0.40, 4.6 at 0.50, 10 at 0.60, 20 at 0.70, 38 at
+0.80, 53 at 0.90; full stick could not be measured (the picture moved too far) and was extrapolated to 68 deg/s; vertical
+0.70 of horizontal; picture delay 523 ms. Warnings: the full turn was not recognised, so the degrees rest on an assumed 80 deg
+field of view (the shape is right, the scale may be off), and one level was unclear. GTA's look acceleration is inside these
+numbers (it ramps during the window), so they are lower than the camera's eventual speed.
+
+What it explains: the profile assumed a dead zone of 0.10 and a straight line to 360 deg/s, so a normal 45 deg/s turn asked
+for a stick of about 0.21, inside the real dead zone: no turn at all. Only the fast part of a swipe got past 0.37, which is
+"the view turns a little and then stands still". Raising the sensitivity helped because it pushes the stick deeper.
+
+Applied to the owner's working profile in that browser (the old one is kept in `gtp.profile.backup-before-calibration`). Not
+yet known: how it feels; the sensitivity (0.2 deg/count at the time) probably wants lowering now. To do next: run it again
+after setting GTA's look sensitivity high, its dead zone low and its acceleration high, and see whether the full turn is
+recognised then.
+
 ## Comparing ways of connecting (the owner wants to try them all)
 
 Starting: `npm run dev`, one bridge, one process: this computer's own address (http, no token) and, when Tailscale is
