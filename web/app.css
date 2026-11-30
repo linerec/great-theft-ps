@@ -148,7 +148,7 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
   width: 100%; max-width: calc((100dvh - 56px - 44px) * 16 / 9); justify-self: center;
   /* The key guide takes the room under the picture (above it in full screen); player-ui.ts sets --kg-h to its height, and what goes over the picture keeps off it. */
   display: flex; flex-direction: column; --kg-h: 0px; --kg-top: 0px; --kg-bottom: var(--kg-h); }
-.player[data-guide="true"] { max-width: calc((100dvh - 56px - 44px - 48px) * 16 / 9); }
+.player[data-guide="true"] { max-width: calc((100dvh - 56px - 44px - 146px) * 16 / 9); }
 .player > .stagebox { order: 1; }
 .stage-frame { position: relative; background: #05080c; min-width: 0; isolation: isolate; }
 .stagebox { position: relative; }
@@ -302,10 +302,47 @@ summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
 .keymap-other { margin: 0; padding-left: 18px; font-size: .88rem; }
 .profile-row { align-items: end; flex-wrap: wrap; }
 .profile-row input[type="text"] { width: 14em; }
-.layout-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 16px; margin: 8px 0; }
-.layout-list div { display: flex; gap: 8px; align-items: baseline; }
-.layout-list dt { min-width: 4.5em; font-weight: 600; }
-.layout-list dd { margin: 0; color: var(--muted); }
+/* The key layout drawn as a pad (keymap.ts renderPadMap): every button where it is on the controller, its keys next to it.
+   Three wings side by side: L2 L1 over the D-pad, the system buttons over the two sticks, R2 R1 over the face buttons. Used under the player, in the guide beside the picture and in the panel over it, so it takes its colours from
+   where it is. */
+.padmap { container-type: inline-size; font-size: .75rem; line-height: 1.3; }
+.pm { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px 12px; padding: 6px 14px 8px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 22px 22px 46px 46px / 22px 22px 60px 60px; background: color-mix(in srgb, var(--accent) 5%, transparent); } /* the outline of a pad, roughly: round shoulders, rounder grips */
+.pm-wing { display: grid; gap: 2px; justify-items: start; }
+.pm-mid { justify-items: center; }
+.pm-right { justify-items: end; }
+.pm-top, .pm-body { display: flex; align-items: center; gap: 4px 10px; }
+.pm-notes { min-height: 20px; display: flex; align-items: center; gap: 4px 14px; } /* with the row above, as tall as the two shoulders beside it: the sticks are level with the D-pad */
+.pm-look { display: grid; gap: 2px; justify-items: start; }
+.kg-item { display: inline-flex; align-items: center; gap: 5px; min-height: 20px; white-space: nowrap; color: var(--ink); }
+/* The mark of a button, shaped a little like it: round for the face buttons and the sticks, square for the rest. */
+.kg-item b, .pm-hub { box-sizing: border-box; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; font-size: .7rem; font-weight: 700; line-height: 1;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.pm-face b, .pm-hub, .kg-item .pm-hub { border-radius: 50%; padding: 0; }
+.pm-face b { font-size: .78rem; }
+.pm-hub { width: 24px; height: 24px; border-width: 2px; }
+.pm-key { font-weight: 600; }
+.pm-none { opacity: .38; }
+/* Four things around a middle: the D-pad, the keys of the left stick, the face buttons. The marks stay on the two axes whatever
+   the length of the words: the left one has its words before it, the top and bottom ones sit on the middle with theirs after. */
+.pm-cross { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2px 4px; }
+.pm-cross > .pm-hub { grid-area: 2 / 2; }
+.pm-n, .pm-s { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto 1fr; }
+.pm-n { grid-row: 1; } .pm-s { grid-row: 3; }
+.pm-n > *, .pm-s > * { grid-column: 2; }
+.pm-n > b + span, .pm-s > b + span { grid-column: 3; justify-self: start; }
+.pm-w { grid-area: 2 / 1; justify-self: end; flex-direction: row-reverse; }
+.pm-e { grid-area: 2 / 3; justify-self: start; }
+.pm-note { color: var(--muted); white-space: nowrap; }
+.pm-note em { font-style: normal; font-weight: 600; margin-right: 6px; }
+/* Too narrow for three wings: the middle goes under the other two, in one row (which folds when it must). */
+@container (max-width: 740px) {
+  .pm-mid { order: 3; flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; }
+  .pm-top, .pm-body { flex-wrap: wrap; justify-content: center; }
+  .pm-notes:empty { display: none; }
+}
+#layoutList { margin: 10px 0; }
+#keysPanel { width: min(820px, calc(100% - 24px)); } /* wide enough for the three wings side by side */
+#keysList { margin-bottom: 10px; }
 #layoutLegend summary { cursor: pointer; font-weight: 600; }
 
 /* ------------------------------------------------------------ the pad on a touch screen (touch.ts) */
@@ -555,21 +592,17 @@ button.hud-pill { cursor: pointer; }
 .shot-flash { position: absolute; inset: 0; z-index: 6; background: #fff; opacity: 0; pointer-events: none; }
 .shot-flash.go { animation: flash .35s ease-out; }
 @keyframes flash { 0% { opacity: .75; } 100% { opacity: 0; } }
-/* The key guide: what each key does, under the picture (above it in full screen). Always dark, like what sits on the picture. */
-.key-guide { order: 2; display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px 8px 12px; background: #0b121b; border-top: 1px solid #1c2a3b; color: #dbe6f2; font-size: .78rem; line-height: 1.3; }
+/* The key guide: the layout drawn as a pad (.padmap), under the picture (above it in full screen). Always dark, like what sits on the picture. */
+.key-guide { --ink: #eef4fb; --muted: #a3b4c5; --accent: #8fb6ff; order: 2; position: relative; padding: 8px 12px; background: #0b121b; border-top: 1px solid #1c2a3b; color: var(--ink); }
 .key-guide[hidden] { display: none; }
-.kg-list { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px 6px; }
-.kg-item { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .07); white-space: nowrap; }
-.kg-item b { color: #8fb6ff; font-weight: 700; }
-.kg-item span { color: #eef4fb; }
-.kg-tools { display: flex; gap: 4px; flex: none; }
+.kg-list { min-width: 0; }
+.kg-tools { position: absolute; right: 4px; bottom: 4px; display: flex; } /* in the corner that the round grip of the pad leaves free */
 .kg-btn { font: inherit; font-size: .76rem; color: #cfdced; background: transparent; border: 1px solid #2c3d52; border-radius: 999px; padding: 3px 10px; cursor: pointer; white-space: nowrap; }
 .kg-btn:hover { background: rgba(255, 255, 255, .08); }
 .kg-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .kg-icon { padding: 3px 6px; display: inline-grid; place-items: center; }
 .kg-icon .ic { width: 14px; height: 14px; }
 body.touch-live .key-guide { display: none; }
-.player:not([data-live="true"]) #keyGuideAll { display: none; } /* the full list opens over the picture, which is there only while connected */
 .player[data-idle="true"] { cursor: none; }
 .player[data-live="true"] #game { cursor: pointer; }
 .player[data-locked="true"] #game { cursor: none; }
@@ -578,22 +611,20 @@ body.touch-live .key-guide { display: none; }
 .player:fullscreen, .player:-webkit-full-screen { width: 100vw; height: 100vh; max-width: none; border: 0; border-radius: 0; display: flex; flex-direction: column; background: #000; box-shadow: none; --kg-top: var(--kg-h); --kg-bottom: 0px; }
 .player:fullscreen .stagebox, .player:-webkit-full-screen .stagebox { width: 100%; flex: 1 1 0; min-height: 0; }
 .player:fullscreen #game, .player:-webkit-full-screen #game { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: #000; }
-/* In full screen the guide is a bar on top of the picture and at most two rows (the whole list is one click away); what does not fit is cut at a whole row. */
+/* In full screen the guide is on top of the picture. */
 .player:fullscreen .key-guide, .player:-webkit-full-screen .key-guide { order: 0; border-top: 0; border-bottom: 1px solid #1c2a3b; background: rgba(8, 13, 20, .94); }
-.player:fullscreen .kg-list, .player:-webkit-full-screen .kg-list { max-height: 4em; overflow: hidden; }
 /* Where the browser has no full screen for a page (iPhone Safari), the same thing by covering the window. */
 body.stage-full { overflow: hidden; overscroll-behavior: none; }
 body.stage-full .player { position: fixed; inset: 0; z-index: 60; width: 100vw; height: 100dvh; max-width: none; border: 0; border-radius: 0; background: #000; box-shadow: none; --kg-top: var(--kg-h); --kg-bottom: 0px; }
 body.stage-full .player .stagebox { width: 100%; flex: 1 1 0; min-height: 0; }
 body.stage-full .player #game { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: #000; }
 body.stage-full .player .key-guide { order: 0; border-top: 0; border-bottom: 1px solid #1c2a3b; background: rgba(8, 13, 20, .94); }
-body.stage-full .player .kg-list { max-height: 4em; overflow: hidden; }
 /* A wider picture on a computer: the cards beside it fold away. */
 body.theater main { max-width: none; padding-top: 12px; }
 body.theater .ps5grid { grid-template-columns: minmax(0, 1fr); }
 body.theater .side { display: none; }
 body.theater .player { max-width: calc((100dvh - 56px - 28px) * 16 / 9); }
-body.theater .player[data-guide="true"] { max-width: calc((100dvh - 56px - 28px - 48px) * 16 / 9); }
+body.theater .player[data-guide="true"] { max-width: calc((100dvh - 56px - 28px - 146px) * 16 / 9); }
 body.theater .player:fullscreen, body.theater .player:-webkit-full-screen { max-width: none; } /* the wide view must not narrow the full screen */
 /* Playing by touch has its own controls: the bar over the picture would be in their way. */
 body.touch-live .hud { display: none; }

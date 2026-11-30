@@ -162,15 +162,26 @@ function writeBinding(control: string, style: Style, param: number | null): stri
   return `${style}:${control}${param ? `:${param}` : ''}`;
 }
 
-/** The layout in a few lines, for showing next to the picture: "Move W A S D · ✕ Space, Enter · ...". In the language in use now: the caller draws it again when that changes. */
-export function describeLayout(profile: Profile): Array<{ label: string; keys: string }> {
+/** The layout from the pad's side, for the picture of the pad that is shown beside the game. In the language in use now: the caller draws it again when that changes. */
+export interface PadGuide {
+  /** For every button of the pad, by its id ('cross', 'dpad_up', 'l2'), the keys that press it ("Space, Enter"); '' when no key does. */
+  buttons: Record<string, string>;
+  /** The key for each direction of the left stick. */
+  move: { up: string; left: string; down: string; right: string };
+  /** What turns the camera. */
+  look: string;
+  /** What has no place on a pad (walking by holding a key). */
+  notes: Array<{ label: string; keys: string }>;
+}
+
+export function padGuide(profile: Profile): PadGuide {
   const by = new Map<string, string[]>();
   for (const layer of profile.layers) {
     for (const [key, text] of Object.entries(layer.bindings)) {
       const k = splitBindingKey(key);
       if (!k) continue;
-      // A key may do several things at once ("btn:pyramid+toggle:vehicle": get in the car and switch to driving). The summary lists the
-      // key under every button it presses; what else it does (a layer it switches) is not a button and is left out. Without this, the
+      // A key may do several things at once ("btn:pyramid+toggle:vehicle": get in the car and switch to driving). The key is listed
+      // under every button it presses; what else it does (a layer it switches) is not a button and is left out. Without this, the
       // key for getting into a car was missing from the guide that is shown beside the picture.
       for (const part of text.split('+')) {
         const b = readBinding(part);
@@ -182,19 +193,80 @@ export function describeLayout(profile: Profile): Array<{ label: string; keys: s
       }
     }
   }
-  const out: Array<{ label: string; keys: string }> = [];
-  const stick = ['left:up', 'left:left', 'left:down', 'left:right'].map((c) => by.get(c)?.[0] ?? '?');
-  out.push({ label: t('Move'), keys: stick.join(' ') });
-  out.push({ label: t('Look'), keys: profile.mouse.target === 'off' ? t('(mouse off)') : profile.mouse.target === 'gyro' ? t('Mouse (gyro)') : t('Mouse') });
-  for (const c of CONTROLS) {
-    if (c.id.includes(':')) continue;
-    const keys = by.get(c.id);
-    if (keys?.length) out.push({ label: shortName(c), keys: keys.join(', ') });
-  }
+  const buttons: Record<string, string> = {};
+  for (const c of CONTROLS) if (!c.id.includes(':')) buttons[c.id] = (by.get(c.id) ?? []).join(', ');
+  const dir = (d: string): string => by.get(`left:${d}`)?.[0] ?? '?';
+  const notes: Array<{ label: string; keys: string }> = [];
   for (const layer of profile.layers) {
-    if (layer.holdKey && layer.leftStickScale < 1) out.push({ label: t('Walk'), keys: t('Hold {key} and move', { key: keyName(layer.holdKey) }) });
+    if (layer.holdKey && layer.leftStickScale < 1) notes.push({ label: t('Walk'), keys: t('Hold {key} and move', { key: keyName(layer.holdKey) }) });
   }
-  return out;
+  return {
+    buttons,
+    move: { up: dir('up'), left: dir('left'), down: dir('down'), right: dir('right') },
+    look: profile.mouse.target === 'off' ? t('(mouse off)') : profile.mouse.target === 'gyro' ? t('Mouse (gyro)') : t('Mouse'),
+    notes,
+  };
+}
+
+/** What stands for a button in the picture of the pad when its place already says the rest (an arrow is enough on the D-pad). */
+const PAD_GLYPH: Record<string, string> = { dpad_up: '↑', dpad_right: '→', dpad_down: '↓', dpad_left: '←' };
+
+/**
+ * Draw the layout as a pad: every button where it is on the controller, with its keys next to it. A list ("△ F · R2 Left click")
+ * makes a person translate twice, from the game's prompt to a row and from the row to a key; here the eye goes where the thumb
+ * would. Left: L2 and L1 over the D-pad. Middle: CREATE, touchpad, OPTIONS over the two sticks with PS between them. Right: R2 and
+ * R1 over the four face buttons in their diamond. A button with no key is drawn faint, so the shape stays whole.
+ */
+export function renderPadMap(root: HTMLElement, profile: Profile): void {
+  const g = padGuide(profile);
+  const button = (id: string, place = ''): HTMLElement => {
+    const c = CONTROLS.find((x) => x.id === id)!;
+    const keys = g.buttons[id] ?? '';
+    const e = el('span', `kg-item${place ? ` pm-${place}` : ''}${keys ? '' : ' pm-none'}`);
+    e.dataset.pad = id;
+    e.title = padName(c);
+    e.append(el('b', '', PAD_GLYPH[id] ?? shortName(c)), el('span', '', keys));
+    return e;
+  };
+  const moveKey = (place: string, key: string): HTMLElement => {
+    const e = el('span', `kg-item pm-${place}`);
+    e.append(el('span', 'pm-key', key));
+    return e;
+  };
+  const group = (cls: string, ...children: HTMLElement[]): HTMLElement => {
+    const e = el('div', cls);
+    e.append(...children);
+    return e;
+  };
+  const hub = (letter: string, what: string): HTMLElement => {
+    const e = el('b', 'pm-hub', letter);
+    e.title = what;
+    return e;
+  };
+
+  const leftStick = group('pm-cross pm-move', moveKey('n', g.move.up), moveKey('w', g.move.left), hub('L', t('Move')), moveKey('e', g.move.right), moveKey('s', g.move.down));
+  leftStick.dataset.pad = 'left';
+  const look = el('span', 'kg-item');
+  look.dataset.pad = 'right';
+  look.append(hub('R', t('Look')), el('span', '', g.look));
+
+  // The sticks are low and in the middle on the pad, on either side of PS; pressing one in (L3, R3) is said next to it.
+  // The sticks are low and in the middle on the pad, on either side of PS; pressing one in (L3, R3) is said next to it. What has no
+  // button (walking) is said in the row above them, which the shoulders beside it leave free.
+  const notes = group('pm-notes');
+  for (const n of g.notes) {
+    const note = el('span', 'pm-note');
+    note.append(el('em', '', n.label), el('span', '', n.keys));
+    notes.append(note);
+  }
+  const mid = group('pm-wing pm-mid', group('pm-top', button('share'), button('touchpad'), button('options')), notes, group('pm-body', leftStick, button('l3'), button('ps'), group('pm-look', look, button('r3'))));
+  const pad = group(
+    'pm',
+    group('pm-wing pm-left', button('l2'), button('l1'), group('pm-cross pm-dpad', button('dpad_up', 'n'), button('dpad_left', 'w'), button('dpad_right', 'e'), button('dpad_down', 's'))),
+    mid,
+    group('pm-wing pm-right', button('r2'), button('r1'), group('pm-cross pm-face', button('pyramid', 'n'), button('box', 'w'), button('moon', 'e'), button('cross', 's'))),
+  );
+  root.replaceChildren(pad);
 }
 
 export interface KeymapHost {

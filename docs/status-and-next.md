@@ -307,6 +307,20 @@ the number, the progress and whether there has been time to score; **one number 
 when the 8 s are there. The keys while the mouse is locked were exercised by calling the page's functions, not with a locked
 mouse (a script cannot lock it).
 
+## The key guide drawn as a pad (2026-11-29)
+
+Asked for by the owner: the list of chips ("△ F", "R2 Left click") was confusing, so the guide, the key layout panel and the
+card under the player now draw the layout as a pad, each button where it is on the controller (`docs/player.md`, "The key
+guide"). The "All keys" button of the guide is gone: nothing is cut off any more. Checked in a real Chrome by the page's
+self-test (`npm run e2e`, now in a 1440 by 900 window so that the three wings are side by side): the face buttons are in
+their diamond, the D-pad is a cross on the left, the sticks are between them, the shoulders are above; and what was checked
+before still holds (under the picture, on top in the covering full screen, `B`, the language). Looked at in screenshots at
+1440, 1280 and 1024 px wide (the last one folds), with the default and the GTA layout, connected to the test double.
+**Not checked:** a real console, the browser's own full screen, the card under the player in the light theme, a phone.
+**Known:** the guide is about 100 px taller than the row of chips was, so the picture is that much smaller with it on; and
+a key of another layer is listed with the rest ("R2 Left click, W": W is R2 only while driving), which the drawing does not
+tell apart.
+
 ## The key guide beside the picture (2026-11-26)
 
 Asked for by the owner: the key layout under the picture, and in full screen a bar over it with the picture a little smaller

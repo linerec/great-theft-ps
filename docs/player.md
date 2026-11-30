@@ -19,12 +19,17 @@ connection options and the route.
 While the game has the mouse (a click on the picture locks it) nothing is shown over the picture. **Esc** lets go of the
 mouse and brings the bar back at once; after Esc the keyboard is not the game's any more, so the keys below work.
 
-**The key guide** (`B` shows or hides it; the choice is remembered in the browser). A row of chips under the picture with
-what each key does ("△ F", "R2 Left click" ...), taken from the profile in use, so it follows a changed layout and the
-language. In full screen it is a bar of at most two rows on top of the picture, which is made a little smaller to make room
-(whatever is over the picture, the bar and the panels, starts under it); what does not fit is cut at a whole row, and "All
-keys" (also `K`) opens the full list. Not shown on a touch screen. A key that presses a button and also switches a layer
-(`F`: get in the car and switch to driving) is listed under its button.
+**The key guide** (`B` shows or hides it; the choice is remembered in the browser). The layout drawn as a pad under the
+picture: every button where it is on the controller, with its keys next to it, so that the eye goes where the thumb would
+instead of reading down a list. On the left L2 and L1 over the D-pad (a cross); in the middle CREATE, the touchpad and OPTIONS
+over the two sticks with PS between them (the keys of the left stick around it, L3 and R3 beside their stick); on the right R2
+and R1 over the four face buttons in their diamond. A button with no key is drawn faint, so the shape stays whole; what has
+no button (walking by holding a key) is a line above the sticks. It is taken from the profile in use, so it follows a
+changed layout and the language. In full screen it is on top of the picture, which is made smaller to make room (whatever is
+over the picture, the bar and the panels, starts under it). It is about 145 px tall where the three wings fit side by side
+(about 740 px of width); narrower, the middle goes under the other two and it is taller. Not shown on a touch screen. A key
+that presses a button and also switches a layer (`F`: get in the car and switch to driving) is at its button. The same
+drawing is in the key layout panel (`K`) and in the card under the player (`renderPadMap` in `web/keymap.ts`).
 
 **Keys** (only when the mouse is not locked): `F` full screen, `T` a wider picture, `M` sound, `P` screenshot, `R` clip,
 `S` connection, `K` key layout, `B` key guide, `G` mouse feel, `O` options, `?` the list. Three keys work while the game has the mouse too

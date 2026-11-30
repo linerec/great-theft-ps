@@ -17,7 +17,7 @@ import { CODEC } from '../src/bridge/protocol.ts';
 import { QUALITY_PRESETS, megabytesPerHour, type QualityPreset } from '../src/bridge/quality.ts';
 import { clearMissing, getLang, LANG_NAMES, missingKeys, N_, onLang, t, translate } from '../src/i18n/index.ts';
 import { BridgeClient } from './bridge-client.ts';
-import { describeLayout, mountKeymap } from './keymap.ts';
+import { mountKeymap, renderPadMap } from './keymap.ts';
 import { mountTouch, prefersTouch } from './touch.ts';
 import { AudioPlayer } from './audio-player.ts';
 import { mountConsoleCalibration } from './calibrate-console.ts';
@@ -831,30 +831,12 @@ const keymap = mountKeymap($<HTMLElement>('keymap'), {
 });
 function renderLegend(): void {
   $<HTMLElement>('layoutName').textContent = `· ${profile.game.name}`;
-  const list = $<HTMLElement>('layoutList');
-  const guide = $<HTMLElement>('keyGuideList');
-  list.textContent = '';
-  guide.textContent = '';
-  for (const item of describeLayout(profile)) {
-    const row = document.createElement('div');
-    const dt = document.createElement('dt');
-    dt.textContent = item.label;
-    const dd = document.createElement('dd');
-    dd.textContent = item.keys;
-    row.append(dt, dd);
-    list.append(row);
-    // The same list as a row of chips under the picture (above it in full screen): what the keys do, in sight while playing.
-    const chip = document.createElement('span');
-    chip.className = 'kg-item';
-    const label = document.createElement('b');
-    label.textContent = item.label;
-    const keys = document.createElement('span');
-    keys.textContent = item.keys;
-    chip.append(label, keys);
-    guide.append(chip);
-  }
+  // The layout drawn as a pad, twice: in the card under the player, and in the guide that stays in sight while playing (under the
+  // picture, above it in full screen).
+  renderPadMap($<HTMLElement>('layoutList'), profile);
+  renderPadMap($<HTMLElement>('keyGuideList'), profile);
 }
-// The names of the keys and the buttons are words (describeLayout): a change of language draws them again.
+// The names of the keys and the buttons are words (padGuide): a change of language draws them again.
 onLang(renderLegend);
 let refreshQueued = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1906,8 +1888,19 @@ async function runE2e(): Promise<void> {
     // The key guide: under the picture, and what goes over the picture keeps off it.
     const box = (id: string): DOMRect => $<HTMLElement>(id).getBoundingClientRect();
     await sleep(100);
-    check('the key guide is under the picture and names the keys', box('keyGuide').height > 20 && box('keyGuide').top >= box('game').bottom - 1 && /Space/.test($<HTMLElement>('keyGuideList').textContent ?? '') && /W A S D/.test($<HTMLElement>('keyGuideList').textContent ?? ''), `${box('keyGuide').top} vs ${box('game').bottom}: ${$<HTMLElement>('keyGuideList').textContent}`);
-    check('the key for getting into a car is in it', [...$<HTMLElement>('keyGuideList').querySelectorAll('.kg-item')].some((c) => c.querySelector('b')?.textContent === '△' && c.querySelector('span')?.textContent === 'F'), $<HTMLElement>('keyGuideList').textContent ?? '');
+    const guideText = $<HTMLElement>('keyGuideList').textContent ?? '';
+    check('the key guide is under the picture and names the keys', box('keyGuide').height > 20 && box('keyGuide').top >= box('game').bottom - 1 && /Space/.test(guideText) && /Left click/.test(guideText), `${box('keyGuide').top} vs ${box('game').bottom}: ${guideText}`);
+    check('the key for getting into a car is in it', [...$<HTMLElement>('keyGuideList').querySelectorAll('.kg-item')].some((c) => c.querySelector('b')?.textContent === '△' && c.querySelector('span')?.textContent === 'F'), guideText);
+    // The guide is a picture of the pad: a button is where it is on the controller. Measured at the mark of each button, in the page.
+    const at = (id: string): { x: number; y: number } => {
+      const r = $<HTMLElement>('keyGuideList').querySelector(`[data-pad="${id}"] b`)!.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    const near = (a: number, b: number): boolean => Math.abs(a - b) <= 2;
+    check('the face buttons are in their diamond: △ over ✕, □ left of ○, the two pairs crossing', near(at('pyramid').x, at('cross').x) && at('pyramid').y < at('box').y && at('box').y < at('cross').y && near(at('box').y, at('moon').y) && at('box').x < at('pyramid').x && at('pyramid').x < at('moon').x, JSON.stringify(['pyramid', 'box', 'moon', 'cross'].map(at)));
+    check('the D-pad is a cross on the left: ↑ over ↓, ← left of →', near(at('dpad_up').x, at('dpad_down').x) && at('dpad_up').y < at('dpad_left').y && at('dpad_left').y < at('dpad_down').y && near(at('dpad_left').y, at('dpad_right').y) && at('dpad_left').x < at('dpad_up').x && at('dpad_up').x < at('dpad_right').x && at('dpad_right').x < at('box').x, JSON.stringify(['dpad_up', 'dpad_left', 'dpad_right', 'dpad_down'].map(at)));
+    check('the sticks are between them, the left one with its keys around it', at('dpad_right').x < at('left').x && at('left').x < at('right').x && at('right').x < at('box').x && [...$<HTMLElement>('keyGuideList').querySelectorAll('[data-pad="left"] .pm-key')].map((k) => k.textContent).join('') === 'WADS', JSON.stringify(['left', 'right'].map(at)));
+    check('the shoulders are above them, L on the left and R on the right, with the system buttons between', at('l2').y < at('l1').y && at('l1').y < at('dpad_up').y && at('r2').y < at('r1').y && at('r1').y < at('pyramid').y && at('l1').x < at('share').x && at('share').x < at('touchpad').x && at('touchpad').x < at('options').x && at('options').x < at('r1').x && at('touchpad').y < at('ps').y, JSON.stringify(['l2', 'l1', 'share', 'touchpad', 'options', 'ps', 'r1', 'r2'].map(at)));
     check('the bar over the picture stops where the guide begins', box('hud').bottom <= box('keyGuide').top + 2, `${box('hud').bottom} vs ${box('keyGuide').top}`);
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB', bubbles: true, cancelable: true }));
     check('B hides the key guide, gives its room back, and remembers it', $<HTMLElement>('keyGuide').hidden && box('hud').height > 0 && localStorage.getItem('gtp.keyGuide') === '0' && getComputedStyle($<HTMLElement>('ps5Stage')).getPropertyValue('--kg-h').trim() === '0px', getComputedStyle($<HTMLElement>('ps5Stage')).getPropertyValue('--kg-h'));
@@ -1938,7 +1931,7 @@ async function runE2e(): Promise<void> {
     check('the page is in English by default', getLang() === 'en' && document.documentElement.lang === 'en' && navLab() === 'Practice range', navLab());
     click('langBtn');
     check('the language button turns the page Korean: words, attributes and the language of the page', getLang() === 'ko' && document.documentElement.lang === 'ko' && navLab() === translate('ko', 'Practice range') && localStorage.getItem('gtp.lang') === 'ko' && $<HTMLElement>('hudStudy').title === translate('ko', 'Mouse feel study: try settings and score them (L)'), `${navLab()} ${$<HTMLElement>('hudStudy').title}`);
-    check('the key guide follows the language too', ($<HTMLElement>('keyGuideList').textContent ?? '').includes(translate('ko', 'Move')) && $<HTMLElement>('keyGuideHide').title === translate('ko', 'Hide the key guide (B)'), $<HTMLElement>('keyGuideList').textContent ?? '');
+    check('the key guide follows the language too', ($<HTMLElement>('keyGuideList').textContent ?? '').includes(translate('ko', 'Left click')) && $<HTMLElement>('keyGuideHide').title === translate('ko', 'Hide the key guide (B)'), $<HTMLElement>('keyGuideList').textContent ?? '');
     check('the button now offers the other language', $<HTMLElement>('langBtn').textContent === 'English' && document.querySelector('[data-lang-choice="ko"]')?.getAttribute('aria-pressed') === 'true');
     for (const id of ['hudStats', 'hudKeys', 'hudFeel', 'hudOpts']) {
       click(id);

@@ -131,8 +131,8 @@ document.addEventListener('gtp:toggle-fullscreen', () => void toggleFull());
 
 // ------------------------------------------------------------------ the key guide
 
-// What the keys do, in sight: a row of chips under the picture, and in full screen a bar above it with the picture a little
-// smaller (the layout is in the CSS; tester.ts fills the chips from the profile). It can be hidden, and that is remembered.
+// What the keys do, in sight: the layout drawn as a pad under the picture, and in full screen above it with the picture a little
+// smaller (the layout is in the CSS; tester.ts draws the pad from the profile). It can be hidden, and that is remembered.
 const guide = $<HTMLElement>('keyGuide');
 const guideOn = (): boolean => saved('gtp.keyGuide') !== '0';
 /** What goes over the picture (the bar, the panels, the hero) keeps off the guide: it is told how tall the guide is. */
@@ -150,14 +150,13 @@ function setGuide(on: boolean): void {
   save('gtp.keyGuide', on ? '1' : '0');
   paintGuide();
 }
-// The guide grows and shrinks with the width it has (the chips wrap), so its height is followed, not set once.
+// The guide grows and shrinks with the width it has (the pad folds when it is narrow), so its height is followed, not set once.
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(sizeGuide).observe(guide);
 $<HTMLButtonElement>('keyGuideHide').addEventListener('click', () => {
   setGuide(false);
   toast(t('Key guide hidden. Press B, or open the key layout (K), to show it again.'), 'info');
 });
 $<HTMLButtonElement>('keysGuideToggle').addEventListener('click', () => setGuide(!guideOn()));
-$<HTMLButtonElement>('keyGuideAll').addEventListener('click', () => togglePanel('keysPanel'));
 paintGuide();
 
 // ------------------------------------------------------------------ a wider picture

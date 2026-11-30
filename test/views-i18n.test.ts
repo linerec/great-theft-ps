@@ -13,7 +13,7 @@ import { renderGame } from '../src/testbed/render.ts';
 import { FpsGame, defaultGameSettings } from '../src/testbed/fps.ts';
 import { TpsGame, defaultTpsSettings } from '../src/testbed/tps.ts';
 import { renderTps } from '../src/testbed/tpsrender.ts';
-import { describeLayout, keyName } from '../web/keymap.ts';
+import { keyName, padGuide } from '../web/keymap.ts';
 import { PATHS, STEPS, VERDICTS, detectRoute } from '../web/routes.ts';
 
 const HANGUL = /[가-힣]/;
@@ -47,39 +47,39 @@ describe('the key layout editor', () => {
 
   it('describes the layout next to the picture in English, and in Korean when asked again', () => {
     const profile = shooterProfile();
-    const en = describeLayout(profile);
-    assert.deepEqual(en.slice(0, 2), [{ label: 'Move', keys: 'W A S D' }, { label: 'Look', keys: 'Mouse' }]);
-    assert.deepEqual(en.find((r) => r.label === '○'), { label: '○', keys: 'C (tap), Backspace, Z (hold)' });
-    assert.deepEqual(en.find((r) => r.label === 'Touchpad'), { label: 'Touchpad', keys: 'Tab, M' });
-    assert.deepEqual(en.find((r) => r.label === 'L3'), { label: 'L3', keys: 'Left Shift' });
-    assert.deepEqual(en.find((r) => r.label === 'Walk'), { label: 'Walk', keys: 'Hold X and move' });
-    assert.ok(en.every((r) => !HANGUL.test(r.label + r.keys)), 'English has no Korean in it');
+    const en = padGuide(profile);
+    assert.deepEqual(en.move, { up: 'W', left: 'A', down: 'S', right: 'D' });
+    assert.equal(en.look, 'Mouse');
+    assert.equal(en.buttons.moon, 'C (tap), Backspace, Z (hold)');
+    assert.equal(en.buttons.touchpad, 'Tab, M');
+    assert.equal(en.buttons.l3, 'Left Shift');
+    assert.deepEqual(en.notes, [{ label: 'Walk', keys: 'Hold X and move' }]);
+    assert.ok(!HANGUL.test(JSON.stringify(en)), 'English has no Korean in it');
 
     setLang('ko');
-    const ko = describeLayout(profile);
-    assert.deepEqual(ko.slice(0, 2), [{ label: '이동', keys: 'W A S D' }, { label: '시점', keys: '마우스' }]);
-    assert.deepEqual(ko.find((r) => r.label === '○'), { label: '○', keys: 'C (짧게), Backspace, Z (길게)' });
-    assert.deepEqual(ko.find((r) => r.label === '터치패드'), { label: '터치패드', keys: 'Tab, M' });
-    assert.deepEqual(ko.find((r) => r.label === '걷기'), { label: '걷기', keys: 'X 누른 채 이동' });
-    assert.equal(ko.length, en.length);
+    const ko = padGuide(profile);
+    assert.equal(ko.look, '마우스');
+    assert.equal(ko.buttons.moon, 'C (짧게), Backspace, Z (길게)');
+    assert.equal(ko.buttons.l3, '왼쪽 Shift');
+    assert.deepEqual(ko.notes, [{ label: '걷기', keys: 'X 누른 채 이동' }]);
   });
 
   it('says how the mouse looks: off, gyro, or the stick', () => {
     const profile = defaultProfile();
     profile.mouse.target = 'off';
-    assert.equal(describeLayout(profile)[1]!.keys, '(mouse off)');
+    assert.equal(padGuide(profile).look, '(mouse off)');
     profile.mouse.target = 'gyro';
-    assert.equal(describeLayout(profile)[1]!.keys, 'Mouse (gyro)');
+    assert.equal(padGuide(profile).look, 'Mouse (gyro)');
     setLang('ko');
-    assert.equal(describeLayout(profile)[1]!.keys, '마우스 (자이로)');
+    assert.equal(padGuide(profile).look, '마우스 (자이로)');
     profile.mouse.target = 'off';
-    assert.equal(describeLayout(profile)[1]!.keys, '(마우스 끔)');
+    assert.equal(padGuide(profile).look, '(마우스 끔)');
   });
 
   it('adds the style of a key to its name (rapid presses for the GTA layout)', () => {
-    assert.equal(describeLayout(gtaProfile()).find((r) => r.label === '✕')!.keys, 'Left Shift (rapid), Enter');
+    assert.equal(padGuide(gtaProfile()).buttons.cross, 'Left Shift (rapid), Enter');
     setLang('ko');
-    assert.equal(describeLayout(gtaProfile()).find((r) => r.label === '✕')!.keys, '왼쪽 Shift (연타), Enter');
+    assert.equal(padGuide(gtaProfile()).buttons.cross, '왼쪽 Shift (연타), Enter');
   });
 
   it('shows the names of the layouts that come with it in either language', () => {

@@ -132,7 +132,7 @@
 
             <div id="keysPanel" class="panel panel-left" hidden>
               <div class="panel-head"><h3><span data-i18n>Key layout</span> <span id="keysName" class="muted small"></span></h3><button class="icon-btn small" type="button" data-close="keysPanel" data-i18n-attr="aria-label" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-              <dl id="keysList" class="layout-list"></dl>
+              <div id="keysList" class="padmap"></div>
               <button id="keysGuideToggle" class="btn small" type="button" aria-pressed="true" data-i18n>Show the key guide beside the picture</button>
               <p class="muted small" data-i18n>To change it, go to <b>Settings → Input mapping</b></p>
             </div>
@@ -197,11 +197,10 @@
               <button id="hudFull" class="hb" type="button" data-i18n-attr="title" title="Full screen (F)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use id="hudFullIcon" href="#i-expand"/></svg></button>
             </div>
           </div>
-          <!-- The keys, always in sight: under the picture, and above it (the picture made a little smaller) in full screen. Filled in by tester.ts. -->
+          <!-- The keys, always in sight, drawn as a pad: under the picture, and above it (the picture made a little smaller) in full screen. Filled in by tester.ts. -->
           <div id="keyGuide" class="key-guide" role="group" data-i18n-attr="aria-label" aria-label="Key guide">
-            <div id="keyGuideList" class="kg-list"></div>
+            <div id="keyGuideList" class="kg-list padmap"></div>
             <div class="kg-tools">
-              <button id="keyGuideAll" class="kg-btn" type="button" data-i18n-attr="title" title="Every key and what it does (K)"><span data-i18n>All keys</span></button>
               <button id="keyGuideHide" class="kg-btn kg-icon" type="button" data-i18n-attr="title aria-label" title="Hide the key guide (B)" aria-label="Hide the key guide (B)"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
             </div>
           </div>
@@ -296,7 +295,7 @@
           <p data-i18n>Click the screen to lock the mouse; the keyboard and mouse are then sent to the PS5 (Esc to release). <kbd>F</kbd> full screen, <kbd>?</kbd> shortcut help.</p>
           <details id="layoutLegend" open>
             <summary><span data-i18n>Key layout</span> <span id="layoutName" class="muted small"></span></summary>
-            <dl id="layoutList" class="layout-list"></dl>
+            <div id="layoutList" class="padmap"></div>
             <p class="muted small" data-i18n>To change it, go to <b>Settings → Input mapping</b>. You can save a separate one for each game under its own name.</p>
           </details>
         </div>
