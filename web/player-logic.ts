@@ -235,3 +235,15 @@ export function setupSteps(o: { apiOk: boolean; hasConsole: boolean; presence?: 
 /** Once every step stands, the five dots say nothing a single line does not. */
 export const setupDone = (steps: Array<[SetupStep, StepState]>): boolean => steps.every(([, state]) => state === 'done');
 
+// ------------------------------------------------------------------ a decoder time stamp of a frame's own
+
+/**
+ * The time stamp a frame goes into the decoder with, in microseconds: its own (`ptsMs`), or one more than the last when that
+ * would not be later. The page finds a decoded frame's header again by this number, and the bridge stamps frames with the ms
+ * they arrived in: after a stall they come in a burst, two in one ms, and with the same number the first came out with the
+ * second's header and the second with none (it was then paced as frame 0, at the moment pacing matters most).
+ */
+export function frameStampUs(lastUs: number, ptsMs: number): number {
+  return Math.max(lastUs + 1, Math.round(ptsMs * 1000));
+}
+

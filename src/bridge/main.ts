@@ -38,6 +38,7 @@ import { ConsoleStore, defaultStorePath } from '../console/store.ts';
 import { readVersion } from './version.ts';
 import { AccountStore } from './accounts.ts';
 import { DevReload } from './devreload.ts';
+import { makeGuard } from './guard.ts';
 import { CoreLink } from './core-link.ts';
 import { Handover } from './handover.ts';
 import { StudyStore } from './study-store.ts';
@@ -231,6 +232,11 @@ console.log(`Registered consoles are kept in ${store.file} (secrets: keep that f
 if (handover) console.log(handover.listening ? `Handover: other Great Theft P.S clients with the same console registration can ask this one to let go (UDP ${handover.port}, encrypted; lock it on the page, or start with --no-handover).` : `Handover: UDP ${handover.port} is not available here, so other clients cannot ask this one to let go.`);
 if (linkSim) console.log(`SIMULATED LINK between this bridge and the page: ${linkSimName} (${linkSim.note}). Each way ${linkSim.down.delayMs} ms + up to ${linkSim.down.jitterMs} ms, a ${linkSim.down.stallMs} ms stall about every ${Math.round(linkSim.down.stallEveryMs / 1000)} s, ${linkSim.down.kbps} kbit/s down.`);
 console.log('Ctrl+C to stop.\n');
+
+// An error nothing caught does not end the game of whoever is playing (see guard.ts).
+const guard = makeGuard({ log: (line) => console.error(line), exit: (code) => process.exit(code) });
+process.on('uncaughtException', (error) => guard('uncaughtException', error));
+process.on('unhandledRejection', (reason) => guard('unhandledRejection', reason));
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {

@@ -1154,10 +1154,14 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (!isActive()) return;
+  // A key that went down for the game comes up for the game, wherever the focus is by then (nothing happens for a key the
+  // engine does not hold): held W stayed held when the focus had moved to a button of the page before the finger lifted.
   engine.keyUp(e.code);
-  e.preventDefault();
+  if (isActive()) e.preventDefault();
 });
+// The picture had the keyboard without the mouse lock and the focus went elsewhere in the page (the window's own blur is
+// above): the keys' ups may never be seen, so everything is let go.
+view.addEventListener('blur', () => engine.releaseAll());
 
 // The mouse reaches the page twice: at once as `pointerrawupdate` (secure pages in Chrome and its relatives), and about a
 // frame later, summed, as `mousemove`. The first is up to a frame sooner, so it is used where it comes; see RawMouseGate.
@@ -2056,6 +2060,15 @@ async function runE2e(): Promise<void> {
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab', bubbles: true, cancelable: true }));
     view.blur();
     check('while the game has the keyboard the browser does not act on a key, held or not; Esc stays the browser\'s', document.activeElement !== view && first && held && !esc && !pressed('Tab', false), `first ${first}, held ${held}, esc ${esc}`);
+    // A key held for the game is let go when the picture loses the keyboard inside the page (its key-up would go unseen).
+    view.focus();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true, cancelable: true }));
+    await sleep(40);
+    const heldW = state.leftY;
+    $<HTMLButtonElement>('hudMore').focus();
+    await until(() => state.leftY === 0, 1000); // the stick eases back over a few steps
+    check('a key held on the picture is let go when the focus leaves it for the page', heldW < -0.9 && state.leftY === 0, `held ${heldW}, after the focus moved ${state.leftY}`);
+    $<HTMLButtonElement>('hudMore').blur();
     // The key layout is a tab beside the mouse feel: a choice of three, kept with the account.
     const feelTab = (pane: string): void => document.querySelector<HTMLButtonElement>(`[role="tab"][aria-controls="${pane}"]`)!.click();
     feelTab('feelTabKeys');

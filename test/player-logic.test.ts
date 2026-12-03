@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, describeClosed, formatClock, HudVisibility, initialOf, lookFilter, pickClipFormat, QUALITY_TEXT, rateConnection, readLook, Series, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
+  captureName, DEFAULT_LOOK, describeClosed, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, pickClipFormat, QUALITY_TEXT, rateConnection, readLook, Series, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -250,3 +250,22 @@ describe('the setup steps', () => {
     assert.equal(setupDone(setupSteps({ apiOk: false, hasConsole: true, presence: 'ready', linkState: 'ready' })), false, 'the bridge going away brings the dots back');
   });
 });
+
+describe('the decoder time stamp of a frame (frameStampUs)', () => {
+  it('is the frame\'s own time when the frames are apart', () => {
+    assert.equal(frameStampUs(-1, 0), 0);
+    assert.equal(frameStampUs(0, 16.7), 16700);
+  });
+
+  it('is never the same for two frames of a burst that arrived in the same ms, nor one that goes back', () => {
+    const seen = new Set<number>();
+    let last = -1;
+    for (const ptsMs of [100, 100, 100, 99, 101]) {
+      last = frameStampUs(last, ptsMs);
+      assert.equal(seen.has(last), false, `${ptsMs} got a number already used`);
+      seen.add(last);
+    }
+    assert.deepEqual([...seen], [100000, 100001, 100002, 100003, 101000]);
+  });
+});
+

@@ -10,6 +10,7 @@
 import { findSpsCodec } from '../src/bridge/h264.ts';
 import { DisplayMeter, Playout, type PlayoutOptions } from '../src/bridge/playout.ts';
 import { CODEC, type VideoHeader } from '../src/bridge/protocol.ts';
+import { frameStampUs } from './player-logic.ts';
 
 /**
  * How far the decoder may fall behind before the stream is cut and started again from a key frame, in ms of stream.
@@ -62,10 +63,13 @@ export class VideoPlayer {
   #refreshMs = 16.7;
   #lastTick = 0;
   #visible = true;
+  /** The last time stamp given to the decoder: each frame gets one of its own (see frameStampUs). */
+  #lastStampUs = -1;
 
   constructor(canvas: HTMLCanvasElement) {
     this.#canvas = canvas;
-    this.#ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+    // The picture covers the whole canvas and nothing shows through it: saying so spares the browser the blending.
+    this.#ctx = canvas.getContext('2d', { alpha: false }) as CanvasRenderingContext2D;
   }
 
   /** Change how frames are paced. Takes effect at once; what is waiting is shown on the next refresh. */
@@ -124,6 +128,7 @@ export class VideoPlayer {
     this.#codec = '';
     this.#waitKey = true;
     this.#pending.clear();
+    this.#lastStampUs = -1;
     for (const w of this.#waiting.splice(0)) w.frame.close();
     if (this.#raf) cancelAnimationFrame(this.#raf);
     this.#raf = 0;
@@ -230,7 +235,14 @@ export class VideoPlayer {
         this.onNeedKeyframe();
       },
     });
-    decoder.configure({ codec, optimizeForLatency: true });
+    try {
+      decoder.configure({ codec, optimizeForLatency: true });
+    } catch (e) {
+      // A codec string this browser does not take: said in words, and nothing is decoded (the caller asks for a key frame,
+      // and the next one tries again).
+      this.error = String(e);
+      return;
+    }
     this.#decoder = decoder;
     this.#waitKey = true;
   }
@@ -264,9 +276,20 @@ export class VideoPlayer {
       return;
     }
     if (header.key) this.#waitKey = false;
-    const timestamp = Math.round(header.ptsMs * 1000);
+    const timestamp = (this.#lastStampUs = frameStampUs(this.#lastStampUs, header.ptsMs));
     this.#pending.set(timestamp, { header, at: performance.now() });
     if (this.#pending.size > 64) this.#pending.delete(this.#pending.keys().next().value as number);
-    this.#decoder.decode(new EncodedVideoChunk({ type: header.key ? 'key' : 'delta', timestamp, data }));
+    try {
+      this.#decoder.decode(new EncodedVideoChunk({ type: header.key ? 'key' : 'delta', timestamp, data }));
+    } catch (e) {
+      // The decoder refused the frame outright (closed under us, or data it will not take). Thrown on, this ended the
+      // handling of the message it came in; instead the decoder is made again from the next key frame.
+      this.error = String(e);
+      this.#pending.delete(timestamp);
+      this.#decoder = null;
+      this.#codec = '';
+      this.#waitKey = true;
+      this.onNeedKeyframe();
+    }
   }
 }
