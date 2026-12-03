@@ -301,7 +301,7 @@ A profile is data only. It is validated and normalised (unknown fields dropped, 
 bounded numbers, strict action syntax) and never executed. It records the in-game settings it was tuned for,
 because the same profile only reproduces the same feel when those match.
 
-The page edits a profile by pressing keys (Settings → Input mapping: one row per pad button, "+ Key", then the key) and keeps one
+The page edits a profile by pressing keys (Settings → Keys: one row per pad button, "+ Key", then the key) and keeps one
 per game in the browser. `docs/keyboard-mouse-mapping.md` has the built-in layout, why it is what it is, and what the
 established remappers do.
 

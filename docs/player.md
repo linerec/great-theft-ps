@@ -66,7 +66,7 @@ game", see `status-and-next.md`) with the game in view, which is where a safe pl
 **The key layout** is the third tab of the mouse feel card ("Keyboard"; in full screen it comes into the `G` panel with the
 rest). A choice of three: "GTA VI" (`docs/keyboard-mouse-mapping.md`
 has the table and where it came from; not tried in the game), "Default" (the general layout), and "My own", which opens the
-editor of Settings → Input mapping in the card, starting from the layout in use. A choice changes the keys and nothing else
+editor of Settings → Keys in the card, starting from the layout in use. A choice changes the keys and nothing else
 (the mouse feel and the measured response stay), and a layout made by hand is remembered while a ready-made one is in use,
 so that going back to it is one click (`web/key-style.ts`). The guide under the picture shows the keys as they are now: a
 layer that a key has switched on (the driving keys after `F`) replaces the keys it changes, and a line says so.

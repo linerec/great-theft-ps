@@ -849,7 +849,7 @@ $<HTMLButtonElement>('profileDelete').addEventListener('click', () => {
 renderProfilePick();
 onLang(renderProfilePick);
 
-// The key layout editor (Settings → Input mapping) and the layout shown next to the picture.
+// The key layout editor (Settings → Keys) and the layout shown next to the picture.
 const keymapHost = {
   getProfile: (): Profile => profile,
   setProfile: (next: Profile): void => {
@@ -934,7 +934,7 @@ export const keyLayout = {
     writeStore(STORE_CUSTOM, customLayers);
     useProfile(next.profile);
   },
-  /** The editor of Settings → Input mapping, a second time, for changing a key without leaving the game. */
+  /** The editor of Settings → Keys, a second time, for changing a key without leaving the game. */
   mountEditor: (root: HTMLElement): { refresh(): void } => mountKeymap(root, keymapHost),
   get kept(): 'unknown' | 'account' | 'browser' {
     return settingsKept;
@@ -945,6 +945,8 @@ let refreshQueued = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 onProfileChanged = () => {
   profileName.value = profile.game.name;
+  // The settings for the keys and for the mouse say which profile they change (it is chosen on another page of the settings).
+  for (const b of document.querySelectorAll<HTMLElement>('.profile-now')) b.textContent = profile.game.name;
   document.dispatchEvent(new CustomEvent('gtp:profile'));
   // A slider being dragged changes the profile many times a second: redraw once per frame, save once it settles.
   if (!refreshQueued) {

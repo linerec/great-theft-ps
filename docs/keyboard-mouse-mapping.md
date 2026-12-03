@@ -114,7 +114,7 @@ the keyboard, free for a game's own extras.
 Two more come with it: "Shooter example" shows the two-keys-for-one-button idea (R taps Square, E holds it, C taps Circle, Z
 holds it), and "GTA V style" holds Shift to tap Cross repeatedly and switches to driving controls with F.
 
-The page's editor (Settings → Input mapping) changes all of this by pressing keys, and saves one profile per game in the browser.
+The page's editor (Settings → Keys) changes all of this by pressing keys, and saves one profile per game in the browser.
 The text form is for sharing.
 
 ## In the game's own settings

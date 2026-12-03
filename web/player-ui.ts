@@ -301,7 +301,7 @@ paintFeel();
 // ------------------------------------------------------------------ the key layout, a tab of the mouse feel
 
 // Which keys press which buttons, as a choice of three: the layout for GTA VI, the general one, or the person's own, which is
-// changed here key by key (the same editor as Settings → Input mapping). It is the profile that changes, so the guide under
+// changed here key by key (the same editor as Settings → Keys). It is the profile that changes, so the guide under
 // the picture follows, and it is kept with the account (tester.ts), so it is the same the next day.
 const keyStylesEl = $<HTMLElement>('keyStyles');
 const keyEditorEl = $<HTMLElement>('keyStyleEditor');

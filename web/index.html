@@ -135,7 +135,7 @@
               <div class="panel-head"><h3><span data-i18n>Key layout</span> <span id="keysName" class="muted small"></span></h3><button class="icon-btn small" type="button" data-close="keysPanel" data-i18n-attr="aria-label" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button></div>
               <div id="keysList" class="padmap"></div>
               <button id="keysGuideToggle" class="btn small" type="button" aria-pressed="true" data-i18n>Show the key guide beside the picture</button>
-              <p class="muted small" data-i18n>To change it, go to <b>Settings → Input mapping</b></p>
+              <p class="muted small" data-i18n>To change it, go to <b>Settings → Keys</b></p>
             </div>
 
             <div id="feelPanel" class="panel panel-left feel" hidden>
@@ -439,7 +439,9 @@
       <div class="settings-layout">
         <nav class="subnav" data-i18n-attr="aria-label" aria-label="Settings sections">
           <button type="button" data-pane="paneGeneral" aria-pressed="true" data-i18n>General</button>
-          <button type="button" data-pane="paneInput" aria-pressed="false" data-i18n>Input mapping</button>
+          <button type="button" data-pane="paneKeys" aria-pressed="false" data-i18n>Keys</button>
+          <button type="button" data-pane="paneMouse" aria-pressed="false" data-i18n>Mouse</button>
+          <button type="button" data-pane="paneProfiles" aria-pressed="false" data-i18n>Profiles</button>
           <button type="button" data-pane="paneConsoles" aria-pressed="false" data-i18n>Consoles</button>
           <button type="button" data-pane="paneAdvanced" aria-pressed="false" data-i18n>Advanced</button>
         </nav>
@@ -477,20 +479,8 @@
             <p class="muted small" data-i18n><b>iPhone</b>: Safari Share button → "Add to Home Screen". It opens full screen without an address bar. <b>Android and Chrome on a computer</b>: menu → "Install app" or "Add to Home screen".</p>
           </div>
 
-          <div id="paneInput" class="pane" hidden>
-            <h3 data-i18n>Profile <span class="muted small">(saved separately for each game; pick one to use)</span></h3>
-            <div class="row profile-row">
-              <label class="inline"><span data-i18n>Load</span>
-                <select id="profilePick" data-i18n-attr="aria-label" aria-label="Load profile"></select>
-              </label>
-              <label class="inline"><span data-i18n>Name</span>
-                <input id="profileName" type="text" maxlength="80" spellcheck="false" autocomplete="off" data-i18n-attr="placeholder" placeholder="Game name">
-              </label>
-              <button id="profileSave" class="btn small" type="button" data-i18n>Save under this name</button>
-              <button id="profileDelete" class="btn ghost small" type="button" data-i18n>Delete</button>
-            </div>
-            <p id="profileMsg" class="msg" role="status"></p>
-
+          <div id="paneKeys" class="pane" hidden>
+            <p class="muted small pane-profile"><span data-i18n>Changes go into the profile in use:</span> <b class="profile-now"></b></p>
             <h3 data-i18n>Key layout</h3>
             <p class="muted small" data-i18n>Choose which key presses each button of the pad. Press <b>+ Key</b>, then press the key or mouse button you want. By default everything is <b>while pressed</b> (exactly like a pad, with no delay); change the mode only when a game uses a short press and a long press of one button for different actions: one key as <b>short tap</b>, another as <b>long hold</b>. If you give one key separate <b>long press / double press</b> actions, that key's plain press is sent when the key is released, so it comes a little later.</p>
             <div id="keymap" class="keymap"></div>
@@ -508,7 +498,9 @@
             <label><span data-i18n>Interval counted as a double press (ms)</span> <output id="o_doublePressMs"></output>
               <input id="doublePressMs" type="range" min="150" max="600" step="10">
             </label>
-
+          </div>
+          <div id="paneMouse" class="pane" hidden>
+            <p class="muted small pane-profile"><span data-i18n>Changes go into the profile in use:</span> <b class="profile-now"></b></p>
             <h3 data-i18n>Mouse mapping</h3>
             <p class="muted small" data-i18n>For a good mouse feel, set the <b>in-game settings</b> too: look (camera) sensitivity to maximum, deadzone to minimum, and turn off acceleration or smoothing options if there are any. That widens the speed range the mouse can produce through the stick, and your hand and the screen move in the same proportion. Then tune it with the sensitivity below.</p>
             <label><span data-i18n>Target</span>
@@ -579,6 +571,20 @@
             <p id="consoleCalibrateStatus" class="muted small" role="status"></p>
             <pre id="consoleCalibrateResult" class="muted small pre-wrap"></pre>
             <div id="consoleCalibratePlot"></div>
+          </div>
+          <div id="paneProfiles" class="pane" hidden>
+            <h3 data-i18n>Profile <span class="muted small">(saved separately for each game; pick one to use)</span></h3>
+            <div class="row profile-row">
+              <label class="inline"><span data-i18n>Load</span>
+                <select id="profilePick" data-i18n-attr="aria-label" aria-label="Load profile"></select>
+              </label>
+              <label class="inline"><span data-i18n>Name</span>
+                <input id="profileName" type="text" maxlength="80" spellcheck="false" autocomplete="off" data-i18n-attr="placeholder" placeholder="Game name">
+              </label>
+              <button id="profileSave" class="btn small" type="button" data-i18n>Save under this name</button>
+              <button id="profileDelete" class="btn ghost small" type="button" data-i18n>Delete</button>
+            </div>
+            <p id="profileMsg" class="msg" role="status"></p>
 
             <h3 data-i18n>Profile text <span class="muted small">(the whole content; copy this text to share it with someone else)</span></h3>
             <textarea id="profileJson" rows="10" spellcheck="false" data-i18n-attr="aria-label" aria-label="Profile JSON"></textarea>
@@ -586,8 +592,8 @@
               <button id="applyJson" class="btn small" type="button" data-i18n>Apply text</button>
               <button id="resetProfile" class="btn small" type="button" data-i18n>Restore default layout</button>
             </div>
+          
           </div>
-
           <div id="paneConsoles" class="pane" hidden>
             <h3 data-i18n>Registered consoles</h3>
             <p class="muted small" data-i18n>They are stored on this computer. The key used to wake and connect a console is never sent to the screen. Removing one from the list leaves the PS5's own device list as it is.</p>
