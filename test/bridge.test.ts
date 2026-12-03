@@ -629,12 +629,102 @@ describe('resuming a console session', () => {
     await sleep(100);
     assert.equal(link.lastPad.r2, 255, 'input is routed to the same link');
     await b.video();
+    // The page notices a dead connection long before the bridge does (a phone that changed networks): to the bridge the
+    // old one still looks alive when the same page comes back with its secret. It takes the session over.
     const intruder = await Client.open(bridge.port, false);
-    intruder.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', resume: ready.resume }));
-    assert.equal((await intruder.json('error')).code, 'busy', 'even the secret cannot take over an attached connection');
+    intruder.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', resume: 'f'.repeat(32) }));
+    assert.equal((await intruder.json('error')).code, 'busy', 'without the secret an attached session is simply taken');
+    const c = await Client.open(bridge.port, false);
+    c.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', resume: ready.resume }));
+    assert.equal((await c.json('ready')).resumed, true, 'the page takes its own session over from a connection that still looks alive');
+    assert.equal(await b.closed(), 1000, 'the old connection is closed');
+    await c.video();
+    assert.equal(link.stops, 0, 'and the console never noticed');
+    assert.equal(links.length, 1);
+    c.ws.send(JSON.stringify({ type: 'bye' }));
+    await c.closed();
+    assert.equal(link.stops, 1);
+  });
+
+  it('frees the console even when writing down the minutes fails as the session ends', async () => {
+    const { accounts, alice } = await logins();
+    const { bridge, links } = await rig(accounts);
+    const a = await Client.open(bridge.port, false, alice);
+    a.ws.send(JSON.stringify({ type: 'hello', client: 'test' }));
+    await a.json('ready');
+    await sleep(1100); // a second played, so that there is something to write down
+    accounts.addUsage = () => { throw new Error('disk full'); };
+    a.ws.send(JSON.stringify({ type: 'bye' }));
+    await a.closed();
+    await sleep(50);
+    assert.equal(links[0]!.stops, 1, 'the link is stopped all the same');
+    delete (accounts as { addUsage?: unknown }).addUsage;
+    const b = await Client.open(bridge.port, false, alice);
+    b.ws.send(JSON.stringify({ type: 'hello', client: 'test' }));
+    assert.equal((await b.json('ready')).type, 'ready', 'and the next connection is not turned away as busy for ever');
     b.ws.send(JSON.stringify({ type: 'bye' }));
     await b.closed();
-    assert.equal(link.stops, 1);
+  });
+
+  it('lets a goodbye be followed by a hello at once: the new one waits for the console to be let go, it is not turned away', async () => {
+    // What a change of quality does on a console: goodbye and a new connection in the same moment.
+    let starts = 0;
+    const slowToStop = (): ConsoleLink => ({
+      name: 'slow to stop',
+      start: async () => void starts++,
+      sendPad: () => {},
+      setQuality: () => {},
+      requestKeyframe: () => {},
+      stop: () => sleep(200),
+    });
+    const bridge = await startBridge({ host: '127.0.0.1', port: 0, token: TOKEN, root, createLink: slowToStop });
+    bridges.push(bridge);
+    const a = await Client.open(bridge.port);
+    await a.json('ready');
+    a.ws.send(JSON.stringify({ type: 'bye' }));
+    const b = await Client.open(bridge.port);
+    const answer = await b.next<string>((m) => typeof m === 'string' && /"type":"(ready|error)"/.test(m));
+    assert.equal(JSON.parse(answer).type, 'ready', answer);
+    assert.equal(starts, 2);
+    b.ws.send(JSON.stringify({ type: 'bye' }));
+    await b.closed();
+  });
+
+  it('closes a connection that gives no sign of life, and leaves alone one that answers', async () => {
+    const { bridge, links } = await (async () => {
+      const links: RecordingLink[] = [];
+      const bridge = await startBridge({ host: '127.0.0.1', port: 0, token: TOKEN, root, heartbeat: { everyMs: 40, deadMs: 150 }, createLink: () => {
+        const link = new RecordingLink();
+        links.push(link);
+        return link;
+      } });
+      bridges.push(bridge);
+      return { bridge, links };
+    })();
+    // A browser answers a ping by itself. This one is a bare socket that says hello and then nothing, like a page that is gone.
+    const socket = net.connect(bridge.port, '127.0.0.1');
+    await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
+    socket.write(`GET /ws HTTP/1.1\r\nHost: 127.0.0.1:${bridge.port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
+    await new Promise<void>((resolve) => socket.once('data', () => resolve()));
+    const hello = Buffer.from(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test' }));
+    socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | hello.length, 0, 0, 0, 0]), hello]));
+    let pings = 0;
+    let closedAt = 0;
+    const began = Date.now();
+    socket.on('data', (b: Buffer) => {
+      // Frames from the bridge are not masked: a ping is the two bytes 0x89 0x00.
+      for (let i = 0; i + 1 < b.length; i++) if (b[i] === 0x89 && b[i + 1] === 0x00) pings++;
+    });
+    socket.on('close', () => (closedAt = Date.now() - began));
+    socket.on('error', () => {});
+    const alive = await Client.open(bridge.port, false);
+    await sleep(600);
+    assert.ok(pings >= 1, 'it was asked');
+    assert.ok(closedAt > 0 && closedAt < 500, `closed after ${closedAt} ms`);
+    assert.equal(alive.closeCode, null, 'a connection whose browser answers stays');
+    assert.equal(links.length, 1);
+    alive.close();
+    socket.destroy();
   });
 
   it('requires authentication again; a wrong secret is refused and starts nothing, and without one the same holder starts afresh', async () => {

@@ -114,9 +114,11 @@ describe('resuming after a lost page connection', () => {
     assert.equal(client.detail, 'Reconnecting…');
     channels[0]!.onmessage?.({ data: picture });
     assert.equal(frames, 0, 'media from the abandoned data channel cannot reach the player');
-    ctx.mock.timers.tick(1000);
+    ctx.mock.timers.tick(149);
+    assert.equal(FakeSocket.last, ws, 'not in the same instant: the browser reports an error and a close in a row');
+    ctx.mock.timers.tick(1);
     const next = FakeSocket.last;
-    assert.notEqual(next, ws);
+    assert.notEqual(next, ws, 'the first try comes at once: every moment of waiting is a moment without a picture');
     next.open();
     const hello = JSON.parse(next.sent[0]!);
     assert.equal(hello.type, 'hello');
@@ -141,16 +143,18 @@ describe('resuming after a lost page connection', () => {
     assert.equal(client.state, 'ready');
   });
 
-  it('retries about once a second and gives up within the bridge grace period even if a socket never opens', (ctx) => {
+  it('tries at once, then about once a second, and gives up within the bridge grace period even if a socket never opens', (ctx) => {
     ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
     const { client, ws } = start();
     ctx.after(() => client.disconnect());
     const before = FakeSocket.sockets.length;
     ws.drop();
+    ctx.mock.timers.tick(150);
+    assert.equal(FakeSocket.sockets.length, before + 1, 'the first try comes almost at once');
     ctx.mock.timers.tick(999);
-    assert.equal(FakeSocket.sockets.length, before);
-    ctx.mock.timers.tick(1);
     assert.equal(FakeSocket.sockets.length, before + 1);
+    ctx.mock.timers.tick(1);
+    assert.equal(FakeSocket.sockets.length, before + 2, 'and then about once a second');
     FakeSocket.last.drop();
     for (let i = 0; i < 7; i++) ctx.mock.timers.tick(1000);
     assert.equal(client.state, 'closed');
@@ -158,6 +162,28 @@ describe('resuming after a lost page connection', () => {
     assert.ok(attempts >= 3 && attempts <= 6, `${attempts} attempts`);
     ctx.mock.timers.tick(30_000);
     assert.equal(FakeSocket.sockets.length, before + attempts, 'no retry timer is left behind');
+  });
+
+  it('leaves a try alone once it has said hello: a slow answer is waited for, up to the deadline', (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const { client, ws } = start();
+    ctx.after(() => client.disconnect());
+    ws.drop();
+    ctx.mock.timers.tick(150);
+    const attempt = FakeSocket.last;
+    const count = FakeSocket.sockets.length;
+    attempt.open();
+    for (let i = 0; i < 4; i++) ctx.mock.timers.tick(1000);
+    assert.equal(FakeSocket.sockets.length, count, 'a line on which the answer takes seconds still gets it');
+    assert.equal(client.state, 'resuming');
+    attempt.message({ type: 'ready', link: 'mock', resume: secret, resumed: true });
+    assert.equal(client.state, 'ready');
+    // And one that never answers ends at the deadline all the same.
+    FakeSocket.last.drop();
+    ctx.mock.timers.tick(150);
+    FakeSocket.last.open();
+    ctx.mock.timers.tick(7000);
+    assert.equal(client.state, 'closed');
   });
 
   it('sends bye on purpose and cancels a pending resume when disconnected', (ctx) => {
@@ -423,6 +449,39 @@ describe('pads waiting for the page transport', () => {
     assert.equal(sent[2]!.state.buttons, 0);
     assert.equal(sent[2]!.state.r2, 0);
     assert.equal(sent[2]!.seq, sent[1]!.seq + 1);
+  });
+
+  it('holds a kept press for a moment before its release: 4 ms apart a game may not see it', (test) => {
+    const w = connectedSocket(test);
+    w.send();
+    w.socket.bufferedAmount = 32 * 1024;
+    const state = emptyPadState();
+    state.buttons = BUTTON.cross;
+    w.send(state);
+    state.buttons = 0;
+    w.send(state);
+    w.socket.bufferedAmount = 0;
+    // The input step goes on calling every 4 ms with the button up.
+    w.advance(4);
+    w.send(state);
+    assert.equal(pads(w.socket.binary).at(-1)!.state.buttons, BUTTON.cross, 'the press goes out as soon as the line is free');
+    const pressed = pads(w.socket.binary).length;
+    for (let t = 4; t < 40; t += 4) {
+      w.advance(4);
+      w.send(state);
+    }
+    assert.equal(pads(w.socket.binary).length, pressed, 'and stays pressed for 40 ms');
+    w.advance(4);
+    w.send(state);
+    assert.equal(pads(w.socket.binary).at(-1)!.state.buttons, 0, 'then the release follows');
+    // A press that is still held is nothing kept: what follows it is not delayed.
+    state.buttons = BUTTON.moon;
+    w.advance(4);
+    w.send(state);
+    state.rightX = 1;
+    w.advance(4);
+    w.send(state);
+    assert.equal(pads(w.socket.binary).at(-1)!.state.rightX, 1);
   });
 
   it('bounds the data channel too, preserves a tap and uses its own buffer instead of the socket buffer', async (test) => {

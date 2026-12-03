@@ -60,6 +60,14 @@ const MAX_RTC_OFFERS = 4;
 const RTC_OFFER_WINDOW_MS = 12_000;
 const USAGE_FLUSH_SECONDS = 5;
 /**
+ * A page can vanish without a word (a phone that changed networks, a laptop that went to sleep): nothing tells the
+ * bridge, the connection looks alive for minutes, the console stays taken and a member's minutes go on counting. So
+ * the bridge asks every connection for a sign of life (a WebSocket ping, which a browser answers by itself even in a
+ * tab that is throttled) and closes one that has not been heard from for this long.
+ */
+const HEARTBEAT_MS = 5000;
+const HEARTBEAT_DEAD_MS = 15_000;
+/**
  * How long a running session is kept when the page's connection ends without a goodbye (a Wi-Fi blip, a phone that
  * changed networks), for the same person's page to take it back. The console stays occupied meanwhile, so it is short.
  */
@@ -80,6 +88,8 @@ export interface ExtraListener {
 export interface BridgeOptions {
   host: string;
   port: number;
+  /** How often a connection is asked for a sign of life, and after how long without one it is closed. Changed only by tests. */
+  heartbeat?: { everyMs: number; deadMs: number };
   /** Optional on loopback. Required when `host` is anything else, and when a host name is trusted. */
   token?: string;
   /**
@@ -184,6 +194,8 @@ interface Session {
   player: PublicUser | null;
   secret: string;
   streaming: boolean;
+  /** stop() was called: the session is on its way out and only waits for the link to let go. */
+  readonly ended: boolean;
   link: ConsoleLink;
   quality: QualityRequest;
   start(): Promise<void>;
@@ -316,6 +328,9 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       player,
       secret: randomBytes(16).toString('hex'),
       streaming: false,
+      get ended() {
+        return stopped;
+      },
       link,
       quality: (msg.quality !== undefined ? parseQuality(msg.quality) : null) ?? DEFAULT_QUALITY,
       attach(client) {
@@ -331,8 +346,13 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       detach(client) {
         if (session.client !== client || stopped) return;
         session.client = null;
-        release();
-        flushUsage(); // what was played is written down now, not at the end of the grace time
+        // Neither may keep the session from ending: a throw here would leave it active for good, and nobody could connect.
+        try {
+          release();
+          flushUsage(); // what was played is written down now, not at the end of the grace time
+        } catch (e) {
+          log(`client: ${String((e as Error)?.message ?? e)}`);
+        }
         // Missing media is discarded, and the next attachment needs a key frame to decode what follows.
         dropStreak = true;
         if (!session.streaming || closing) return void session.stop();
@@ -345,15 +365,22 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         if (graceTimer) clearTimeout(graceTimer);
         graceTimer = null;
         timers.forEach(clearInterval);
-        flushUsage();
-        release();
+        try {
+          flushUsage();
+          release();
+        } catch (e) {
+          log(`client: ${String((e as Error)?.message ?? e)}`);
+        }
         const client = session.client;
         session.client = null;
         client?.conn.close(code, reason);
+        // What the way to the page was like is only a note for the record: it is not waited for (it can take a second and
+        // a half, and a page that says goodbye and connects again at once, as a change of quality does, must find the slot free).
+        void notePath(1500).catch(() => {});
         // Keep the slot reserved until the old link has stopped, including when another hello arrives during shutdown.
         stopping = (async () => {
           try {
-            await Promise.all([link.stop(), notePath(1500)]);
+            await link.stop();
           } catch (e) {
             log(String(e));
           } finally {
@@ -541,11 +568,17 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       if (!authed) conn.close(4401, 'auth timeout');
     }, AUTH_TIMEOUT_MS);
 
+    const heartbeat = setInterval(() => {
+      if (Date.now() - conn.heardAt > (opts.heartbeat?.deadMs ?? HEARTBEAT_DEAD_MS)) return conn.close(1001, 'no sign of life');
+      conn.ping();
+    }, opts.heartbeat?.everyMs ?? HEARTBEAT_MS);
+    heartbeat.unref();
     conn.onClose = () => {
       if (closed) return;
       closed = true;
       connections.delete(conn);
       clearTimeout(authTimer);
+      clearInterval(heartbeat);
       down?.close();
       up?.close();
       const peer = rtc;
@@ -573,7 +606,18 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         const held = active;
         const samePlayer = held.player?.name === player?.name;
         const secretMatches = typeof msg.resume === 'string' && timingSafeEqual(sha(msg.resume), sha(held.secret));
-        if (!held.client && held.streaming && samePlayer && secretMatches && !closing) {
+        if (held.ended && samePlayer) {
+          // The same person's session on its way out already (a goodbye just before this hello: a change of quality
+          // connects again at once): this one waits until the console is let go and then goes on as if nothing were held.
+          // Somebody else still finds the console taken, as before: the person whose session it was may be coming back.
+          await held.stop();
+          if (closed) return;
+        } else if (held.streaming && samePlayer && secretMatches && !closing) {
+          // The secret was given to one connection only, so whoever shows it (after the usual login or token, as the same
+          // person) is the page this session belongs to. Its old connection may still look alive here: a phone that
+          // changed networks tells the bridge nothing, and the page notices long before the bridge does. That one is
+          // closed and this one takes its place. (Refusing it as "busy" locked the page out of its own session.)
+          held.client?.conn.close(1000, 'the same page connected again');
           authed = true;
           clearTimeout(authTimer);
           session = held;
@@ -585,7 +629,9 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         // (see below). Without logins everybody who got this far is the one holder of the token. Anybody else, and
         // anybody at all while a page is attached, finds the console taken.
         const inGrace = !held.client && held.streaming;
-        if (inGrace && samePlayer && typeof msg.resume !== 'string') await held.stop();
+        if (held.ended && samePlayer) {
+          /* gone by now: see above */
+        } else if (inGrace && samePlayer && typeof msg.resume !== 'string') await held.stop();
         else if (inGrace && samePlayer) {
           sendJson({ type: 'error', code: 'resume-gone', message: 'the session cannot be taken back' });
           return conn.close(4410, 'no session to resume');

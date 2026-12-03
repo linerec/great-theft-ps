@@ -27,6 +27,7 @@ export class WsConnection {
   #fragmentOpcode = 0;
   #fragmentBytes = 0;
   #closed = false;
+  #heardAt = Date.now();
 
   constructor(socket: Duplex, head: Buffer, maxBytes: number) {
     this.#socket = socket;
@@ -39,6 +40,16 @@ export class WsConnection {
 
   get closed(): boolean {
     return this.#closed;
+  }
+
+  /** When the last frame of any kind came from the peer (Date.now()). A browser answers a ping by itself, with no script running. */
+  get heardAt(): number {
+    return this.#heardAt;
+  }
+
+  /** Ask the peer for a sign of life: its answer (a pong) moves `heardAt`. */
+  ping(): void {
+    this.#write(0x9, new Uint8Array(0));
   }
 
   /** Bytes queued for the peer and not yet written. Used to drop video when the client cannot keep up. */
@@ -131,6 +142,7 @@ export class WsConnection {
       const payload = Buffer.from(b.subarray(offset + 4, offset + 4 + len));
       for (let i = 0; i < payload.length; i++) payload[i] = payload[i]! ^ mask[i & 3]!;
       this.#buffer = b.subarray(offset + 4 + len);
+      this.#heardAt = Date.now();
 
       if (opcode === 0x8) {
         const code = payload.length >= 2 ? payload.readUInt16BE(0) : 1005;

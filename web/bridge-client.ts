@@ -20,6 +20,9 @@ const KEEPALIVE_MS = 100;
 // and sent when the queue has drained. A button pressed and let go meanwhile is still sent once as pressed.
 const PAD_WS_BACKLOG_BYTES = 16 * 1024;
 const PAD_DC_BACKLOG_BYTES = 4 * 64;
+// A press that was kept for a button already let go stays pressed this long before the release may follow: sent
+// 4 ms apart, a game may not see the press at all.
+const PAD_TAP_HOLD_MS = 40;
 const RTC_OPEN_MS = 5000;
 /** Over an open channel something comes at least once a second (a pong, the picture); silence this long means it is gone. */
 const RTC_QUIET_MS = 2500;
@@ -27,6 +30,9 @@ const RTC_QUIET_MS = 2500;
 const RTC_RETRY_MS = 3000;
 const RTC_TRIES = 4;
 // Leave time for authentication before the bridge's eight-second grace period expires.
+// The first try comes almost at once: on a real console a second of waiting was a second more without a picture (the key
+// frame that follows takes about a second by itself), and a connection that only broke is usually back at once.
+const RESUME_FIRST_MS = 150;
 const RESUME_RETRY_MS = 1000;
 const RESUME_WINDOW_MS = 6500;
 const RESUME_TRIES = 5;
@@ -78,6 +84,7 @@ export class BridgeClient {
   #pendingButtons = 0;
   #pendingL2 = 0;
   #pendingR2 = 0;
+  #holdUntil = 0;
   #lastSendAt = 0;
   #frames = 0;
   #bytes = 0;
@@ -156,20 +163,23 @@ export class BridgeClient {
     this.#bytes = 0;
     this.#set('resuming', t('Reconnecting…'));
     this.#resumeDeadline = setTimeout(() => this.#finishClosed('connection failed'), RESUME_WINDOW_MS);
-    this.#resumeTimer = setTimeout(() => this.#retryResume(), RESUME_RETRY_MS);
+    this.#resumeTimer = setTimeout(() => this.#retryResume(), RESUME_FIRST_MS);
   }
 
   #retryResume(): void {
     this.#resumeTimer = null;
     if (this.state !== 'resuming') return;
-    if (this.#resumeTries >= RESUME_TRIES) return this.#finishClosed('connection failed');
-    // A stalled handshake must not consume the whole grace period; only the newest socket has handlers that can act.
+    this.#resumeTimer = setTimeout(() => this.#retryResume(), RESUME_RETRY_MS);
+    // A try that is open has said hello and waits for the answer: on a slow line that takes more than a second, and
+    // throwing it away to start over would never let any try finish. Only one that has not even opened is replaced
+    // (a stalled handshake must not use up the whole grace time). The deadline ends it either way.
     const old = this.#ws;
+    if (old && old.readyState === WebSocket.OPEN) return;
+    if (this.#resumeTries >= RESUME_TRIES) return this.#finishClosed('connection failed');
     this.#ws = null;
     old?.close();
     this.#resumeTries++;
     this.#openSocket(true);
-    this.#resumeTimer = setTimeout(() => this.#retryResume(), RESUME_RETRY_MS);
   }
 
   #stopResume(): void {
@@ -225,9 +235,13 @@ export class BridgeClient {
 
   #flushPad(now: number): void {
     if (!this.#pendingPad || this.state !== 'ready' || this.#ws?.readyState !== WebSocket.OPEN) return;
+    if (now < this.#holdUntil) return;
     const bytes = this.#pendingPad.slice();
     const view = new DataView(bytes.buffer);
-    view.setUint16(5, view.getUint16(5, true) | this.#pendingButtons, true);
+    const buttons = view.getUint16(5, true);
+    // Pressed in what goes out, but not in the state as it is now: a press kept from a stall.
+    const kept = (this.#pendingButtons & ~buttons) !== 0 || this.#pendingL2 > bytes[7]! || this.#pendingR2 > bytes[8]!;
+    view.setUint16(5, buttons | this.#pendingButtons, true);
     bytes[7] = Math.max(bytes[7]!, this.#pendingL2);
     bytes[8] = Math.max(bytes[8]!, this.#pendingR2);
     let same = bytes.length === this.#last.length;
@@ -241,6 +255,7 @@ export class BridgeClient {
     this.#pendingButtons = 0;
     this.#pendingL2 = 0;
     this.#pendingR2 = 0;
+    if (kept) this.#holdUntil = now + PAD_TAP_HOLD_MS;
     this.#sentAt.set(this.#seq, now);
     if (this.#sentAt.size > 512) this.#sentAt.delete(this.#sentAt.keys().next().value as number);
   }
@@ -390,6 +405,7 @@ export class BridgeClient {
     this.#pendingButtons = 0;
     this.#pendingL2 = 0;
     this.#pendingR2 = 0;
+    this.#holdUntil = 0;
     this.#last = new Uint8Array(0);
     if (this.#partTimer) clearInterval(this.#partTimer);
     this.#partTimer = null;

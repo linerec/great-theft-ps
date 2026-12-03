@@ -464,7 +464,12 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
   afresh; a secret that fits no session is refused and nothing is started in its place (an abandoned session request blocks
   the console for half a minute). The minutes go on counting during the grace time. A page that is closed says goodbye
   (`pagehide`). Seen in Chrome against the pretend console: socket cut, "Reconnecting…", back on the same session and on UDP
-  about a second later. **Not seen:** a real Wi-Fi blip, a phone changing networks, a real console.
+  about a second later. On the real console (2026-12-03, headless Chrome, the page's connection cut twice through a relay):
+  both times back on the same session, the picture standing still about 1.1 to 1.3 s (most of it the key frame).
+  The page notices a dead connection long before the bridge does, so the page that shows its secret takes the session
+  over from a connection that still looks alive (it used to be refused as "busy" and locked out of its own session);
+  the bridge pings every connection every 5 s and closes one not heard from for 15 s, so a page that vanished no longer
+  holds the console for minutes. **Not seen:** a real Wi-Fi blip, a phone changing networks.
 
 **Still open:**
 

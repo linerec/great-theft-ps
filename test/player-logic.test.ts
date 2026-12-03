@@ -318,8 +318,11 @@ describe('offering a lighter picture', () => {
     a.restart(0);
     const asked = feed(a, 0, 370, () => 30);
     assert.equal(asked.length, 2);
-    assert.equal(asked[0], 15, 'not during the first seconds of a stream, however bad they are');
-    assert.equal(asked[1], 15 + 180);
+    assert.equal(asked[0], 24, 'the first fifteen seconds of a stream do not count, however bad they are: ten bad ones after them');
+    assert.equal(asked[1], 24 + 180 + 9);
+    const rough = new StepDownAdvisor();
+    rough.restart(0);
+    assert.deepEqual(feed(rough, 0, 60, (i) => (i < 15 ? 10 : 60)), [], 'a rough start followed by a clean picture asks nothing');
   });
 
   it('counts a screen that stutters as bad even at the full frame rate', () => {
@@ -338,6 +341,6 @@ describe('offering a lighter picture', () => {
     assert.deepEqual(feed(a, 120, 9, () => 30), []);
     a.restart(129_000);
     assert.deepEqual(feed(a, 129, 9, () => 30), [], 'the nine bad seconds before the change do not count');
-    assert.deepEqual(feed(a, 138, 10, () => 30), [144], 'and the new stream gets its first seconds too');
+    assert.deepEqual(feed(a, 138, 16, () => 30), [153], 'and the new stream gets its first seconds too');
   });
 });

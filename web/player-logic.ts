@@ -117,10 +117,11 @@ export class StepDownAdvisor {
 
   /** One second of the stream. True: offer the lighter picture now. */
   push(s: { now: number; fps: number; wantFps: number; hitches: number }): boolean {
-    if (s.fps <= 0 || s.wantFps <= 0) return false;
+    // Quiet (the first seconds of a stream, or just asked): those seconds are not held against the line afterwards either.
+    if (s.fps <= 0 || s.wantFps <= 0 || s.now < this.#quietUntil) return false;
     this.#bad.push(s.fps < s.wantFps * 0.75 || s.hitches >= 2);
     if (this.#bad.length > StepDownAdvisor.WINDOW_S) this.#bad.shift();
-    if (s.now < this.#quietUntil || this.#bad.filter(Boolean).length < StepDownAdvisor.BAD_S) return false;
+    if (this.#bad.filter(Boolean).length < StepDownAdvisor.BAD_S) return false;
     this.#bad = [];
     this.#quietUntil = s.now + StepDownAdvisor.QUIET_MS;
     return true;
