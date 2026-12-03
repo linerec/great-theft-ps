@@ -244,6 +244,12 @@ export interface DisplayReport {
 
 const emptyDisplay = (): DisplayReport => ({ sound: '', mode: 'smooth', delayMs: 0, intervalMs: 0, worstLateMs: 0, totals: { shown: 0, hitches: 0, underruns: 0, skipped: 0, maxGapMs: 0, maxLateMs: 0, maxDecodeMs: 0, resyncs: 0 }, samples: [] });
 
+/**
+ * Silence from the console, while streaming, after which the link is taken to be lost. Long enough for the worst stall
+ * seen on a home network (under a second) many times over, short enough that nobody keeps pressing keys at a still picture.
+ */
+const CONSOLE_SILENCE_MS = 10_000;
+
 export interface Ps5LinkOptions {
   store: ConsoleStore;
   research?: StreamResearch;
@@ -256,6 +262,8 @@ export interface Ps5LinkOptions {
   handover?: Pick<Handover, 'ask' | 'hold' | 'setLocked'>;
   /** How long to wait for each answer while the stream is set up. Default: the reference's 5000 ms. */
   streamTimeoutMs?: number;
+  /** How long the console may send nothing at all while streaming before the link ends by itself. Default CONSOLE_SILENCE_MS. */
+  silenceMs?: number;
   /** How often to ask again when the console says Remote Play is in use, and how long to wait in between. Default: 18 times, 2000 ms (the console holds an abandoned session for about 30 s). */
   inUseRetries?: number;
   inUseRetryWaitMs?: number;
@@ -277,6 +285,9 @@ export class Ps5Link implements ConsoleLink {
   #opts: Ps5LinkOptions;
   #research: StreamResearch;
   #stopped = false;
+  /** When the console was last heard (a picture or a sound frame), and the timer that looks at it. */
+  #heardAt = 0;
+  #watch: ReturnType<typeof setInterval> | null = null;
   #ctrl: Pick<Ctrl, 'connect' | 'waitForSessionId' | 'close' | 'events'> | null = null;
   #stream: StreamConnection | null = null;
   #lastSeq = 0;
@@ -434,7 +445,10 @@ export class Ps5Link implements ConsoleLink {
       ...(this.#opts.streamTimeoutMs !== undefined ? { expectTimeoutMs: this.#opts.streamTimeoutMs } : {}),
       onFrame: (frame) => this.#frame(handlers, frame),
       onAudioHeader: (h) => !this.#stopped && handlers.onAudioHeader?.({ channels: h.channels, bits: h.bits, rate: h.rate, frameSize: h.frameSize }),
-      onAudio: (frame) => !this.#stopped && handlers.onAudio?.(frame),
+      onAudio: (frame) => {
+        this.#heardAt = Date.now();
+        if (!this.#stopped) handlers.onAudio?.(frame);
+      },
       onClosed: (reason) => this.#ended(handlers, reason),
     });
     this.#stream = stream;
@@ -449,9 +463,19 @@ export class Ps5Link implements ConsoleLink {
     // From here on another of this project's clients can ask for the console, and gets it unless this one is locked.
     this.#unhold = this.#opts.handover?.hold(record.mac, { locked: this.#locked, release: (by) => this.#ended(handlers, translate(lang, 'Handed the console over to your other device ({device}).', { device: by })) }) ?? null;
     handlers.onStatus({ state: 'streaming', detail: `${name} · ${stream.profiles.map((p) => `${p.width}×${p.height}`).join(', ') || translate(lang, 'no profiles')}` });
+    // The console can vanish without a word (its power, its cable, the router): no close, no error, only silence, and the
+    // page would show the last picture as if it were playing. A console that streams sends pictures and sound all the
+    // time, a still menu too, so a long silence of both means it is gone.
+    const silenceMs = this.#opts.silenceMs ?? CONSOLE_SILENCE_MS;
+    this.#heardAt = Date.now();
+    this.#watch = setInterval(() => {
+      if (Date.now() - this.#heardAt > silenceMs) this.#ended(handlers, translate(lang, 'Nothing has come from {name} for {seconds} s. The connection to it is lost.', { name, seconds: Math.round(silenceMs / 1000) }));
+    }, Math.min(1000, Math.max(10, silenceMs / 4)));
+    this.#watch.unref?.();
   }
 
   #frame(handlers: LinkHandlers, frame: StreamFrame): void {
+    this.#heardAt = Date.now();
     if (this.#stopped) return;
     handlers.onVideo({
       header: { codec: this.#research.video?.codec === 'h264' ? CODEC.H264 : CODEC.HEVC, key: frame.key, frameId: frame.frameIndex, inputSeq: this.#lastSeq, ptsMs: Date.now() - this.#startedAt },
@@ -467,6 +491,8 @@ export class Ps5Link implements ConsoleLink {
   }
 
   #cleanup(): void {
+    if (this.#watch) clearInterval(this.#watch);
+    this.#watch = null;
     this.#unhold?.();
     this.#unhold = null;
     this.#stream?.stop();

@@ -138,7 +138,7 @@ interface Rig {
   asked: SessionRequestOptions[];
   ctrlEvents: { onLoginPinRequest?: () => void; onClose?: (r: string) => void };
 }
-function rig(o: { store?: ConsoleStore; silentStream?: boolean; ctrlFails?: Error; ctrlFailsFirst?: Error; askPin?: boolean; session?: Ps5LinkOptions['session']; handover?: Ps5LinkOptions['handover']; wake?: boolean; wakeDeps?: WakeDeps; wakeOptions?: Ps5LinkOptions['wakeOptions']; locate?: Ps5LinkOptions['locate'] } = {}): Rig {
+function rig(o: { store?: ConsoleStore; silentStream?: boolean; silenceMs?: number; ctrlFails?: Error; ctrlFailsFirst?: Error; askPin?: boolean; session?: Ps5LinkOptions['session']; handover?: Ps5LinkOptions['handover']; wake?: boolean; wakeDeps?: WakeDeps; wakeOptions?: Ps5LinkOptions['wakeOptions']; locate?: Ps5LinkOptions['locate'] } = {}): Rig {
   const store = o.store ?? storeWith([reg(), '192.168.1.50']);
   const research = new StreamResearch();
   const stream = new FakeStream(o.silentStream);
@@ -147,7 +147,7 @@ function rig(o: { store?: ConsoleStore; silentStream?: boolean; ctrlFails?: Erro
   let ctrlConnects = 0;
   const ctrlEvents: Rig['ctrlEvents'] = {};
   const link = new Ps5Link({
-    store, research, streamTimeoutMs: 200, inUseRetryWaitMs: 5, ...(o.handover ? { handover: o.handover } : {}),
+    store, research, streamTimeoutMs: 200, inUseRetryWaitMs: 5, ...(o.silenceMs !== undefined ? { silenceMs: o.silenceMs } : {}), ...(o.handover ? { handover: o.handover } : {}),
     wake: o.wake ?? true, wakeDeps: o.wakeDeps ?? ALREADY_ON, ...(o.wakeOptions ? { wakeOptions: o.wakeOptions } : {}), ...(o.locate ? { locate: o.locate } : {}),
     session: o.session ?? (async (s) => (asked.push(s), grant(s))),
     createCtrl: () => ({
@@ -179,6 +179,21 @@ const run = async (link: Ps5Link, mac?: string, lang?: Lang): Promise<{ statuses
 };
 
 describe('the PS5 link', () => {
+  it('ends by itself, and says why, when the console sends nothing at all for a long time', async () => {
+    const r = rig({ silenceMs: 80 });
+    const statuses: LinkStatus[] = [];
+    await r.link.start({ onVideo: () => {}, onStatus: (s) => statuses.push(s) }, DEFAULT_QUALITY, {});
+    try {
+      assert.equal(statuses.at(-1)!.state, 'streaming');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(statuses.at(-1)!.state, 'closed');
+      assert.match(statuses.at(-1)!.detail!, /^Nothing has come from Living room for 0 s\. The connection to it is lost\.$/);
+      assert.ok(r.stream.closed >= 1, 'the transport is closed');
+    } finally {
+      await r.link.stop();
+    }
+  });
+
   it('goes through session, control connection and stream, and tells the page about each step', async () => {
     const r = rig();
     const { statuses, error } = await run(r.link);

@@ -43,6 +43,7 @@ export const KO_BRIDGE: Record<string, string> = {
     '{name}의 계정에 로그인 암호(PIN)가 걸려 있어 콘솔이 암호를 요구합니다. 아직 지원하지 않습니다.',
   'Could not open the control connection to {name}. {detail}': '{name} 콘솔과 제어 연결을 열지 못했습니다. {detail}',
   'The control connection was lost ({reason})': '제어 연결이 끊어졌습니다 ({reason})',
+  'Nothing has come from {name} for {seconds} s. The connection to it is lost.': '{name}에서 {seconds}초 동안 아무것도 오지 않았습니다. 콘솔과의 연결이 끊겼습니다.',
   'The control connection is open. Opening the video stream': '제어 연결이 열렸습니다. 영상 스트림을 여는 중',
   'Could not open the video stream to {name}. {detail} [{code}]': '{name} 콘솔과 영상 스트림을 열지 못했습니다. {detail} [{code}]',
   'Handed the console over to your other device ({device}).': '다른 내 기기({device})에 자리를 내주었습니다.',
