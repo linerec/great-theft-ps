@@ -624,6 +624,25 @@ describe('waking a console in rest mode before connecting', () => {
     assert.ok(r.research.stats?.events.some((e) => e.kind === 'wake'));
   });
 
+  it('wakes the console again and starts over once when it refuses the control connection (it went back to rest)', async () => {
+    // As on the real console: on at first, session accepted, control connection refused, back in rest mode.
+    const c = scripted(['ready', 'standby', 'ready']);
+    const r = rig({ store: wakeStore(), wakeDeps: c.deps, wakeOptions: { settleMs: 0 }, ctrlFailsFirst: new CtrlError('refused', 'Control connection failed (ECONNREFUSED)') });
+    const out = await run(r.link);
+    await r.link.stop();
+    assert.equal(out.error, null);
+    assert.equal(out.statuses.at(-1)!.state, 'streaming');
+    assert.equal(c.sent.length, 1, 'woken again');
+    assert.equal(r.asked.length, 2, 'and asked again from the start');
+    assert.ok(details(out.statuses).some((t) => /^Living room went back to rest mode\. Waking it up again$/.test(t)));
+    assert.deepEqual(r.research.stats!.events.filter((e) => e.kind === 'control-retry').map((e) => e.detail), ['refused']);
+    // Once, not for ever.
+    const never = rig({ store: wakeStore(), wakeDeps: scripted(['ready']).deps, ctrlFails: new CtrlError('refused', 'Control connection failed (ECONNREFUSED)') });
+    const failed = await run(never.link);
+    assert.match(failed.error!.message, /^Could not open the control connection to Living room\..*ECONNREFUSED/);
+    assert.equal(never.asked.length, 2);
+  });
+
   it('sends nothing to a console that is already on', async () => {
     const c = scripted(['ready']);
     const r = rig({ store: wakeStore(), wakeDeps: c.deps });

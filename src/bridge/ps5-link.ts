@@ -424,11 +424,24 @@ export class Ps5Link implements ConsoleLink {
       } catch (e) {
         if (pinAsked) return fail(translate(lang, 'The account on {name} is protected by a login PIN, so the console asks for it. That is not supported yet.', { name }));
         if (!(e instanceof CtrlError)) throw e;
+        // Refused is worth one more try too: on the real console (2026-12-03), just after it was woken, the session was
+        // accepted, the control connection refused, and the console was back in rest mode a moment later; woken again,
+        // everything went through. So it is woken again (if it went back to rest) and asked once more from the start.
         const silent = e.code === 'timeout' || e.code === 'network' || e.code === 'closed';
-        if (!silent || attempt >= 2 || this.#stopped) return fail(translate(lang, 'Could not open the control connection to {name}. {detail}', { name, detail: e.message }));
+        const refused = e.code === 'refused';
+        if (!(silent || refused) || attempt >= 2 || this.#stopped) return fail(translate(lang, 'Could not open the control connection to {name}. {detail}', { name, detail: e.message }));
         stats.event('control-retry', e.code);
         ctrl.close();
         this.#ctrl = null;
+        if (refused && this.#opts.wake !== false) {
+          const again = await wakeConsole(
+            { host: record.host, target: record.target, registKey: record.registKey },
+            { ...this.#opts.wakeOptions, stopped: () => this.#stopped, onSent: () => step(translate(lang, '{name} went back to rest mode. Waking it up again', { name })) },
+            this.#opts.wakeDeps,
+          );
+          if (this.#stopped || again.result === 'cancelled') return;
+          if (again.result === 'woke') stats.event('wake', `woke again after ${again.seconds} s`);
+        }
       }
     }
     if (this.#stopped) return this.#cleanup();

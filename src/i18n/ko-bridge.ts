@@ -15,6 +15,7 @@ export const KO_BRIDGE: Record<string, string> = {
   // Finding and waking the console
   'Found that the address of {name} has changed': '{name}의 주소가 바뀐 것을 찾았습니다',
   '{name} is in rest mode. Waking it up': '{name} 콘솔이 대기 모드입니다. 깨우는 중입니다',
+  '{name} went back to rest mode. Waking it up again': '{name}이(가) 다시 대기 모드로 들어갔습니다. 다시 깨우는 중',
   'Waking {name} up ({seconds} s)': '{name} 콘솔을 깨우는 중입니다 ({seconds}초)',
   '{name} is starting up ({seconds} s)': '{name} 콘솔이 켜지는 중입니다 ({seconds}초)',
   'Could not wake {name}. {detail}': '{name} 콘솔을 깨우지 못했습니다. {detail}',
