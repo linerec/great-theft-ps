@@ -185,6 +185,7 @@ export const KO_PAGE: Record<string, string> = {
   'Console IP address': '콘솔 IP 주소',
   '8-digit code shown on the console': '콘솔에 표시된 8자리 코드',
   'If you do not know your PSN account ID, get it here': 'PSN 계정 ID를 모르면 여기서 가져오기',
+  "If Sony's page says “Something went wrong”, open the link in a private window, turn off any VPN, and sign in as the account you want to add. Paste the address within a minute or two: the code works once.": 'Sony 페이지에 “문제가 발생했습니다”가 뜨면, 링크를 시크릿(비공개) 창에서 열고 VPN은 끄고, 추가하려는 계정으로 로그인하세요. 주소는 1~2분 안에 붙여 넣으세요. 코드는 한 번만 쓸 수 있습니다.',
   "Log in on Sony's own login page, then use the one-time code in the address you land on to fetch <b>the account ID number only</b> and store it on this computer. This works by exchanging the code with <b>the credentials of Sony's official Remote Play app</b> (values from the public chiaki-ng source). An unofficial client using those credentials is a gray area under Sony's terms, so use it only with your own account. The access token you receive is neither stored nor logged; it is discarded at once. The <code>code=</code> in the address is a one-time login code, so do not paste it anywhere except this box.": 'Sony 로그인 페이지에 직접 로그인한 뒤, 나온 주소의 일회용 코드로 <b>계정 ID 숫자만</b> 가져와 이 컴퓨터에 저장합니다. 이 방식은 <b>Sony 공식 Remote Play 앱의 인증 정보</b>(chiaki-ng 공개 소스의 값)로 코드를 교환합니다. 비공식 클라이언트가 그 정보를 쓰는 것이라 Sony 약관상 회색지대이니 본인 계정에만 쓰세요. 받은 접근 토큰은 저장하지도 기록하지도 않고 바로 버립니다. 주소의 <code>code=</code> 는 일회용 로그인 코드이므로 이 칸 밖에는 붙여 넣지 마세요.',
   '1. Open Sony login (new tab)': '1. Sony 로그인 열기 (새 탭)',
   'Address after login': '로그인 후 주소',

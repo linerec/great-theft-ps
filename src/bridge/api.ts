@@ -370,7 +370,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, opts:
       const status = e.code === 'rejected' ? 403 : e.code === 'unsupported-target' ? 400 : e.code === 'version-mismatch' ? 409 : 502;
       json(res, status, { error: e.code, message: e.message, ...(e.reason !== undefined ? { reason: e.reason } : {}) });
     } else if (e instanceof PsnAccountError) {
-      json(res, e.code === 'invalid-input' ? 400 : e.code === 'login-rejected' ? 403 : 502, { error: e.code, message: e.message });
+      log(`PSN account id: ${e.code} - ${e.message}`); // the messages hold no code, token or id
+      json(res, e.code === 'invalid-input' ? 400 : e.code === 'login-rejected' || e.code === 'sony-error' ? 403 : 502, { error: e.code, message: e.message });
     } else if (e instanceof RegistError) {
       const status = e.code === 'invalid-input' || e.code === 'unsupported-target' ? 400 : e.code === 'rejected' ? 403 : 502;
       json(res, status, { error: e.code, message: e.message, ...(e.reason !== undefined ? { reason: e.reason } : {}) });

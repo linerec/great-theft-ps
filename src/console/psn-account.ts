@@ -30,7 +30,7 @@ export const PSN_LOGIN_URL =
   `https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize?service_entity=urn:service-entity:psn&response_type=code&client_id=${CLIENT_ID}` +
   `&redirect_uri=${REDIRECT_URI}&scope=psn:clientapp&request_locale=en_US&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay&prompt=always&PlatformPrivacyWs1=minimal&`;
 
-export type PsnAccountErrorCode = 'invalid-input' | 'login-rejected' | 'network' | 'invalid-response';
+export type PsnAccountErrorCode = 'invalid-input' | 'login-rejected' | 'sony-error' | 'network' | 'invalid-response';
 
 export class PsnAccountError extends Error {
   code: PsnAccountErrorCode;
@@ -59,6 +59,13 @@ export function extractLoginCode(input: string): string {
       throw new PsnAccountError('invalid-input', `Paste the address of the page Sony showed after the login (it starts with https://${REDIRECT_HOST}/)`);
     }
     code = url.searchParams.get('code');
+    // When the login itself fails, Sony still redirects here, with the reason instead of a code. Say that reason.
+    const why = url.searchParams.get('error');
+    if (!code && why) {
+      const short = (v: string | null): string => (v && /^[\w .:-]{1,60}$/.test(v) ? v : '');
+      const detail = [short(why), short(url.searchParams.get('error_code'))].filter(Boolean).join(', ');
+      throw new PsnAccountError('sony-error', `Sony refused the login${detail ? ` (${detail})` : ''}`);
+    }
   } else {
     code = text;
   }

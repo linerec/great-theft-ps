@@ -389,3 +389,15 @@ checked against a made-up person only. Next: the owner plays and scores (ten to 
 the second round is made from what it proposes. If the situation marks and scenes say different situations want different
 settings, the next thing to build is a feel that depends on speed or on the layer (aim, drive, walk).
 
+## Getting the PSN account id: what was checked against Sony (2026-12-03)
+
+The owner could not add a second PSN account. Checked from a computer with no login (a login needs the account's own
+password, which is typed only by its owner): Sony's login page accepts the address we hand out; the Remote Play
+application's client id and secret are still valid (a wrong secret gives 401 `invalid_client`, ours reaches `invalid_grant`
+for a made-up code); the token endpoint takes our request body, with or without chiaki-ng's newer four-part scope; the
+redirect page answers 200. So nothing on Sony's side explains a failure by itself. **Not checked:** a real login and a real
+code. Known from chiaki-ng's issues (autumn 2025): Sony's login page sometimes answers "Something went wrong" or "too many
+requests" for Linux browsers, VPNs or a browser that is not signed in; a private window, no VPN and a signed-in
+playstation.com session got people through. The page now says that, and a login that Sony ended with `error=...` shows
+Sony's reason instead of "no login code". The failure and its reason are also in the bridge log.
+

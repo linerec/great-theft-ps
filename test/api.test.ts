@@ -276,6 +276,15 @@ describe('/api/ endpoints', () => {
       assert.equal(store.accountId, undefined);
     });
 
+    it('says why Sony stopped the login, in the answer and in the log', async () => {
+      const { bridge, lines } = await apiBridge();
+      const r = await call(bridge.port, 'POST', '/api/psn/account-id', { body: { redirectUrl: 'https://remoteplay.dl.playstation.net/remoteplay/redirect?error=access_denied&error_code=4165', acknowledge: true } });
+      assert.equal(r.status, 403);
+      assert.equal(r.json().error, 'sony-error');
+      assert.match(r.json().message, /access_denied, 4165/);
+      assert.ok(lines.some((l) => /PSN account id: sony-error/.test(l)));
+    });
+
     it('limits how often it asks Sony', async () => {
       let asked = 0;
       const { bridge } = await apiBridge({ psn: async () => (asked++, ACCOUNT_B64) });

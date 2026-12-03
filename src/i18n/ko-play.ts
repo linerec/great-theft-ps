@@ -138,6 +138,7 @@ export const KO_PLAY: Record<string, string> = {
   'Consoles found: {count}.': '{count}대 찾았습니다.',
   'Read the notice and tick the box first.': '안내를 확인하고 체크해야 합니다.',
   'The pasted value is not right. After logging in, copy the whole address from the address bar of the page that says “redirect”.': '붙여넣은 값이 맞지 않습니다. 로그인 후 “redirect”라고 뜬 페이지의 주소창 주소 전체를 복사하세요.',
+  'Sony stopped the login before it finished. Try a private window, turn off any VPN, and wait a few minutes if it says too many requests.': 'Sony가 로그인을 끝내기 전에 막았습니다. 시크릿(비공개) 창으로 열고, VPN은 끄고, “요청이 너무 많다”고 나오면 몇 분 기다렸다가 다시 해 보세요.',
   'Sony did not accept the login code. A code can be used only once and expires quickly. Log in again and paste the new address.': 'Sony가 로그인 코드를 받아들이지 않았습니다. 코드는 한 번만 쓸 수 있고 금방 만료됩니다. 다시 로그인해서 새 주소를 붙여넣으세요.',
   'Could not connect to Sony. Check your internet connection.': 'Sony에 연결하지 못했습니다. 인터넷 연결을 확인하세요.',
   'Too many attempts. Try again in a minute.': '시도가 너무 많습니다. 1분 뒤에 다시 하세요.',

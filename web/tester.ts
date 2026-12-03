@@ -467,6 +467,7 @@ $<HTMLInputElement>('psnAck').addEventListener('change', (e) => {
 const PSN_HINT: Record<string, string> = {
   'acknowledge-needed': N_('Read the notice and tick the box first.'),
   'invalid-input': N_('The pasted value is not right. After logging in, copy the whole address from the address bar of the page that says “redirect”.'),
+  'sony-error': N_('Sony stopped the login before it finished. Try a private window, turn off any VPN, and wait a few minutes if it says too many requests.'),
   'login-rejected': N_('Sony did not accept the login code. A code can be used only once and expires quickly. Log in again and paste the new address.'),
   network: N_('Could not connect to Sony. Check your internet connection.'),
   'too-many': N_('Too many attempts. Try again in a minute.'),

@@ -39,6 +39,22 @@ describe('login code from what the user pasted', () => {
     assert.equal(extractLoginCode(CODE), CODE, 'a bare code is accepted too');
   });
 
+  it('passes on the reason when Sony redirects with an error instead of a code', () => {
+    const say = (query: string): string => {
+      try {
+        extractLoginCode(redirect(query));
+      } catch (e) {
+        assert.ok(e instanceof PsnAccountError && e.code === 'sony-error', query);
+        return e.message;
+      }
+      throw new Error('did not throw');
+    };
+    assert.equal(say('error=access_denied&error_code=4165&cid=abc'), 'Sony refused the login (access_denied, 4165)');
+    assert.equal(say('error=login_required'), 'Sony refused the login (login_required)');
+    assert.equal(say('error=%3Cscript%3E'), 'Sony refused the login', 'an odd value is not echoed');
+    assert.equal(extractLoginCode(redirect(`code=${CODE}&error=ignored`)), CODE, 'a code wins over an error');
+  });
+
   it('refuses anything else with a message that says what to paste', () => {
     const bad: Array<[string, RegExp]> = [
       ['', /no login code/],
