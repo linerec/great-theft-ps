@@ -8,8 +8,8 @@ import { afterEach, describe, it, type TestContext } from 'node:test';
 
 import { encodeAudio, encodeSound, SOUND_REORDER_WAIT_MS as WAIT } from '../src/bridge/protocol.ts';
 import { setLang } from '../src/i18n/index.ts';
-import { emptyPadState } from '../src/engine/types.ts';
-import { CODEC, decodePad, encodeVideo } from '../src/bridge/protocol.ts';
+import { BUTTON, emptyPadState } from '../src/engine/types.ts';
+import { CODEC, decodePad, encodeVideo, MSG } from '../src/bridge/protocol.ts';
 import { BridgeClient } from '../web/bridge-client.ts';
 
 class FakeSocket {
@@ -17,6 +17,7 @@ class FakeSocket {
   static sockets: FakeSocket[] = [];
   static OPEN = 1;
   readyState = 0;
+  bufferedAmount = 0;
   binaryType = '';
   sent: string[] = [];
   binary: Uint8Array[] = [];
@@ -299,11 +300,13 @@ async function connectedChannel(test: TestContext) {
   test.mock.method(performance, 'now', () => now);
   const channel = {
     readyState: 'open',
+    bufferedAmount: 0,
     binaryType: '',
+    sent: [] as Uint8Array[],
     onopen: () => {},
     onmessage: (_e: { data: ArrayBuffer }) => {},
     onclose: () => {},
-    send() {},
+    send(bytes: Uint8Array) { this.sent.push(bytes); },
   };
   const original = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
   Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: class {
@@ -334,6 +337,155 @@ async function connectedChannel(test: TestContext) {
     advance: (ms: number) => { now += ms; test.mock.timers.tick(ms); },
   };
 }
+
+describe('pads waiting for the page transport', () => {
+  const connectedSocket = (test: TestContext) => {
+    let now = 0;
+    test.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    test.mock.method(performance, 'now', () => now);
+    const client = new BridgeClient();
+    test.after(() => client.disconnect());
+    client.connect('ws://bridge/ws');
+    const socket = FakeSocket.last;
+    socket.open();
+    socket.message({ type: 'ready' });
+    return {
+      client, socket,
+      send: (state = emptyPadState(), motion = false) => client.sendPad(state, motion, now),
+      advance: (ms: number) => { now += ms; test.mock.timers.tick(ms); },
+    };
+  };
+  const pads = (bytes: Uint8Array[]) => bytes.filter((b) => b[0] === MSG.PAD).map((b) => decodePad(b)!);
+
+  it('keeps only the newest full state and flushes it from the 100 ms keep-alive', (test) => {
+    const w = connectedSocket(test);
+    w.send();
+    w.send();
+    assert.equal(pads(w.socket.binary).length, 1, 'unchanged input waits for the keep-alive');
+    w.socket.bufferedAmount = 16 * 1024 + 1;
+    const state = emptyPadState();
+    for (let i = 1; i <= 100; i++) {
+      state.leftX = i / 100;
+      state.gyro.x = i;
+      w.send(state, true);
+    }
+    w.advance(300);
+    assert.equal(pads(w.socket.binary).length, 1, 'neither input nor the keep-alive adds to a stalled socket');
+    state.leftX = 0;
+    state.gyro.x = 0;
+    w.socket.bufferedAmount = 0;
+    w.advance(100);
+    const sent = pads(w.socket.binary);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1]!.seq, 2, 'skipped states do not consume sequence numbers');
+    assert.equal(sent[1]!.state.leftX, 1, 'the pending state is copied before the engine mutates it');
+    assert.equal(sent[1]!.state.gyro.x, 100, 'motion stays with the newest state');
+    w.advance(100);
+    assert.equal(pads(w.socket.binary).at(-1)!.seq, 3, 'the keep-alive continues after draining');
+  });
+
+  it('checks for drainage on the next input call without waiting for the keep-alive', (test) => {
+    const w = connectedSocket(test);
+    w.send();
+    w.socket.bufferedAmount = 32 * 1024;
+    const state = emptyPadState();
+    state.rightX = 1;
+    w.send(state);
+    assert.equal(pads(w.socket.binary).length, 1);
+    w.socket.bufferedAmount = 0;
+    state.rightX = -1;
+    w.send(state);
+    assert.equal(pads(w.socket.binary).length, 2);
+    assert.equal(pads(w.socket.binary)[1]!.state.rightX, -1);
+  });
+
+  it('sends a brief button and trigger press once before its release, even with no more input calls', (test) => {
+    const w = connectedSocket(test);
+    w.send();
+    w.socket.bufferedAmount = 32 * 1024;
+    const state = emptyPadState();
+    state.buttons = BUTTON.cross;
+    state.r2 = 255;
+    w.send(state);
+    state.buttons = 0;
+    state.r2 = 0;
+    state.leftX = -1;
+    w.send(state);
+    assert.equal(pads(w.socket.binary).length, 1);
+    w.socket.bufferedAmount = 0;
+    w.advance(100);
+    let sent = pads(w.socket.binary);
+    assert.equal(sent[1]!.state.buttons, BUTTON.cross);
+    assert.equal(sent[1]!.state.r2, 255);
+    assert.equal(sent[1]!.state.leftX, -1, 'a saved press does not replay old stick movement');
+    w.advance(100);
+    sent = pads(w.socket.binary);
+    assert.equal(sent[2]!.state.buttons, 0);
+    assert.equal(sent[2]!.state.r2, 0);
+    assert.equal(sent[2]!.seq, sent[1]!.seq + 1);
+  });
+
+  it('bounds the data channel too, preserves a tap and uses its own buffer instead of the socket buffer', async (test) => {
+    const w = await connectedChannel(test);
+    w.socket.bufferedAmount = 32 * 1024;
+    w.client.sendPad(emptyPadState(), false, 0);
+    w.channel.bufferedAmount = 1024;
+    const state = emptyPadState();
+    state.buttons = BUTTON.moon;
+    w.client.sendPad(state, false, 1);
+    state.buttons = 0;
+    state.rightY = 1;
+    w.client.sendPad(state, false, 2);
+    w.advance(100);
+    assert.equal(pads(w.channel.sent).length, 1);
+    assert.equal(pads(w.socket.binary).length, 0, 'an overloaded channel does not spill stale pads onto TCP');
+    w.channel.bufferedAmount = 0;
+    w.advance(100);
+    assert.equal(pads(w.channel.sent)[1]!.state.buttons, BUTTON.moon);
+    w.advance(100);
+    assert.equal(pads(w.channel.sent)[2]!.state.buttons, 0);
+    assert.equal(pads(w.channel.sent)[2]!.state.rightY, 1);
+  });
+
+  it('flushes pending input through the socket after channel closure and respects that buffer too', async (test) => {
+    const w = await connectedChannel(test);
+    w.channel.bufferedAmount = 1024;
+    const state = emptyPadState();
+    state.leftY = -1;
+    w.client.sendPad(state, false, 0);
+    w.channel.onclose();
+    w.socket.bufferedAmount = 32 * 1024;
+    w.advance(100);
+    assert.equal(pads(w.socket.binary).length, 0);
+    w.socket.bufferedAmount = 0;
+    w.advance(100);
+    assert.equal(pads(w.socket.binary)[0]!.state.leftY, -1);
+    assert.equal(pads(w.socket.binary)[0]!.seq, 1);
+  });
+
+  it('discards pending presses when a connection ends, including before a resume', (test) => {
+    const w = connectedSocket(test);
+    w.socket.message({ type: 'ready', resume: 'secret' });
+    w.socket.bufferedAmount = 32 * 1024;
+    const state = emptyPadState();
+    state.buttons = BUTTON.cross;
+    w.send(state);
+    assert.equal(pads(w.socket.binary).length, 0, 'the press is still waiting when the connection ends');
+    w.socket.drop();
+    w.advance(1000);
+    const next = FakeSocket.last;
+    next.open();
+    next.message({ type: 'ready', resume: 'secret', resumed: true });
+    w.advance(100);
+    assert.equal(pads(next.binary).length, 0, 'a press from before the interruption cannot be replayed');
+    w.send();
+    assert.equal(pads(next.binary)[0]!.state.buttons, 0);
+    w.client.disconnect();
+    const sent = pads(next.binary).length;
+    w.advance(1000);
+    assert.equal(pads(next.binary).length, sent, 'disconnect stops the pad timer');
+  });
+});
 
 describe('sound waiting in the browser connection', () => {
   it('expires a held frame at its deadline without waiting for the 50 ms picture timer', async (test) => {

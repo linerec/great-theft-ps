@@ -23,6 +23,7 @@ import type { AddressInfo } from 'node:net';
 import { emptyPadState } from '../engine/types.ts';
 import { langOf, translate } from '../i18n/index.ts';
 import type { ConsoleLink, LinkAudioHeader } from './console-link.ts';
+import { Backlog } from './backlog.ts';
 import { decodePad, decodePing, encodeAudio, encodeParts, encodePong, encodeSound, encodeVideo, isNeutral, MSG, RTC_VIDEO_LIFETIME_MS, type ClientControl } from './protocol.ts';
 import { RtcPeer } from './rtc/peer.ts';
 import { rtcPlace } from './rtc/addresses.ts';
@@ -46,7 +47,13 @@ import { acceptUpgrade, type WsConnection } from './ws.ts';
 const MAX_MESSAGE_BYTES = 64 * 1024; // from the client: pads and small JSON only
 const AUTH_TIMEOUT_MS = 5000;
 const SILENCE_MS = 2000;
-const BACKPRESSURE_BYTES = 1_500_000;
+/**
+ * One request for a key frame at a time: no second one until the console's key frame has come, or this long has passed
+ * (a real console takes about 0.9 s to answer; asking again meanwhile only makes it start over).
+ */
+const KEYFRAME_REQUEST_TIMEOUT_MS = 1200;
+/** A key frame does not come sooner than this after it was asked for (measured: about 0.9 s). */
+const KEYFRAME_ARRIVES_MS = 800;
 const MAX_PADS_PER_SECOND = 2000;
 // The page tries at most four times, three seconds apart; a burst must not keep making sockets and certificates.
 const MAX_RTC_OFFERS = 4;
@@ -183,6 +190,7 @@ interface Session {
   attach(client: AttachedClient): void;
   detach(client: AttachedClient): void;
   input(data: Uint8Array): void;
+  requestKeyframe(): void;
   stop(code?: number, reason?: string): Promise<void>;
 }
 
@@ -261,6 +269,10 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     const lastPadWire = { buttons: 0, l2: 0, r2: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
     const counters = { frames: 0, bytes: 0, dropped: 0 };
     let dropStreak = false;
+    let backlog = new Backlog();
+    let backlogTransport: WsConnection | RtcPeer | null = null;
+    let keyframeRequestedAt: number | null = null;
+    let keyframeNeeded = false;
     let partNo = 0;
     let soundNo = 0;
     let audioHeader: LinkAudioHeader | null = null;
@@ -271,6 +283,16 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     let stopping: Promise<void> | null = null;
     const sendJson = (value: unknown): void => session.client?.sendJson(value);
     const sendReady = (resumed = false): void => sendJson({ type: 'ready', link: link.name, quality: session.quality, resume: session.secret, ...(resumed ? { resumed: true } : {}) });
+    const overBudget = (client: AttachedClient): boolean => {
+      const transport = client.rtcLive && client.rtc ? client.rtc : client.conn;
+      // A new socket or a change of transport has its own queue and delivery rate.
+      if (transport !== backlogTransport) {
+        backlogTransport = transport;
+        backlog = new Backlog();
+      }
+      // The data channel counts what is not acknowledged yet: a round trip's worth of it is the usual state, not a queue.
+      return backlog.sample(client.bufferedBytes, performance.now(), transport === client.rtc ? client.rtc.stats.srttMs : 0);
+    };
 
     const flushUsage = (): void => {
       if (player && accounts && unsaved > 0) accounts.addUsage(player.name, unsaved);
@@ -304,7 +326,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         dropStreak = true;
         sendReady(true);
         if (audioHeader) sendJson({ type: 'audio', ...audioHeader });
-        link.requestKeyframe();
+        session.requestKeyframe();
       },
       detach(client) {
         if (session.client !== client || stopped) return;
@@ -365,31 +387,59 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         lastPadWire.ry = Math.round(pad.state.rightY * 32767);
         link.sendPad(pad.seq, pad.state);
       },
+      requestKeyframe() {
+        if (stopped) return;
+        keyframeNeeded = true;
+        const client = session.client;
+        if (!client) return;
+        const now = performance.now();
+        if (keyframeRequestedAt !== null && now - keyframeRequestedAt < KEYFRAME_REQUEST_TIMEOUT_MS) return;
+        // Into a queue that is too long a key frame would only be left out again. But the console takes its time to make
+        // one: when what waits will have left by then, asking now saves that time without a picture.
+        if (overBudget(client) && backlog.drainMs(client.bufferedBytes) > KEYFRAME_ARRIVES_MS) return;
+        keyframeRequestedAt = now;
+        link.requestKeyframe();
+      },
       async start() {
         try {
           await link.start({
             onVideo: (f) => {
+              if (stopped) return;
+              // Even a discarded key frame finishes the console's answer to the previous request.
+              if (f.header.key) {
+                keyframeRequestedAt = null;
+                keyframeNeeded = false;
+              }
               const client = session.client;
-              if (stopped || !client) return;
+              if (!client) return;
               // Dropping a frame breaks every dependent one, so wait for a key frame before sending again.
-              if (!f.header.key && (dropStreak || client.bufferedBytes > BACKPRESSURE_BYTES)) {
+              if (overBudget(client) || (!f.header.key && dropStreak)) {
                 counters.dropped++;
-                if (!dropStreak) link.requestKeyframe();
                 dropStreak = true;
+                session.requestKeyframe();
                 return;
               }
+              if (keyframeNeeded) session.requestKeyframe();
               dropStreak = false;
               const bytes = encodeVideo(f.header, f.data);
               if (client.rtcLive && client.rtc) {
                 let ok = true;
-                for (const part of encodeParts(bytes, partNo++)) ok = client.rtc.send(part, RTC_VIDEO_LIFETIME_MS) && ok;
+                let accepted = 0;
+                for (const part of encodeParts(bytes, partNo++)) {
+                  if (client.rtc.send(part, RTC_VIDEO_LIFETIME_MS)) accepted += part.length;
+                  else ok = false;
+                }
+                backlog.wrote(accepted, f.header.key && ok);
                 if (!ok) {
                   counters.dropped++;
-                  link.requestKeyframe();
                   dropStreak = true;
+                  session.requestKeyframe();
                   return;
                 }
-              } else client.sendBinary(bytes);
+              } else {
+                client.sendBinary(bytes);
+                backlog.wrote(bytes.length, f.header.key);
+              }
               counters.frames++;
               counters.bytes += bytes.length;
             },
@@ -400,9 +450,16 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
             },
             onAudio: (frame) => {
               const client = session.client;
-              if (stopped || !client || client.bufferedBytes > BACKPRESSURE_BYTES) return;
-              if (client.rtcLive && client.rtc) client.rtc.send(encodeSound(soundNo++, encodeAudio(frame)), RTC_SOUND_LIFETIME_MS);
-              else client.sendBinary(encodeAudio(frame));
+              if (stopped || !client || overBudget(client)) return;
+              if (keyframeNeeded) session.requestKeyframe();
+              if (client.rtcLive && client.rtc) {
+                const bytes = encodeSound(soundNo++, encodeAudio(frame));
+                if (client.rtc.send(bytes, RTC_SOUND_LIFETIME_MS)) backlog.wrote(bytes.length);
+              } else {
+                const bytes = encodeAudio(frame);
+                client.sendBinary(bytes);
+                backlog.wrote(bytes.length);
+              }
             },
             onStatus: (s) => {
               if (stopped) return;
@@ -591,7 +648,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         rtc = null;
         if (rtcLive) {
           rtcLive = false;
-          session?.link.requestKeyframe();
+          session?.requestKeyframe();
           opts.research?.noteTransport('tcp');
           if (!closed) sendJson({ type: 'status', state: 'rtc', detail: `closed: ${reason}` });
         }
@@ -631,7 +688,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
           session.link.setQuality(q);
           session.quality = q;
           sendJson({ type: 'status', state: 'quality', detail: JSON.stringify(q) });
-        } else if (msg.type === 'keyframe') session.link.requestKeyframe();
+        } else if (msg.type === 'keyframe') session.requestKeyframe();
         else if (msg.type === 'lock') session.link.setLocked?.(msg.locked === true);
         else if (msg.type === 'display') opts.research?.addDisplay(msg);
         else if (msg.type === 'rtc-offer') {

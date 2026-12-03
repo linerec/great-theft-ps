@@ -444,6 +444,17 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
 - On the data channel a complete key frame goes out at once, the wait for a piece is the sender's 400 ms plus 50, and what is
   held is bounded.
 - While it plays, the console card shows only the console in use, who plays and Disconnect.
+- What may wait on the way to the page is a time now, not 1.5 MB: half a second of what the line has been carrying
+  (`src/bridge/backlog.ts`; the first second of a transport keeps the old limit, a key frame may wait whole, and over the
+  data channel a round trip's worth of unacknowledged bytes is allowed on top). A key frame that comes while too much waits
+  is left out as well, only one request for a key frame is on its way at a time (1.2 s), and it is asked for at once when
+  what waits will have left before it can come. The page keeps only the newest pad while its own sends are waiting, and a
+  button pressed and let go meanwhile is still sent once as pressed. Tried with a made-up console through the simulated
+  lines (WebSocket only, 20 s each): where the line carries the stream nothing is left out (4 Mbit/s over `lte-average` and
+  `moving`, 15 Mbit/s over `lte-good`); where it does not (4 Mbit/s over the 3 Mbit/s of `lte-poor`) a third of the frames
+  get through with little delay, where before three quarters did with seconds of delay: neither can be played, and the
+  offer of a lighter picture is what helps there. **No real narrow line and no real console** has been played on with
+  it, and the operating system's own TCP buffer is not seen by any of it.
 - Offers for the data channel that overlap no longer leave a UDP peer behind: only the newest offer's peer is kept, a peer
   whose handshake is not finished after 10 s ends, and a connection gets four offers per 12 s.
 - A connection of the page that ends without a goodbye no longer ends the console session at once: it is kept for 8 s
@@ -460,9 +471,6 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
 5. What the bridge leaves out on the way to the page costs a key frame (0.9 s). The console protocol has a cheaper answer that
    the console-to-bridge leg already uses: a corrupt-frame report, after which the console builds the next frame on an older
    one. Untried idea: use it for the page's leg too. Needs the real console to know.
-9. The limit before frames are left out is a fixed 1.5 MB (three seconds at 4 Mbit/s), key frames are exempt, and the page
-   never looks at how much of its own is waiting: a time budget from the measured rate, one key frame request at a time, and
-   only the newest pad kept waiting.
 10. No congestion control on the data channel and no way to tell the console to send less while it runs: a line that gets
     narrower keeps getting the same bitrate. Large and risky (the transport's own policy). What there is instead: the page
     offers the next lighter preset when half of twenty seconds were bad (`StepDownAdvisor` in `web/player-logic.ts`; a

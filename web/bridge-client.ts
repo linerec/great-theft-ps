@@ -15,6 +15,11 @@ import type { VirtualPadState } from '../src/engine/types.ts';
 export type BridgeState = 'idle' | 'connecting' | 'ready' | 'resuming' | 'closed';
 
 const KEEPALIVE_MS = 100;
+// A pad is the whole state, so one that waits behind others is worth nothing once a newer one exists. When this much
+// of the page's own is already waiting to leave (a stalled line), no further pad is queued: only the newest is kept
+// and sent when the queue has drained. A button pressed and let go meanwhile is still sent once as pressed.
+const PAD_WS_BACKLOG_BYTES = 16 * 1024;
+const PAD_DC_BACKLOG_BYTES = 4 * 64;
 const RTC_OPEN_MS = 5000;
 /** Over an open channel something comes at least once a second (a pong, the picture); silence this long means it is gone. */
 const RTC_QUIET_MS = 2500;
@@ -69,10 +74,15 @@ export class BridgeClient {
   #measuredSeq = 0;
   #latencies: number[] = [];
   #last = new Uint8Array(0);
+  #pendingPad: Uint8Array | null = null;
+  #pendingButtons = 0;
+  #pendingL2 = 0;
+  #pendingR2 = 0;
   #lastSendAt = 0;
   #frames = 0;
   #bytes = 0;
   #timer: ReturnType<typeof setInterval> | null = null;
+  #padTimer: ReturnType<typeof setInterval> | null = null;
   #pc: RTCPeerConnection | null = null;
   #dc: RTCDataChannel | null = null;
   #rtcTimer: ReturnType<typeof setTimeout> | null = null;
@@ -203,30 +213,56 @@ export class BridgeClient {
   /** Send the pad if it changed since the last send, or if the keepalive is due. */
   sendPad(state: VirtualPadState, withMotion: boolean, now: number): void {
     if (this.state !== 'ready' || this.#ws?.readyState !== WebSocket.OPEN) return;
-    const bytes = encodePad(this.#seq + 1, state, withMotion);
+    const bytes = encodePad(0, state, withMotion);
+    const lastButtons = (this.#last[5] ?? 0) | ((this.#last[6] ?? 0) << 8);
+    // A press released during a stall still needs one down packet before its release.
+    this.#pendingButtons |= (bytes[5]! | (bytes[6]! << 8)) & ~lastButtons;
+    if (bytes[7]! > (this.#last[7] ?? 0)) this.#pendingL2 = Math.max(this.#pendingL2, bytes[7]!);
+    if (bytes[8]! > (this.#last[8] ?? 0)) this.#pendingR2 = Math.max(this.#pendingR2, bytes[8]!);
+    this.#pendingPad = bytes;
+    this.#flushPad(now);
+  }
+
+  #flushPad(now: number): void {
+    if (!this.#pendingPad || this.state !== 'ready' || this.#ws?.readyState !== WebSocket.OPEN) return;
+    const bytes = this.#pendingPad.slice();
+    const view = new DataView(bytes.buffer);
+    view.setUint16(5, view.getUint16(5, true) | this.#pendingButtons, true);
+    bytes[7] = Math.max(bytes[7]!, this.#pendingL2);
+    bytes[8] = Math.max(bytes[8]!, this.#pendingR2);
     let same = bytes.length === this.#last.length;
     for (let i = 5; same && i < bytes.length; i++) if (bytes[i] !== this.#last[i]) same = false;
     if (same && now - this.#lastSendAt < KEEPALIVE_MS) return;
+    view.setUint32(1, this.#seq + 1, true);
+    if (!this.#sendBinary(bytes, true)) return;
     this.#seq++;
     this.#last = bytes;
     this.#lastSendAt = now;
+    this.#pendingButtons = 0;
+    this.#pendingL2 = 0;
+    this.#pendingR2 = 0;
     this.#sentAt.set(this.#seq, now);
     if (this.#sentAt.size > 512) this.#sentAt.delete(this.#sentAt.keys().next().value as number);
-    this.#sendBinary(bytes);
   }
 
   /** Over the data channel when it is open, otherwise over the WebSocket. */
-  #sendBinary(bytes: Uint8Array): void {
+  #sendBinary(bytes: Uint8Array, pad = false): boolean {
     const dc = this.#dc;
     if (dc && dc.readyState === 'open') {
+      if (pad && dc.bufferedAmount > PAD_DC_BACKLOG_BYTES) return false;
       try {
         dc.send(bytes as Uint8Array<ArrayBuffer>);
-        return;
+        return true;
       } catch {
         /* closing: the WebSocket takes it */
       }
     }
-    if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(bytes as Uint8Array<ArrayBuffer>);
+    if (this.#ws?.readyState === WebSocket.OPEN) {
+      if (pad && this.#ws.bufferedAmount > PAD_WS_BACKLOG_BYTES) return false;
+      this.#ws.send(bytes as Uint8Array<ArrayBuffer>);
+      return true;
+    }
+    return false;
   }
 
   /** Offer the bridge a data channel. Called once the bridge is ready; nothing changes if it never opens. */
@@ -348,6 +384,13 @@ export class BridgeClient {
   #stopTimer(): void {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
+    if (this.#padTimer) clearInterval(this.#padTimer);
+    this.#padTimer = null;
+    this.#pendingPad = null;
+    this.#pendingButtons = 0;
+    this.#pendingL2 = 0;
+    this.#pendingR2 = 0;
+    this.#last = new Uint8Array(0);
     if (this.#partTimer) clearInterval(this.#partTimer);
     this.#partTimer = null;
   }
@@ -368,6 +411,7 @@ export class BridgeClient {
         this.#fatalClose = false;
         this.link = String(m.link ?? '');
         this.#set('ready', `link: ${this.link}`);
+        this.#padTimer = setInterval(() => this.#flushPad(performance.now()), KEEPALIVE_MS);
         this.#timer = setInterval(() => {
           this.fpsIn = this.#frames;
           this.kbpsIn = Math.round((this.#bytes * 8) / 1000);
