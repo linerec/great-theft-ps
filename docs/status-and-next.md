@@ -444,6 +444,8 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
 - On the data channel a complete key frame goes out at once, the wait for a piece is the sender's 400 ms plus 50, and what is
   held is bounded.
 - While it plays, the console card shows only the console in use, who plays and Disconnect.
+- Offers for the data channel that overlap no longer leave a UDP peer behind: only the newest offer's peer is kept, a peer
+  whose handshake is not finished after 10 s ends, and a connection gets four offers per 12 s.
 - A connection of the page that ends without a goodbye no longer ends the console session at once: it is kept for 8 s
   (`RESUME_GRACE_MS`, the pad let go, picture and sound thrown away meanwhile), and the page connects again by itself, about
   once a second, with the secret the bridge gave it in `ready`. Taking a session back needs the same login or token as
@@ -466,7 +468,7 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
     offers the next lighter preset when half of twenty seconds were bad (`StepDownAdvisor` in `web/player-logic.ts`; a
     message with one button, at most every three minutes; taking it connects again). Its thresholds are guesses: no real
     narrow line has been played on since.
-11. Overlapping `rtc-offer`s can leave a UDP peer behind (said by Codex, being looked at). Read and left: video packets from
+11. Read and left: video packets from
     the console go through the reference's reorder queue, so one lost packet holds what follows it for up to 16 ms even when
     the parity that already came would rebuild the frame. True as the code reads, but it is the reference's behaviour on the
     leg between console and bridge, which is the home's own network where packets are rarely lost; changing the order of

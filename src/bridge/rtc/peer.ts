@@ -90,6 +90,8 @@ export interface RtcPeerOptions {
 }
 
 const CONSENT_MS = 30_000;
+// Consent and channel silence only age after traffic arrives, so an abandoned offer needs its own deadline.
+const HANDSHAKE_MS = 10_000;
 /**
  * Once open, the page sends a ping every second over the channel (and pads while it plays). When nothing has
  * come for this long the way is gone (another Wi-Fi, a sleeping laptop), and the bridge goes back to the WebSocket
@@ -117,6 +119,7 @@ export class RtcPeer {
   #log: (line: string) => void;
   #dropOutgoing: number;
   #lastHeardAt = 0;
+  #startedAt = Date.now();
 
   private constructor(socket: dgram.Socket, offer: RtcOffer, o: RtcPeerOptions) {
     this.#socket = socket;
@@ -148,6 +151,7 @@ export class RtcPeer {
     socket.on('message', (msg, rinfo) => this.#datagram(msg, rinfo));
     socket.on('error', (e) => this.#end(`socket: ${e.message}`));
     this.#timer = setInterval(() => {
+      if (!this.#dtls.connected && Date.now() - this.#startedAt >= HANDSHAKE_MS) return this.#end('handshake timed out');
       this.#sctp.tick();
       const last = Math.max(0, ...this.#checked.values());
       if (last > 0 && Date.now() - last > CONSENT_MS) this.#end('the browser stopped checking the path');

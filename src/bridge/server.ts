@@ -48,6 +48,9 @@ const AUTH_TIMEOUT_MS = 5000;
 const SILENCE_MS = 2000;
 const BACKPRESSURE_BYTES = 1_500_000;
 const MAX_PADS_PER_SECOND = 2000;
+// The page tries at most four times, three seconds apart; a burst must not keep making sockets and certificates.
+const MAX_RTC_OFFERS = 4;
+const RTC_OFFER_WINDOW_MS = 12_000;
 const USAGE_FLUSH_SECONDS = 5;
 /**
  * How long a running session is kept when the page's connection ends without a goodbye (a Wi-Fi blip, a phone that
@@ -464,6 +467,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     let closed = false;
     let rtc: RtcPeer | null = null;
     let rtcLive = false;
+    let rtcGeneration = 0;
+    let rtcOffers: number[] = [];
     const sendJson = (o: unknown): void => conn.sendText(JSON.stringify(o));
     // Delayed media belongs to this socket, so closing it also discards every queued byte.
     const down = opts.linkSim ? new DelayLine<Uint8Array>(opts.linkSim.down, (bytes) => void (closed || conn.sendBinary(bytes))) : null;
@@ -558,12 +563,18 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
 
     async function startRtc(sdp: string): Promise<void> {
       if (opts.rtc?.enabled === false) return sendJson({ type: 'rtc-answer', error: 'off' });
+      const now = Date.now();
+      rtcOffers = rtcOffers.filter((at) => now - at < RTC_OFFER_WINDOW_MS);
+      if (rtcOffers.length >= MAX_RTC_OFFERS) return sendJson({ type: 'rtc-answer', error: 'too many offers' });
+      rtcOffers.push(now);
+      const generation = ++rtcGeneration;
       rtc?.close();
       rtc = null;
       const loopbackOnly = (face.host === '127.0.0.1' || face.host === '::1' || face.host === 'localhost') && face.trusted.length === 0;
       const place = rtcPlace({ local: from.local, remote: from.remote, loopbackOnly });
       const peer = await RtcPeer.start({ offer: sdp, ...place, port: face.bound, log, ...(opts.rtc?.dropOutgoing ? { dropOutgoing: opts.rtc.dropOutgoing } : {}) });
-      if (closed) return peer?.close();
+      // A newer offer may have started while this socket was binding; its answer is the only one the page can use.
+      if (closed || generation !== rtcGeneration) return peer?.close();
       if (!peer) return sendJson({ type: 'rtc-answer', error: 'could not answer the offer' });
       rtc = peer;
       peer.onMessage = (d) => {

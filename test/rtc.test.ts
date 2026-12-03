@@ -5,12 +5,14 @@
 // thing against a real Chrome is in `npm run e2e` (the picture goes over it there).
 
 import assert from 'node:assert/strict';
-import { createHash, X509Certificate } from 'node:crypto';
-import { describe, it } from 'node:test';
+import { createHash, createHmac, X509Certificate } from 'node:crypto';
+import dgram from 'node:dgram';
+import { EventEmitter } from 'node:events';
+import { describe, it, type TestContext } from 'node:test';
 
 import { makeCertificate } from '../src/bridge/rtc/cert.ts';
-import { parseClientHello, prf } from '../src/bridge/rtc/dtls.ts';
-import { buildAnswer, parseOffer } from '../src/bridge/rtc/peer.ts';
+import { DtlsServer, parseClientHello, prf } from '../src/bridge/rtc/dtls.ts';
+import { buildAnswer, parseOffer, RtcPeer } from '../src/bridge/rtc/peer.ts';
 import { rtcPlace } from '../src/bridge/rtc/addresses.ts';
 import { crc32c, MAX_SCTP_MESSAGE, SctpAssociation } from '../src/bridge/rtc/sctp.ts';
 import { bindingSuccess, checkIntegrity, isStun, parseStun, readCheck } from '../src/bridge/rtc/stun.ts';
@@ -138,6 +140,72 @@ describe('the offer and the answer', () => {
     assert.deepEqual(rtcPlace({ local: '127.0.0.1', remote: '127.0.0.1', loopbackOnly: false }, nets).addresses.at(-1), '127.0.0.1');
     assert.deepEqual(rtcPlace({ local: '::ffff:100.64.0.2', remote: '100.64.0.9', loopbackOnly: false }, nets).addresses[0], '100.64.0.2');
     assert.deepEqual(rtcPlace({ local: '127.0.0.1', remote: '127.0.0.1', loopbackOnly: true }, nets), { bindHost: '127.0.0.1', addresses: ['127.0.0.1'] });
+  });
+});
+
+describe('the peer handshake deadline', () => {
+  async function rig(ctx: TestContext) {
+    ctx.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 100_000 });
+    // In-memory datagrams keep the deadline checks independent of whether the test machine permits UDP sockets.
+    const socket = Object.assign(new EventEmitter(), {
+      bind: (_port: number, _host: string, ready: () => void) => ready(),
+      address: () => ({ port: 12345 }),
+      send: ctx.mock.fn(),
+      close: ctx.mock.fn(),
+    });
+    ctx.mock.method(dgram, 'createSocket', () => socket as unknown as dgram.Socket);
+    const peer = await RtcPeer.start({ offer: OFFER, addresses: ['127.0.0.1'], bindHost: '127.0.0.1' });
+    assert.ok(peer);
+    ctx.after(() => peer.close());
+    const ended = ctx.mock.fn();
+    peer.onClose = ended;
+    return { peer, socket, ended };
+  }
+
+  it('closes an unheard peer after ten seconds and ends it only once', async (ctx) => {
+    const { socket, ended } = await rig(ctx);
+    ctx.mock.timers.tick(9999);
+    assert.equal(ended.mock.callCount(), 0);
+    ctx.mock.timers.tick(1);
+    assert.equal(ended.mock.callCount(), 1);
+    assert.match(ended.mock.calls[0]!.arguments[0], /handshake.*timed out/);
+    assert.equal(socket.close.mock.callCount(), 1);
+    ctx.mock.timers.tick(60_000);
+    assert.equal(ended.mock.callCount(), 1);
+  });
+
+  it('does not let a valid STUN check extend an unfinished DTLS handshake', async (ctx) => {
+    const { peer, socket, ended } = await rig(ctx);
+    const { ufrag, pwd } = parseOffer(peer.answer)!;
+    const username = Buffer.from(`${ufrag}:browser`);
+    const check = Buffer.alloc(20 + 4 + ((username.length + 3) & ~3) + 24);
+    check.writeUInt16BE(1, 0);
+    check.writeUInt16BE(check.length - 20, 2);
+    check.writeUInt32BE(0x2112a442, 4);
+    check.writeUInt16BE(6, 20);
+    check.writeUInt16BE(username.length, 22);
+    username.copy(check, 24);
+    const mi = check.length - 24;
+    check.writeUInt16BE(8, mi);
+    check.writeUInt16BE(20, mi + 2);
+    createHmac('sha1', pwd).update(check.subarray(0, mi)).digest().copy(check, mi + 4);
+    ctx.mock.timers.tick(9000);
+    socket.emit('message', check, { address: '127.0.0.1', port: 54321 });
+    assert.equal(socket.send.mock.callCount(), 1, 'the valid check was answered');
+    ctx.mock.timers.tick(999);
+    assert.equal(ended.mock.callCount(), 0);
+    ctx.mock.timers.tick(1);
+    assert.equal(ended.mock.callCount(), 1);
+    assert.match(ended.mock.calls[0]!.arguments[0], /handshake.*timed out/);
+    assert.equal(socket.close.mock.callCount(), 1);
+  });
+
+  it('allows a finished DTLS handshake to outlive the deadline', async (ctx) => {
+    const { ended } = await rig(ctx);
+    ctx.mock.timers.tick(9000);
+    ctx.mock.getter(DtlsServer.prototype, 'connected', () => true);
+    ctx.mock.timers.tick(2000);
+    assert.equal(ended.mock.callCount(), 0);
   });
 });
 

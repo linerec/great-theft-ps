@@ -21,6 +21,7 @@ import {
   CODEC, decodePad, decodePing, decodePong, decodeVideo, encodePad, encodePing, encodePong, encodeVideo, isNeutral, MSG,
 } from '../src/bridge/protocol.ts';
 import { megabytesPerHour, parseQuality, QUALITY_PRESETS, type QualityRequest } from '../src/bridge/quality.ts';
+import { RtcPeer } from '../src/bridge/rtc/peer.ts';
 import { startBridge, type Bridge } from '../src/bridge/server.ts';
 import { acceptKey } from '../src/bridge/ws.ts';
 
@@ -325,6 +326,89 @@ describe('bridge without a token (the default on this computer)', () => {
     c.ws.send(JSON.stringify({ type: 'hello', client: 'test' }));
     assert.equal((await c.json('error')).code, 'unauthorized', 'with a token set, a hello without it is refused');
     c.close();
+  });
+});
+
+describe('RTC offers', () => {
+  const offer = [
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    'a=ice-ufrag:browser',
+    'a=ice-pwd:0123456789abcdefghijklmn',
+    `a=fingerprint:sha-256 ${Array(32).fill('AA').join(':')}`,
+  ].join('\r\n');
+  const flush = async (c: Client): Promise<void> => {
+    // A pong confirms that the preceding offers reached the bridge without depending on a sleep.
+    c.ws.send(encodePing(1));
+    await c.next((m) => typeof m !== 'string' && m[0] === MSG.PONG);
+  };
+
+  for (const firstToFinish of [0, 1]) {
+    it(`keeps only the newest peer when offer ${firstToFinish + 1} finishes first`, async (ctx) => {
+      const { bridge } = await mockBridge();
+      ctx.after(() => bridge.close());
+      const c = await Client.open(bridge.port);
+      await c.json('ready');
+      const peers = await Promise.all([0, 1].map(() => RtcPeer.start({ offer, addresses: ['127.0.0.1'], bindHost: '127.0.0.1' })));
+      ctx.after(() => peers.forEach((p) => p?.close()));
+      const older = peers[0];
+      const newer = peers[1];
+      assert.ok(older);
+      assert.ok(newer);
+      const olderClose = ctx.mock.method(older, 'close');
+      const newerClose = ctx.mock.method(newer, 'close');
+      const pending = [Promise.withResolvers<RtcPeer | null>(), Promise.withResolvers<RtcPeer | null>()];
+      let starts = 0;
+      ctx.mock.method(RtcPeer, 'start', () => pending[starts++]!.promise);
+      c.ws.send(JSON.stringify({ type: 'rtc-offer', sdp: offer }));
+      c.ws.send(JSON.stringify({ type: 'rtc-offer', sdp: offer }));
+      await flush(c);
+      assert.equal(starts, 2, 'both starts are pending together');
+      pending[firstToFinish]!.resolve(peers[firstToFinish]!);
+      await flush(c);
+      if (firstToFinish === 0) assert.equal(olderClose.mock.callCount(), 1, 'even an early stale result is closed');
+      pending[1 - firstToFinish]!.resolve(peers[1 - firstToFinish]!);
+      assert.equal((await c.json('rtc-answer')).sdp, newer.answer);
+      await flush(c);
+      assert.equal(olderClose.mock.callCount(), 1, 'the stale socket is closed');
+      assert.equal(newerClose.mock.callCount(), 0, 'the newest peer is retained');
+      assert.equal(c.queue.some((m) => typeof m === 'string' && JSON.parse(m).type === 'rtc-answer'), false, 'no stale answer is sent');
+      c.ws.send(JSON.stringify({ type: 'bye' }));
+      await c.closed();
+      assert.equal(newerClose.mock.callCount(), 1, 'the retained peer is closed with its connection');
+    });
+  }
+
+  it('allows four offers three seconds apart, rejects excess work, and restores the budget after twelve seconds', { timeout: 5000 }, async (ctx) => {
+    const { bridge } = await mockBridge();
+    ctx.after(() => bridge.close());
+    const c = await Client.open(bridge.port);
+    await c.json('ready');
+    ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const start = ctx.mock.method(RtcPeer, 'start', async () => null);
+    const answer = async (): Promise<Record<string, unknown>> => {
+      c.ws.send(JSON.stringify({ type: 'rtc-offer', sdp: offer }));
+      return c.json('rtc-answer');
+    };
+    for (let i = 0; i < 4; i++) {
+      if (i > 0) ctx.mock.timers.tick(3000);
+      assert.equal((await answer()).error, 'could not answer the offer');
+    }
+    assert.equal((await answer()).error, 'too many offers');
+    assert.equal(start.mock.callCount(), 4, 'rejected offers allocate no peers, and failed attempts count toward the limit');
+    ctx.mock.timers.tick(2999);
+    assert.equal((await answer()).error, 'too many offers');
+    ctx.mock.timers.tick(1);
+    assert.equal((await answer()).error, 'could not answer the offer');
+    assert.equal(start.mock.callCount(), 5);
+    c.ws.send(JSON.stringify({ type: 'bye' }));
+    await c.closed();
+    const next = await Client.open(bridge.port);
+    await next.json('ready');
+    next.ws.send(JSON.stringify({ type: 'rtc-offer', sdp: offer }));
+    assert.equal((await next.json('rtc-answer')).error, 'could not answer the offer', 'each connection has its own budget');
+    assert.equal(start.mock.callCount(), 6);
+    next.ws.send(JSON.stringify({ type: 'bye' }));
+    await next.closed();
   });
 });
 
