@@ -23,7 +23,7 @@
 //   GET    /api/handover          whether this client hands the console over to this project's other clients, and its name
 //   GET    /api/stream/stats      measurements of the running or last stream (totals, one sample per second, events)
 //   GET    /api/stream/tuning     the settings that can be changed to study the stream
-//   POST   /api/stream/tuning     { enableIdrOnFecFailure?, packetLossMax?, congestionIntervalMs?, heartbeatIntervalMs? }  for the next connection
+//   POST   /api/stream/tuning     { enableIdrOnFecFailure?, fecAwareReorder?, packetLossMax?, congestionIntervalMs?, heartbeatIntervalMs? }  for the next connection
 //   GET    /api/psn/login-url     Sony's login page address (opened by the user in their own browser)
 //   POST   /api/psn/account-id    { redirectUrl, acknowledge: true }  gets the PSN account id and saves it here. The answer
 //                                 holds only its last four digits; tokens are never kept, logged or returned.

@@ -388,11 +388,17 @@ describe('the PS5 link', () => {
 describe('stream settings for study', () => {
   it('accepts sensible values for the next connection and refuses the rest without changing anything', () => {
     const research = new StreamResearch();
+    assert.equal(research.tuning.fecAwareReorder, false, 'the reference\'s way of ordering video packets unless asked');
     assert.deepEqual(research.setTuning({ enableIdrOnFecFailure: true, packetLossMax: 0.2, congestionIntervalMs: 100, heartbeatIntervalMs: 500 }), []);
-    assert.deepEqual(research.tuning, { enableIdrOnFecFailure: true, packetLossMax: 0.2, congestionIntervalMs: 100, heartbeatIntervalMs: 500 });
+    assert.deepEqual(research.tuning, { enableIdrOnFecFailure: true, fecAwareReorder: false, packetLossMax: 0.2, congestionIntervalMs: 100, heartbeatIntervalMs: 500 });
     const problems = research.setTuning({ packetLossMax: 2, congestionIntervalMs: 'fast', nonsense: 1 });
     assert.equal(problems.length, 3);
     assert.equal(research.tuning.packetLossMax, 0.2, 'nothing changes when anything is wrong');
+    assert.deepEqual(research.setTuning({ fecAwareReorder: true }), []);
+    assert.equal(research.tuning.fecAwareReorder, true);
+    assert.deepEqual(research.setTuning({ fecAwareReorder: 'yes' }), ['fecAwareReorder must be true or false']);
+    assert.deepEqual(research.setTuning({ enableIdrOnFecFailure: 1 }), ['enableIdrOnFecFailure must be true or false']);
+    assert.equal(research.tuning.fecAwareReorder, true);
     assert.deepEqual(research.snapshot().stream, null, 'no stream yet');
   });
 });

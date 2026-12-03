@@ -12,7 +12,8 @@ import type { TakionAvPacket } from '../src/console/av-packet.ts';
 import { Ecdh } from '../src/console/ecdh.ts';
 import { GKCrypt } from '../src/console/gkcrypt.ts';
 import { encrypt, initAuth } from '../src/console/rpcrypt.ts';
-import { StreamConnection, StreamError, type StreamTransport } from '../src/console/streamconnection.ts';
+import { DEFAULT_TUNING, StreamConnection, StreamError, type StreamTransport } from '../src/console/streamconnection.ts';
+import { takionTransport } from '../src/console/takion-transport.ts';
 import { CONTROLLER_TYPE, decodeTakionMessage, encodeTakionMessage, TAKION_PAYLOAD_TYPE, type TakionMessage } from '../src/console/takion-proto.ts';
 
 const SESSION_ID = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijkl'; // 74 characters, like a PS5's
@@ -38,6 +39,7 @@ class FakeConsole implements StreamTransport {
   congestion: Array<[number, number]> = [];
   states: Uint8Array[] = [];
   history: Array<{ payload: Uint8Array; count: number }> = [];
+  fecAwareReorder: boolean[] = [];
   closed = 0;
   #partial: Buffer[] = [];
 
@@ -64,6 +66,9 @@ class FakeConsole implements StreamTransport {
   }
   sendFeedbackHistory(_seq: number, payload: Uint8Array, count: number): void {
     this.history.push({ payload, count });
+  }
+  setFecAwareReorder(on: boolean): void {
+    this.fecAwareReorder.push(on);
   }
   close(): void {
     this.closed++;
@@ -122,7 +127,7 @@ class FakeConsole implements StreamTransport {
   }
 }
 
-const connection = (transport: FakeConsole, over: Partial<ConstructorParameters<typeof StreamConnection>[0]> = {}): StreamConnection =>
+const connection = (transport: StreamTransport, over: Partial<ConstructorParameters<typeof StreamConnection>[0]> = {}): StreamConnection =>
   new StreamConnection({
     transport, target: 'ps5-1', sessionId: SESSION_ID, sessionCrypt: crypt,
     video: { width: 1280, height: 720, maxFps: 60, bitrateKbps: 10000, codec: 'h264' },
@@ -170,6 +175,22 @@ describe('stream connection: set-up against a simulated console', () => {
     } finally {
       c.stop();
     }
+  });
+
+  it('tells the transport how to order video packets: the reference\'s way unless the tuning says otherwise', () => {
+    assert.equal(DEFAULT_TUNING.fecAwareReorder, false);
+    const byDefault = new FakeConsole();
+    connection(byDefault);
+    assert.deepEqual(byDefault.fecAwareReorder, [false]);
+    const asked = new FakeConsole();
+    connection(asked, { tuning: { fecAwareReorder: true } });
+    assert.deepEqual(asked.fecAwareReorder, [true]);
+
+    // The real transport passes it on to its reorder queue (nothing is sent: it is never connected).
+    const real = takionTransport({ host: '127.0.0.1', protocolVersion: 12 });
+    assert.equal(real.takion.videoReorder.fecAware, false);
+    connection(real, { tuning: { fecAwareReorder: true } });
+    assert.equal(real.takion.videoReorder.fecAware, true);
   });
 
   it('splits BIG over the MTU the way the reference does', async () => {

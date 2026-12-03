@@ -481,11 +481,19 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
     offers the next lighter preset when half of twenty seconds were bad (`StepDownAdvisor` in `web/player-logic.ts`; a
     message with one button, at most every three minutes; taking it connects again). Its thresholds are guesses: no real
     narrow line has been played on since.
-11. Read and left: video packets from
-    the console go through the reference's reorder queue, so one lost packet holds what follows it for up to 16 ms even when
-    the parity that already came would rebuild the frame. True as the code reads, but it is the reference's behaviour on the
-    leg between console and bridge, which is the home's own network where packets are rarely lost; changing the order of
-    assembly without a real console to try it on could lose more than it gains. Looked at and left: the update's last "is anybody playing" and the
+11. Video packets from the console go through the reference's reorder queue, so one lost packet holds what follows it for
+    16 ms even when the parity that already came would rebuild the frame; and when the last parity unit of a frame is lost it
+    is the next frame, of which nothing is missing, that waits. Measured against a simulated console on a clock of the test's
+    own (`test/videoreorder.test.ts`): the frame comes out 14 to 16 ms after it could have, at 60 and at 30 frames a second
+    alike, which at 60 is one frame time (32 ms between two pictures instead of 17). There is now a rule that gives such a
+    gap up at once (`src/console/videoreorder.ts`): the order of the packets stays, only the waiting goes, and where parity
+    cannot rebuild the frame nothing changes. It is the tuning `fecAwareReorder` and **off by default** (the reference's
+    behaviour), because it has **not been tried on a real console**: that a console numbers its packets as the rule takes
+    for granted, how many parity units it sends and what its losses look like has not been seen (there has been no loss on
+    the home's own network to look at). To try: `npm run connect -- --stream 60 --fec-aware-reorder` prints how each wait for a
+    missing packet ended; or `POST /api/stream/tuning {"fecAwareReorder": true}` before a connection. Tried once on the real
+    console (2026-12-03, 30 s at 720p60, both ways): streams the same, but nothing was lost, so the rule had nothing to do.
+    Looked at and left: the update's last "is anybody playing" and the
     swap are not one step (a fraction of a second per push, and it would cost a connection that had only just begun).
 12. Decoding and drawing in a worker (`OffscreenCanvas`), so that the page's own work cannot hold the picture or the 4 ms input
     step back. Large.

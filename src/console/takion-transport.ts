@@ -35,6 +35,9 @@ export function takionTransport(o: TakionTransportOptions): StreamTransport & { 
     sendCongestion: (received, lost) => takion.sendCongestion({ word0: 0, received, lost }),
     sendFeedbackState: (seqNum, payload) => takion.sendFeedbackState(seqNum, payload),
     sendFeedbackHistory: (seqNum, payload, eventCount) => takion.sendFeedbackHistory(seqNum, eventCount, payload),
+    setFecAwareReorder: (on) => {
+      takion.videoReorder.fecAware = on;
+    },
     close: () => void takion.close().catch(() => {}),
   };
   // The transport's callbacks must be in place before connect(): a message can arrive before the caller's next line runs.

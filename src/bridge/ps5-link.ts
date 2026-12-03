@@ -64,9 +64,11 @@ export class StreamResearch {
     num('packetLossMax', 0, 1);
     num('congestionIntervalMs', 20, 5000);
     num('heartbeatIntervalMs', 100, 10000);
-    if ('enableIdrOnFecFailure' in input) {
-      if (typeof input.enableIdrOnFecFailure !== 'boolean') problems.push('enableIdrOnFecFailure must be true or false');
-      else next.enableIdrOnFecFailure = input.enableIdrOnFecFailure;
+    for (const key of ['enableIdrOnFecFailure', 'fecAwareReorder'] as const) {
+      if (!(key in input)) continue;
+      const v = input[key];
+      if (typeof v !== 'boolean') problems.push(`${key} must be true or false`);
+      else next[key] = v;
     }
     for (const k of Object.keys(input)) if (!(k in next)) problems.push(`unknown setting: ${k}`);
     if (problems.length === 0) this.tuning = next;

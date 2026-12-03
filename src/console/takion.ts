@@ -23,6 +23,8 @@
 // Adapted to Node: the reference's receive thread becomes the socket's 'message' events (one event is one iteration of
 // the reference's loop), the blocking handshake becomes a promise, and the timeout of the video reorder queue becomes a
 // timer. Callbacks run on the event loop, so, unlike in the reference, they may call close() and the send methods.
+// The video reorder queue with its timeout (the video half of takion_handle_packet_av(),
+// takion_av_queue_flush_with_timeout()) is in videoreorder.ts, so that it can be tested on a clock of the test's own.
 //
 // Differences from the reference, all deliberate:
 //  - connect() rejects when the handshake fails; onDisconnect is reported only after a completed handshake (the
@@ -32,6 +34,8 @@
 //  - Packet contents and MACs are never written to the log (the reference hex dumps packets with a bad MAC).
 //  - Sending feedback or microphone packets without a local cipher is an error (the reference dereferences NULL).
 //  - Only what the reference logs at info level or above is passed to `log`.
+//  - `videoReorder.fecAware` (off unless set): a missing video packet that its frame can do without is not waited
+//    for. See videoreorder.ts.
 // What Takion does NOT do, in the reference or here: it does not decrypt audio/video payloads. onAv delivers them still
 // encrypted; the stream connection decrypts with `gkcryptRemote.decrypt(packet.keyPos + 16n, packet.data)`.
 //
@@ -47,8 +51,9 @@ import net from 'node:net';
 
 import type { TakionAvPacket } from './av-packet.ts';
 import { GKCRYPT_BLOCK_SIZE, GKCRYPT_GMAC_SIZE, KeyState, type GKCrypt } from './gkcrypt.ts';
-import { REORDER_QUEUE_DROP_STRATEGY, ReorderQueue } from './reorderqueue.ts';
+import { ReorderQueue } from './reorderqueue.ts';
 import { TAKION_SEND_BUFFER_SIZE, TakionSendBuffer, TakionSendBufferError } from './takionsendbuffer.ts';
+import { TAKION_AV_REORDER_TIMEOUT_US, TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP, VideoReorder } from './videoreorder.ts';
 
 // ------------------------------------------------------------------ constants
 
@@ -65,8 +70,7 @@ export const TAKION_OUTBOUND_STREAMS = 0x64;
 export const TAKION_INBOUND_STREAMS = 0x64;
 
 export const TAKION_REORDER_QUEUE_SIZE_EXP = 4; // => 16 entries
-export const TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP = 6; // => 64 entries
-export const TAKION_AV_REORDER_TIMEOUT_US = 16000; // ~1 frame at 60fps
+export { TAKION_AV_REORDER_TIMEOUT_US, TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP }; // they live in videoreorder.ts
 
 export const TAKION_POSTPONE_PACKETS_SIZE = 32;
 export const TAKION_MESSAGE_HEADER_SIZE = 0x10;
@@ -788,13 +792,6 @@ interface DataPacketEntry {
   channel: number;
 }
 
-/** TakionAVPacketEntry */
-interface AvPacketEntry {
-  baseType: number;
-  buf: Uint8Array;
-  packet: TakionAvPacket;
-}
-
 interface RxWaiter {
   resolve: (buf: Buffer) => void;
   reject: (err: Error) => void;
@@ -832,6 +829,11 @@ export class Takion {
   /** send_buffer only exists from the end of the handshake until receiving ends. */
   sendBuffer: TakionSendBuffer | null;
   sendBufferActive: boolean;
+  /**
+   * The order of video packets (the reference's video_queue with its timeout). Its `fecAware` may be set at any time:
+   * not the reference's behaviour, see videoreorder.ts.
+   */
+  readonly videoReorder: VideoReorder;
 
   private state: TakionState;
   private log: (line: string) => void;
@@ -841,9 +843,6 @@ export class Takion {
   private rxQueue: Buffer[];
   private rxWaiter: RxWaiter | null;
   private dataQueue: ReorderQueue<DataPacketEntry> | null;
-  private videoQueue: ReorderQueue<AvPacketEntry> | null;
-  private videoQueueHeadWaitStartUs: number;
-  private videoQueueHeadWaitSeqNum: number;
   private postponedPackets: Uint8Array[] | null;
   private cryptAvailable: boolean;
   private loopDepth: number;
@@ -881,9 +880,13 @@ export class Takion {
     this.rxQueue = [];
     this.rxWaiter = null;
     this.dataQueue = null;
-    this.videoQueue = null;
-    this.videoQueueHeadWaitStartUs = 0;
-    this.videoQueueHeadWaitSeqNum = 0;
+    this.videoReorder = new VideoReorder({
+      deliver: (packet) => {
+        this.events.onAv?.(packet);
+        return this.state === 'connected'; // false: closed from inside the callback
+      },
+      nowUs: () => this.nowUs(),
+    });
     this.postponedPackets = null;
     this.cryptAvailable = false;
     this.loopDepth = 0;
@@ -1613,13 +1616,14 @@ export class Takion {
       clearTimeout(this.avTimer);
       this.avTimer = null;
     }
-    if (this.state !== 'connected' || this.videoQueueHeadWaitStartUs === 0) return;
+    if (this.state !== 'connected') return;
+    const remainingUs = this.videoReorder.remainingUs();
+    if (remainingUs === null) return;
 
-    const remainingUs = TAKION_AV_REORDER_TIMEOUT_US - (this.nowUs() - this.videoQueueHeadWaitStartUs);
     const timeoutMs = remainingUs <= 0 ? 0 : Math.floor((remainingUs + 999) / 1000);
     this.avTimer = setTimeout(() => {
       this.avTimer = null;
-      this.loopIteration(() => this.avQueueFlushWithTimeout());
+      this.loopIteration(() => this.videoReorder.flush());
     }, timeoutMs);
   }
 
@@ -1822,82 +1826,7 @@ export class Takion {
       return;
     }
 
-    if (!this.videoQueue) {
-      let queueBegin = packet.packetIndex;
-      if (packet.unitIndex > 0) queueBegin = (packet.packetIndex - packet.unitIndex) & 0xffff;
-      this.videoQueue = ReorderQueue.init16<AvPacketEntry>(TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP, queueBegin);
-      this.videoQueue.setDropStrategy(REORDER_QUEUE_DROP_STRATEGY.BEGIN);
-      // takion_av_drop() only logs at debug level
-      this.videoQueueHeadWaitStartUs = 0;
-      this.videoQueueHeadWaitSeqNum = queueBegin;
-    }
-
-    this.videoQueue.push(packet.packetIndex, { baseType, buf, packet });
-    this.avQueueFlushWithTimeout();
-  }
-
-  /**
-   * takion_av_queue_flush_with_timeout(): pull and dispatch all in-order entries from the video queue. If the head
-   * packet is missing, wait up to TAKION_AV_REORDER_TIMEOUT_US before skipping it, then retry. This handles WiFi
-   * jitter without stalling on lost packets.
-   */
-  private avQueueFlushWithTimeout(): void {
-    const queue = this.videoQueue;
-    if (!queue) return;
-
-    const now = this.nowUs();
-    let madeProgress = true;
-
-    while (madeProgress) {
-      madeProgress = false;
-
-      for (let element = queue.pull(); element; element = queue.pull()) {
-        madeProgress = true;
-        if (this.events.onAv) {
-          this.events.onAv(element.user.packet);
-          if (this.state !== 'connected') return; // closed from inside the callback
-        }
-      }
-
-      if (madeProgress) this.videoQueueHeadWaitStartUs = 0;
-
-      if (queue.count === 0) break;
-
-      if (this.videoQueueHeadWaitStartUs !== 0 && queue.begin !== this.videoQueueHeadWaitSeqNum) {
-        if (queue.seqNumGt(queue.begin, this.videoQueueHeadWaitSeqNum)) {
-          // The missing head advanced within the same loss burst. Keep the
-          // original timeout budget but track the new missing sequence.
-          this.videoQueueHeadWaitSeqNum = queue.begin;
-        } else {
-          // A genuinely new gap appeared; start a fresh timeout window.
-          this.videoQueueHeadWaitStartUs = now;
-          this.videoQueueHeadWaitSeqNum = queue.begin;
-          break;
-        }
-      }
-
-      // Head slot is missing (packet lost or not yet arrived)
-      if (this.videoQueueHeadWaitStartUs === 0) {
-        this.videoQueueHeadWaitStartUs = now;
-        this.videoQueueHeadWaitSeqNum = queue.begin;
-        break;
-      }
-
-      if (now - this.videoQueueHeadWaitStartUs <= TAKION_AV_REORDER_TIMEOUT_US) break;
-
-      // Timeout exceeded: skip directly to the first buffered packet so startup
-      // and burst reordering only pay a single timeout.
-      let skipped = 0;
-      while (skipped < queue.count) {
-        if (queue.peek(skipped)) break;
-        skipped++;
-      }
-      if (skipped >= queue.count) break;
-
-      queue.begin = queue.seqNumAdd(queue.begin, skipped);
-      queue.count -= skipped;
-      this.videoQueueHeadWaitStartUs = 0;
-      madeProgress = true;
-    }
+    // The queue, its timeout and the flush are in videoreorder.ts.
+    this.videoReorder.push(packet);
   }
 }

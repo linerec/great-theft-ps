@@ -18,7 +18,7 @@ Both are kept per second for the last ten minutes, with totals and an event list
 ```
 GET /api/stream/stats            everything; ?samples=N limits both series to the last N seconds
 GET /api/stream/tuning           the settings below
-POST /api/stream/tuning          { enableIdrOnFecFailure?, packetLossMax?, congestionIntervalMs?, heartbeatIntervalMs? }
+POST /api/stream/tuning          { enableIdrOnFecFailure?, fecAwareReorder?, packetLossMax?, congestionIntervalMs?, heartbeatIntervalMs? }
                                  (applies to the next connection)
 GET /api/handover                whether this client hands the console over to this project's other clients
 ```
@@ -60,6 +60,7 @@ GET /api/handover                whether this client hands the console over to t
 | page, "Fast path (UDP)" (or `?rtc=0`) | on / off | the picture, sound and pads over the WebRTC data channel (see 8 below), or all on the WebSocket |
 | bridge, `--no-rtc` / `--rtc-drop <share>` | | never answer the page's offer / throw away that share of the channel's datagrams (to try the recovery) |
 | `/api/stream/tuning` | `enableIdrOnFecFailure` | ask for a key frame when error correction fails (the reference's option; off by default) |
+| | `fecAwareReorder` | do not hold video back for 16 ms behind a lost packet when its frame can be rebuilt without it (not the reference's behaviour; off by default; only simulated so far, see `src/console/videoreorder.ts`) |
 | | `packetLossMax` | the most loss reported to the console per interval (default 0.05, the reference's value) |
 | | `congestionIntervalMs`, `heartbeatIntervalMs` | how often loss is reported (200) and the keep-alive is sent (1000) |
 
@@ -67,7 +68,7 @@ GET /api/handover                whether this client hands the console over to t
 
 ```sh
 npm run connect -- --stream 30 --video 1920x1080x60x15000 --stats run.json
-        # receive only, no browser: what arrives at the bridge. Options: --idr-on-fec-failure --loss-max 0.05 --congestion-ms 200
+        # receive only, no browser: what arrives at the bridge. Options: --idr-on-fec-failure --fec-aware-reorder --loss-max 0.05 --congestion-ms 200
 node tools/snap-console.mjs --watch 60 --playout smooth --quality quality --stats run.json
         # a real (headless) browser on the whole path: what goes on the screen. --playout immediate to compare, --no-gpu for software decoding
 node tools/snap-console.mjs --nudge

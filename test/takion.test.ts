@@ -1324,6 +1324,31 @@ describe('takion: reliable messages and AV packets with a simulated console (no 
     }
   });
 
+  it('videoReorder.fecAware (off unless set): a missing video packet that its frame can do without is not waited for', async () => {
+    // A frame of 5 source units and 2 FEC units in packets 40 to 46; packet 42 never comes. All the datagrams arrive
+    // together, so nothing here depends on how long anything takes: only on which rule let packet 43 go.
+    const run = async (fecAware: boolean): Promise<{ order: string[]; early: number; timedOut: number }> => {
+      const { takion, peer, seen, end } = await connectPair();
+      try {
+        assert.equal(takion.videoReorder.fecAware, false, 'the reference\'s behaviour unless asked');
+        takion.videoReorder.fecAware = fecAware;
+        const unit = (unitIndex: number): Buffer =>
+          peer.av(12, { video: true, packetIndex: 40 + unitIndex, frameIndex: 3, unitIndex, unitsTotal: 7, unitsFec: 2, data: Buffer.alloc(8, unitIndex) });
+        const audio = peer.av(12, { video: false, packetIndex: 7, data: Buffer.alloc(4) });
+        await peer.sendAll([unit(0), unit(1), unit(3), audio, unit(4), unit(5), unit(6)]);
+        await until(() => seen.av.length === 7, 'the seven packets that were sent');
+        return { order: seen.order.filter((o) => o.startsWith('av:')), early: takion.videoReorder.gapsSkippedEarly, timedOut: takion.videoReorder.gapsTimedOut };
+      } finally {
+        await end();
+      }
+    };
+    // Either way packet 43 waits behind the missing one while audio, which does not go through the queue, passes.
+    const expected = ['av:v40', 'av:v41', 'av:a7', 'av:v43', 'av:v44', 'av:v45', 'av:v46'];
+    assert.deepEqual(await run(false), { order: expected, early: 0, timedOut: 1 });
+    // With the first FEC unit (packet 45) the frame can be put together without packet 42.
+    assert.deepEqual(await run(true), { order: expected, early: 1, timedOut: 0 });
+  });
+
   it('the video packet index wraps from 0xffff to 0 without losing the order', async () => {
     const { peer, seen, end } = await connectPair();
     try {

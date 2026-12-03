@@ -352,6 +352,35 @@ describe('packet statistics (packetstats.c)', () => {
     assert.deepEqual(stats.get(false), { received: 8n, lost: 3n });
   });
 
+  it('not as in the reference: a source unit that arrives after FEC rebuilt it is counted as received, once', () => {
+    const stats = new PacketStats();
+    const lines: string[] = [];
+    const fp = new FrameProcessor((l) => lines.push(l));
+    const frame = randomBytes(prng(42), 98 * 5);
+    const all = packetizeFrame(frame, { frameIndex: 0, unitSize: UNIT, fecUnits: 2 });
+    // Units 1 and 3 are missing when the frame is put together; FEC rebuilds them.
+    const { result, frame: out } = run(fp, all.filter((_, i) => i !== 1 && i !== 3));
+    assert.equal(result, RESULT.FEC_SUCCESS);
+    assert.deepEqual(out, frame);
+    assert.equal(fp.unitsSourceReceived, 3);
+
+    // Unit 1 comes after all: it was not lost. (The reference refuses it as a duplicate and reports it as lost.)
+    assert.equal(fp.putUnit(all[1]!), 'success');
+    assert.equal(fp.unitsSourceReceived, 4);
+    // A second copy of it, and a copy of a unit that had arrived, are duplicates as before.
+    assert.equal(fp.putUnit(all[1]!), 'invalid-data');
+    assert.equal(fp.putUnit(all[0]!), 'invalid-data');
+    assert.equal(lines.filter((l) => l === 'Received duplicate unit').length, 2);
+    fp.reportPacketStats(stats);
+    assert.deepEqual(stats.get(false), { received: 6n, lost: 1n }, 'unit 3 never came');
+
+    // The next frame starts clean: a unit of it that was not rebuilt and comes twice is a duplicate.
+    const next = packetizeFrame(randomBytes(prng(43), 98 * 5), { frameIndex: 1, unitSize: UNIT, fecUnits: 2 });
+    run(fp, next);
+    assert.equal(fp.putUnit(next[1]!), 'invalid-data');
+    assert.equal(fp.unitsSourceReceived, 5);
+  });
+
   it('sequence numbers: the highest number seen since the last reset against how many arrived', () => {
     const stats = new PacketStats();
     for (const seq of [1, 2, 3, 5]) stats.pushSeq(seq);

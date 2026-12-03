@@ -5,7 +5,7 @@
 //
 //   npm run connect [-- --mac <id>] [--host <ip>] [--hold <seconds>]
 //   npm run connect -- --stream <seconds> [--video 960x540x30x4000] [--save first-key-frame.h264] [--stats run.json]
-//                      [--idr-on-fec-failure] [--loss-max 0.05] [--congestion-ms 200]
+//                      [--idr-on-fec-failure] [--fec-aware-reorder] [--loss-max 0.05] [--congestion-ms 200]
 //
 // Steps: is the console there and on (a direct question to its address) -> session request -> control connection ->
 // session id, and with --stream: the stream connection and a few seconds of video, counted and measured.
@@ -99,6 +99,7 @@ try {
       tuning: {
         ...DEFAULT_TUNING,
         ...(argv.includes('--idr-on-fec-failure') ? { enableIdrOnFecFailure: true } : {}),
+        ...(argv.includes('--fec-aware-reorder') ? { fecAwareReorder: true } : {}),
         ...(opt('loss-max') !== undefined ? { packetLossMax: Number(opt('loss-max')) } : {}),
         ...(opt('congestion-ms') !== undefined ? { congestionIntervalMs: Number(opt('congestion-ms')) } : {}),
       },
@@ -131,6 +132,10 @@ try {
       else bad(`no frame arrived${closedReason ? ` (the stream ended: ${closedReason})` : ''}`);
       console.log(`    lost frames ${s.totals.framesLost}, rebuilt by FEC ${s.totals.fecRecovered}, corrupt reports ${s.totals.corruptReports}, key frame requests ${s.totals.idrRequests}`);
       console.log(`    units received ${s.totals.unitsReceived}, lost ${s.totals.unitsLost}; longest gap between frames ${s.totals.maxFrameGapMs} ms, stutters ${s.totals.stutters}`);
+      // How waits for a missing video packet ended (src/console/videoreorder.ts): each timeout held video back for 16 ms.
+      const q = transport.takion.videoReorder;
+      const reorder = { fecAware: q.fecAware, gapsTimedOut: q.gapsTimedOut, gapsSkippedEarly: q.gapsSkippedEarly, gapsOverrun: q.gapsOverrun, latePacketsCounted: q.latePacketsCounted };
+      console.log(`    missing video packets: ${reorder.gapsTimedOut} gaps waited out (16 ms each), ${reorder.gapsSkippedEarly} given up at once${reorder.fecAware ? '' : ' (--fec-aware-reorder is off)'}, ${reorder.gapsOverrun} overrun; ${reorder.latePacketsCounted} late packets counted; longest time to put a frame together ${s.totals.maxAssemblyMs} ms`);
       console.log(`    set-up times (ms since start): ${Object.entries(s.stages).map(([k, v]) => `${k} ${v}`).join(', ')}`);
       if (firstKey) {
         // What kinds of NAL units the first key frame holds: 7 = SPS, 8 = PPS, 5 = IDR slice for H.264.
@@ -146,7 +151,7 @@ try {
       if (opt('stats')) {
         // The whole measurement, for comparing runs: totals, one sample per second, the event list, set-up times.
         const { writeFileSync } = await import('node:fs');
-        writeFileSync(opt('stats'), JSON.stringify({ video: { width: w, height: h, maxFps: fps, bitrateKbps: kbps, codec: 'h264' }, tuning: stream.tuning, seconds: streamSeconds, profiles: stream.profiles.map((p) => ({ width: p.width, height: p.height })), stream: s }, null, 1));
+        writeFileSync(opt('stats'), JSON.stringify({ video: { width: w, height: h, maxFps: fps, bitrateKbps: kbps, codec: 'h264' }, tuning: stream.tuning, seconds: streamSeconds, profiles: stream.profiles.map((p) => ({ width: p.width, height: p.height })), reorder, stream: s }, null, 1));
         console.log(`    measurements saved to ${opt('stats')}`);
       }
       if (frames > 0) exitCode = 0;

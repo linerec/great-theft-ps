@@ -26,6 +26,11 @@
 // Kept as in the reference: a frame of more than 256 units cannot use FEC at all (the field has 256 elements, the
 // coding matrix cannot be made, and a single lost unit loses the frame); a frame of more than 512 units is refused.
 //
+// NOT as in the reference, on purpose: a source unit that arrives after FEC has rebuilt it is counted as received.
+// The reference finds its slot full and refuses it as a duplicate, so the unit would be reported to the console as
+// lost although it came. In the reference that order of events cannot happen (a frame is only rebuilt without a unit
+// after the transport has given that unit up for good); with the transport's `fecAware` (videoreorder.ts) it can.
+//
 // STATUS: the reference has no test for this file. Checked by tests written for this port (test/frameprocessor.test.ts)
 // with frames cut into units and FEC units made by this port's own encoder; that encoder agrees byte for byte with
 // the FEC units in the reference's vectors (test/fec.test.ts). The unit format itself is taken from reading the C code;
@@ -108,6 +113,8 @@ export class FrameProcessor {
   unitSlotsSize = 0;
   /** whether we have already flushed the current frame, i.e. are only interested in stats, not data. */
   flushed = true;
+  /** Source units of the current frame that FEC rebuilt and that have not arrived themselves. Not in the reference. */
+  #rebuilt = new Set<number>();
   streamStats = new StreamStats();
 
   /** chiaki_frame_processor_init. */
@@ -151,6 +158,7 @@ export class FrameProcessor {
 
     this.unitsSourceReceived = 0;
     this.unitsFecReceived = 0;
+    this.#rebuilt.clear();
 
     const unitSlotsSizeRequired = this.unitsSourceExpected + this.unitsFecExpected;
     if (unitSlotsSizeRequired > UNIT_SLOTS_MAX) {
@@ -197,6 +205,12 @@ export class FrameProcessor {
     }
 
     if (this.unitSlots[packet.unitIndex]) {
+      // Not in the reference (see the header): the slot is full because FEC rebuilt this unit, and now the unit
+      // itself arrives. It was not lost, so it is counted; the frame is out and has no use for its bytes.
+      if (this.#rebuilt.delete(packet.unitIndex)) {
+        this.unitsSourceReceived++;
+        return 'success';
+      }
       this.#log('Received duplicate unit');
       return 'invalid-data';
     }
@@ -264,6 +278,8 @@ export class FrameProcessor {
       return false;
     }
     this.#log('FEC successful');
+
+    for (const i of erasures) if (i < this.unitsSourceExpected) this.#rebuilt.add(i);
 
     // restore unit sizes
     for (let i = 0; i < this.unitsSourceExpected; i++) {

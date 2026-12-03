@@ -74,6 +74,11 @@ export interface StreamTransport {
   sendCongestion(received: number, lost: number): void;
   sendFeedbackState(seqNum: number, payload: Uint8Array): void;
   sendFeedbackHistory(seqNum: number, payload: Uint8Array, eventCount: number): void;
+  /**
+   * The tuning `fecAwareReorder`, told to the transport before connect(). Optional: a transport that does not put
+   * video packets in order itself has nothing to do with it.
+   */
+  setFecAwareReorder?(on: boolean): void;
   close(): void;
   events: {
     /** A protobuf message from the console (data type 0). */
@@ -95,6 +100,11 @@ export interface StreamVideoRequest {
 export interface StreamTuning {
   /** Ask for a key frame when a frame cannot be rebuilt, and drop P frames until it arrives. */
   enableIdrOnFecFailure: boolean;
+  /**
+   * Do not hold video packets back for 16 ms behind a lost one when its frame can be put together without it. Not in
+   * the reference, and not yet tried on a real console: see videoreorder.ts.
+   */
+  fecAwareReorder: boolean;
   /** Never report more than this share of units as lost in a congestion report (the reference clamps the same way). */
   packetLossMax: number;
   /** How often a congestion report is sent, ms. */
@@ -103,7 +113,7 @@ export interface StreamTuning {
   heartbeatIntervalMs: number;
 }
 
-export const DEFAULT_TUNING: StreamTuning = { enableIdrOnFecFailure: false, packetLossMax: 0.05, congestionIntervalMs: 200, heartbeatIntervalMs: 1000 };
+export const DEFAULT_TUNING: StreamTuning = { enableIdrOnFecFailure: false, fecAwareReorder: false, packetLossMax: 0.05, congestionIntervalMs: 200, heartbeatIntervalMs: 1000 };
 
 export interface StreamFrame {
   /** Annex B bytes. On a key frame the stream header (SPS/PPS, or VPS/SPS/PPS) is in front of the frame. */
@@ -209,6 +219,7 @@ export class StreamConnection {
       log: (line) => this.#log(`audio: ${line}`),
     });
     const t = o.transport;
+    t.setFecAwareReorder?.(this.tuning.fecAwareReorder);
     t.events.onProtobuf = (payload) => this.#protobuf(payload);
     t.events.onAv = (packet) => this.#av(packet);
     t.events.onClosed = (reason) => this.#ended(new StreamError('transport', reason));
