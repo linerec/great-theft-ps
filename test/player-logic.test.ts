@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, describeClosed, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
+  captureName, DEFAULT_LOOK, describeClosed, fallbackTextBox, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -342,5 +342,16 @@ describe('offering a lighter picture', () => {
     a.restart(129_000);
     assert.deepEqual(feed(a, 129, 9, () => 30), [], 'the nine bad seconds before the change do not count');
     assert.deepEqual(feed(a, 138, 16, () => 30), [153], 'and the new stream gets its first seconds too');
+  });
+});
+
+describe('the words over the picture', () => {
+  it('grow with the canvas, which has the picture\'s own size and is scaled down to the screen', () => {
+    assert.equal(fallbackTextBox(1920, 1080).size, 36, 'on a 1080p picture 16 px were a few pixels on the screen');
+    assert.equal(fallbackTextBox(960, 540).size, 18);
+    assert.equal(fallbackTextBox(320, 180).size, 16, 'never smaller than 16');
+    const box = fallbackTextBox(1920, 1080);
+    assert.ok(box.boxW > 'Reconnecting…'.length * box.size * 0.5 && box.boxW <= 1920);
+    assert.ok(box.boxH > box.size * 2);
   });
 });

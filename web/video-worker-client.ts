@@ -37,7 +37,17 @@ export class WorkerVideoPlayer {
   dropped = 0;
   /** When the last frame was drawn, on the page's clock (the worker's time, carried over). */
   lastFrameAt = 0;
-  error = '';
+  /** As on the page's player: called when `error` changes to a new message. */
+  onError: (message: string) => void = () => {};
+  #error = '';
+  get error(): string {
+    return this.#error;
+  }
+  set error(message: string) {
+    if (message === this.#error) return;
+    this.#error = message;
+    if (message) this.onError(message);
+  }
   resyncs = 0;
   /** The size of the canvas as the worker last drew on it: the picture's, with `fitCanvas`. 0 until a frame was drawn. */
   width = 0;

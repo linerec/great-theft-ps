@@ -26,7 +26,7 @@ import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
 import { VideoPlayer } from './video-player.ts';
 import { WorkerVideoPlayer, workerPictureSupported } from './video-worker-client.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
-import { pictureFallback, sessionActive } from './player-logic.ts';
+import { fallbackTextBox, pictureFallback, sessionActive } from './player-logic.ts';
 import { toast } from './ui.ts';
 
 const TICK = 0.004;
@@ -73,6 +73,8 @@ if (overlay) {
 const pictureWorker = (): Worker => new Worker(new URL('./video-worker.ts', import.meta.url), { type: 'module' });
 const player: VideoPlayer | WorkerVideoPlayer = overlay ? new WorkerVideoPlayer(pictureWorker(), overlay.transferControlToOffscreen()) : new VideoPlayer(view);
 player.fitCanvas = true;
+// Without this a picture the browser cannot decode was a black screen with nothing said (once per new reason).
+player.onError = (reason) => toast(t('The browser could not show the picture: {reason}', { reason }), 'warn');
 if (player instanceof WorkerVideoPlayer) player.onFailure = (reason) => toast(t('The picture worker stopped: {reason}', { reason }), 'err');
 /** The canvas the console's picture is on: for what reads its pixels (screenshot, clip, measuring the game) or changes how it looks. */
 const picture: HTMLCanvasElement = overlay ?? view;
@@ -1375,11 +1377,14 @@ function renderView(): void {
   else if (mode === 'tps') renderTps(viewCtx, tps, view.width, view.height);
   else {
     if (!fallback) return;
+    // The canvas has the picture's own size (1080 pixels high at the top quality) and is scaled down to the screen: the
+    // words are sized to the canvas, or on a 1080p picture they were a few pixels high.
+    const { size, boxW, boxH } = fallbackTextBox(view.width, view.height);
     viewCtx.fillStyle = '#10141c';
-    if (fallback.keepPicture) viewCtx.fillRect(view.width / 2 - 120, view.height / 2 - 24, 240, 40);
+    if (fallback.keepPicture) viewCtx.fillRect(view.width / 2 - boxW / 2, view.height / 2 - boxH * 0.6, boxW, boxH);
     else viewCtx.fillRect(0, 0, view.width, view.height);
     viewCtx.fillStyle = '#9aa5b8';
-    viewCtx.font = '16px system-ui, sans-serif';
+    viewCtx.font = `${size}px system-ui, sans-serif`;
     viewCtx.textAlign = 'center';
     viewCtx.fillText(fallback.text, view.width / 2, view.height / 2);
   }

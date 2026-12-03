@@ -196,9 +196,19 @@ describe('resuming after a lost page connection', () => {
     second.ws.drop();
     assert.equal(second.client.state, 'resuming');
     second.client.disconnect();
+    assert.equal(second.client.state, 'closed');
+    // No socket was open to say goodbye on: one goes to take the session back and end it, so that the bridge does not
+    // keep the console for a page that gave up.
+    const farewell = FakeSocket.last;
+    farewell.open();
+    assert.equal(JSON.parse(farewell.sent[0]!).resume, secret);
+    farewell.message({ type: 'ready', link: 'mock', resume: secret, resumed: true });
+    assert.deepEqual(JSON.parse(farewell.sent.at(-1)!), { type: 'bye' });
+    assert.equal(farewell.readyState, 3);
+    assert.equal(second.client.state, 'closed', 'the goodbye does not bring the page back');
     const count = FakeSocket.sockets.length;
     ctx.mock.timers.tick(10_000);
-    assert.equal(FakeSocket.sockets.length, count);
+    assert.equal(FakeSocket.sockets.length, count, 'nothing tries again');
     assert.equal(second.client.state, 'closed');
   });
 

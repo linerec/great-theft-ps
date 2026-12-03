@@ -35,7 +35,18 @@ export class VideoPlayer {
   decoded = 0;
   dropped = 0;
   lastFrameAt = 0;
-  error = '';
+  /** Called when `error` changes to a new message: the picture cannot be shown (for now, or in this browser at all). */
+  onError: (message: string) => void = () => {};
+  #error = '';
+  /** Why there is no picture, in the browser's words; '' while all is well. It used to be set and never shown. */
+  get error(): string {
+    return this.#error;
+  }
+  set error(message: string) {
+    if (message === this.#error) return;
+    this.#error = message;
+    if (message) this.onError(message);
+  }
   /** Give the canvas the size of the decoded picture, so a console's picture is not scaled down before it is shown. */
   fitCanvas = false;
   /** Called when the stream needs a keyframe to continue (start, error, or after dropping frames). */
@@ -212,7 +223,9 @@ export class VideoPlayer {
       const ready = this.#waiting.splice(0, due);
       const newest = ready.pop()!;
       this.#skip(ready);
-      this.#show(newest, now);
+      // What the screen saw is counted by the clock as the picture goes out, not by the time the browser gives this
+      // callback: when the page's thread was busy that stays evenly spaced, and every standstill went uncounted.
+      this.#show(newest, performance.now());
     }
     if (this.#waiting.length) this.#raf = requestAnimationFrame(this.#tick);
     else this.#lastTick = 0;

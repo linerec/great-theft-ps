@@ -197,6 +197,12 @@ export function pictureFallback(state: string, frameAgeMs: number): { keepPictur
   return { keepPicture: false, text: state === 'ready' ? t('Waiting for video…') : '' };
 }
 
+/** The size of the words drawn over the picture (and of the box behind them), for a canvas of this size: 1/30 of its height, never under 16. */
+export function fallbackTextBox(width: number, height: number): { size: number; boxW: number; boxH: number } {
+  const size = Math.max(16, Math.round(height / 30));
+  return { size, boxW: Math.min(width, size * 15), boxH: Math.round(size * 2.5) };
+}
+
 export type Fit = 'contain' | 'cover' | 'fill';
 export interface PictureLook {
   fit: Fit;

@@ -190,7 +190,27 @@ export class BridgeClient {
   }
 
   disconnect(): void {
+    // Pressed while the connection is being taken back: no socket is there to say goodbye on, and the bridge would hold
+    // the console for the rest of its grace time (8 s) for a page that has given up. So one more connection goes, takes
+    // the session back and at once says goodbye.
+    const farewell = this.state === 'resuming' && this.#resumeSecret && this.#ws?.readyState !== WebSocket.OPEN ? this.#resumeSecret : '';
     this.#finishClosed('disconnected', this.state !== 'idle');
+    if (farewell) this.#sayGoodbye(farewell);
+  }
+
+  #sayGoodbye(secret: string): void {
+    const ws = new WebSocket(this.#url);
+    const end = setTimeout(() => ws.close(), RESUME_WINDOW_MS);
+    ws.onopen = () => ws.send(JSON.stringify({ ...this.#hello, resume: secret }));
+    ws.onmessage = (e) => {
+      if (typeof e.data !== 'string') return;
+      const m = JSON.parse(e.data) as { type?: string };
+      if (m.type !== 'ready' && m.type !== 'error') return;
+      if (m.type === 'ready') ws.send(JSON.stringify({ type: 'bye' }));
+      clearTimeout(end);
+      ws.close();
+    };
+    ws.onclose = () => clearTimeout(end);
   }
 
   #finishClosed(detail: string, notify = true): void {
