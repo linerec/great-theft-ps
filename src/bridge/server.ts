@@ -370,6 +370,9 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         sendJson({ type: 'error', code: 'link', message: String((e as Error).message ?? e) });
         return conn.close(1011, 'link failed');
       }
+      // The page left while the console was still being reached (cleanup has stopped the link): nothing is started for
+      // it. The timers below would otherwise run for good, and count a member's minutes with nobody playing.
+      if (closed) return void link.stop().catch(() => {});
       sendJson({ type: 'ready', link: link.name, quality });
       log(`client connected, link=${link.name}`);
       opts.research?.setClient({ kind: classifyClient(from.remote, from.local), device: coarseDevice(from.userAgent) });
@@ -466,7 +469,21 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         } catch {
           return;
         }
-        if (!authed) return void authenticate(msg);
+        // Anything that parses is not yet a message: `null`, a number or a list would throw on the first field read, and
+        // an error thrown in here ends the whole bridge, for whoever is playing too. Before the login it is a refusal.
+        if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) {
+          if (!authed) {
+            sendJson({ type: 'error', code: 'unauthorized', message: 'not a message' });
+            conn.close(4401, 'unauthorized');
+          }
+          return;
+        }
+        if (!authed) {
+          return void authenticate(msg).catch((e: unknown) => {
+            log(`client: the hello failed (${String((e as Error)?.message ?? e)})`);
+            conn.close(1011, 'error');
+          });
+        }
         if (msg.type === 'quality') {
           const q = parseQuality(msg);
           if (!q) return sendJson({ type: 'error', code: 'bad-quality', message: 'invalid quality request' });
@@ -479,7 +496,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         } else if (msg.type === 'display') {
           opts.research?.addDisplay(msg);
         } else if (msg.type === 'rtc-offer') {
-          void startRtc(typeof msg.sdp === 'string' ? msg.sdp : '');
+          // A failure here leaves the picture on the WebSocket, where it already is.
+          void startRtc(typeof msg.sdp === 'string' ? msg.sdp : '').catch((e: unknown) => log(`rtc: could not answer (${String((e as Error)?.message ?? e)})`));
         } else if (msg.type === 'bye') {
           conn.close(1000, 'bye');
         } else if ((msg as { type?: string }).type === 'e2e' && opts.onE2eReport) {

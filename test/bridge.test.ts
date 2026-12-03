@@ -389,6 +389,47 @@ describe('bridge with a simulated console', () => {
     c.close();
   });
 
+  it('refuses what is not a message (JSON null, a number, a list) before the login, and stays up', async () => {
+    const { bridge } = await mockBridge();
+    for (const text of ['null', '7', '[1,2]', '"hello"']) {
+      const c = await Client.open(bridge.port, false);
+      c.ws.send(text);
+      assert.equal(await c.closed(), 4401, `${text} must be refused, not thrown on`);
+    }
+    // Sent after the login they are ignored, and the connection carries on.
+    const ok = await Client.open(bridge.port);
+    await ok.json('ready');
+    ok.ws.send('null');
+    ok.ws.send(encodePing(1));
+    await ok.next((m) => typeof m !== 'string' && m[0] === MSG.PONG);
+    ok.close();
+  });
+
+  it('starts nothing for a client that left while the console was still being reached', async () => {
+    let finish = (): void => {};
+    let stops = 0;
+    let legs = 0;
+    const slow: ConsoleLink = {
+      name: 'slow',
+      start: () => new Promise<void>((resolve) => (finish = resolve)),
+      sendPad: () => {},
+      setQuality: () => {},
+      requestKeyframe: () => {},
+      stop: async () => void stops++,
+    };
+    const research = new Proxy({}, { get: (_t, key) => (key === 'addLeg' ? () => void legs++ : () => {}) }) as NonNullable<Parameters<typeof startBridge>[0]['research']>;
+    const bridge = await startBridge({ host: '127.0.0.1', port: 0, token: TOKEN, root, createLink: () => slow, research });
+    bridges.push(bridge);
+    const c = await Client.open(bridge.port);
+    await sleep(100);
+    c.close();
+    await sleep(200);
+    finish(); // the console answers only now
+    await sleep(1300);
+    assert.equal(legs, 0, 'no once-a-second work may be left running for a client that is gone');
+    assert.ok(stops >= 1, 'the link is stopped');
+  });
+
   it('releases every button when the client disconnects', async () => {
     const { bridge, mocks } = await mockBridge();
     const c = await Client.open(bridge.port);

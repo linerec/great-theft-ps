@@ -414,3 +414,53 @@ the practice range moved under Advanced) waits for the second opinion. `npm run 
 checkout too ("bridge saw W as stick up ... mouse as right stick": the right stick stays 0); not caused by these changes, not
 looked into yet.
 
+## An audit for smooth play (2026-12-03)
+
+Asked for by the owner: where can the network, the picture and the stability still be made better. The code was read here
+and, separately, by Codex; what is below is what both found, with how far each was checked. Nothing in it was tried on a
+real console.
+
+**Fixed with the audit** (each with a test that fails without it): a text message that is valid JSON but not an object
+(`null`, a number) sent before the login ended the whole bridge, for whoever was playing too (`received` in
+`src/bridge/server.ts`); a page that left while the console was still being reached left the once-a-second timers running for
+good, which also counted a member's minutes with nobody playing; and the E2E check "mouse as right stick" looked at the pad
+seconds after the mouse had stopped (it passed only when the steps before it were quick).
+
+**Seen in the code, not yet changed** (small):
+
+1. The picture's time stamp is the arrival time in whole ms (`#frame` in `src/bridge/ps5-link.ts`) and the page keeps what it
+   knows about a frame under that number (`#pending` in `web/video-player.ts`): two frames of a burst in the same ms share
+   one, the second loses its header and is paced as frame 0. Bursts are what follows a stall, which is when pacing matters.
+2. A key held on the picture when it has the keyboard without the mouse lock stays held when the focus moves to a button of
+   the page: `keyup` is ignored unless the picture is active (`web/tester.ts`). The window's own blur is handled.
+3. The decoder is set up without asking whether the device decodes this in hardware, the canvas without `desynchronized` and
+   `alpha: false`, a decoder that throws is not made again, and a sound decoder that fails stays silent until the next connect.
+4. Nothing catches an error nobody expected (`uncaughtException`, `unhandledRejection`): any one ends the bridge and the game
+   with it. The supervisor starts it again, but the session is gone.
+
+**Larger, in the order they seem worth doing:**
+
+5. What the bridge leaves out on the way to the page costs a key frame (0.9 s). The console protocol has a cheaper answer that
+   the console-to-bridge leg already uses: a corrupt-frame report, after which the console builds the next frame on an older
+   one. Untried idea: use it for the page's leg too. Needs the real console to know.
+6. On the data channel a complete key frame waits up to 600 ms behind an incomplete older picture (`PartAssembler`), although
+   the bridge gives a piece up after 400 ms (Codex reproduced the wait).
+7. Sound: a frame that arrives one late is thrown away at once (`SoundOrder`), so reordering alone makes gaps; and the place of
+   a lost frame is marked when it comes in while good frames are placed when they leave the decoder, so the silence can land
+   in the wrong place (Codex reproduced both without a console).
+8. The page's connection ending for a moment ends the console session (`cleanup` stops the link; the page has no reconnect of
+   its own). A grace time in which the same person's page can take the running session back would turn a Wi-Fi blip from
+   "connect again, wait for in use to pass" into a short freeze.
+9. The limit before frames are left out is a fixed 1.5 MB (three seconds at 4 Mbit/s), key frames are exempt, and the page
+   never looks at how much of its own is waiting: a time budget from the measured rate, one key frame request at a time, and
+   only the newest pad kept waiting.
+10. No congestion control on the data channel and no way to tell the console to send less while it runs: a line that gets
+    narrower keeps getting the same bitrate. Large and risky (the transport's own policy); stepping the quality down by
+    reconnecting is the simpler first step.
+11. Said by Codex, not checked here: no receive timeout when the console goes silent without closing; FEC waits for the
+    global packet order before using parity that already suffices; the update's last "is anybody playing" and the swap are not
+    one step; overlapping `rtc-offer`s can leave a UDP peer behind; the 16-bit sound counter wrapping reports a false 5 % loss
+    to the console about every eleven minutes (the reference has the same).
+12. Decoding and drawing in a worker (`OffscreenCanvas`), so that the page's own work cannot hold the picture or the 4 ms input
+    step back. Large.
+
