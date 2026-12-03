@@ -1772,7 +1772,11 @@ async function runE2e(): Promise<void> {
     check('the picture comes over the data channel (UDP), next to the WebSocket', client.transport === 'udp' && client.serverStats.transport === 'udp' && player.decoded >= decodedBefore + 10, `${client.transport}/${String(client.serverStats.transport)}, ${player.decoded - decodedBefore} more decoded, ${$<HTMLElement>('cPath').textContent}`);
     await until(() => client.inputLatencyMs > 0, 3000);
     check('input to picture latency measured', client.inputLatencyMs > 0 && client.inputLatencyMs < 500, `${client.inputLatencyMs.toFixed(0)} ms median`);
-    await until(() => Number(client.serverStats.padsPerSecond) > 0, 3000);
+    // The bridge reports the pad it had last, once a second: the mouse has to be moving when it looks (it used to have
+    // stopped seconds before, and the check passed only when everything above happened to be quick).
+    const moving = setInterval(() => feedMouse(6, 2), 16);
+    await until(() => Number(client.serverStats.padsPerSecond) > 0 && (client.serverStats.lastPad as { rx?: number } | undefined)?.rx !== 0, 4000);
+    clearInterval(moving);
     const last = client.serverStats.lastPad as { ly: number; r2: number; rx: number } | undefined;
     check('bridge saw W as stick up, left click as R2, mouse as right stick', !!last && last.ly < -30000 && last.r2 === 255 && last.rx !== 0, JSON.stringify(last));
     check('round trip time measured', client.rttMs > 0, `${client.rttMs.toFixed(1)} ms`);
