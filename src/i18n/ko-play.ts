@@ -210,4 +210,6 @@ export const KO_PLAY: Record<string, string> = {
   '{name} connected': '{name} 연결됨',
   'The controller was disconnected': '컨트롤러 연결이 끊어졌습니다',
   'Key guide hidden. Press B, or open the key layout (K), to show it again.': '키 안내를 숨겼습니다. 다시 보려면 B를 누르거나 키 배치(K)를 여세요.',
+  'This browser cannot draw the picture in a worker. The page draws it itself.': '이 브라우저는 화면을 워커에서 그릴 수 없습니다. 페이지가 직접 그립니다.',
+  'The picture worker stopped: {reason}': '화면 워커가 멈췄습니다: {reason}',
 };

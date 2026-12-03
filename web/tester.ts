@@ -24,6 +24,7 @@ import { AudioPlayer } from './audio-player.ts';
 import { mountConsoleCalibration } from './calibrate-console.ts';
 import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
 import { VideoPlayer } from './video-player.ts';
+import { WorkerVideoPlayer, workerPictureSupported } from './video-worker-client.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
 import { pictureFallback, sessionActive } from './player-logic.ts';
 import { toast } from './ui.ts';
@@ -50,8 +51,31 @@ const active = (): FpsGame | TpsGame => (mode === 'tps' ? tps : fps);
 const presetProfile = (m: Mode): Profile => (m === 'tps' ? gtaProfile() : m === 'console' ? consoleProfile() : defaultProfile());
 
 const client = new BridgeClient();
-const player = new VideoPlayer(document.getElementById('game') as HTMLCanvasElement);
+/**
+ * ?worker=1, a prototype: the console's picture is decoded and drawn by a worker (web/video-worker.ts) instead of on
+ * this thread, which also steps the input every 4 ms and runs the interface. The worker cannot have the stage's canvas:
+ * that one has this thread's 2D context for the practice games, and a canvas with a context cannot be handed over. So the
+ * picture gets a canvas of its own, laid exactly over the stage's (app.css `.picture-over`) and in the page only while
+ * there is a picture to show (renderView). The mouse, the keyboard and the lock stay with the stage's canvas under it.
+ * Null without the flag, and in a browser that cannot hand a canvas to a worker.
+ */
+const overlay: HTMLCanvasElement | null = params.get('worker') === '1' && workerPictureSupported() ? document.createElement('canvas') : null;
+if (overlay) {
+  overlay.className = 'picture-over';
+  overlay.width = view.width;
+  overlay.height = view.height;
+  overlay.hidden = true;
+  overlay.setAttribute('aria-hidden', 'true'); // the stage's canvas under it has the name and the keyboard
+  view.after(overlay);
+} else if (params.get('worker') === '1') {
+  toast(t('This browser cannot draw the picture in a worker. The page draws it itself.'), 'warn');
+}
+const pictureWorker = (): Worker => new Worker(new URL('./video-worker.ts', import.meta.url), { type: 'module' });
+const player: VideoPlayer | WorkerVideoPlayer = overlay ? new WorkerVideoPlayer(pictureWorker(), overlay.transferControlToOffscreen()) : new VideoPlayer(view);
 player.fitCanvas = true;
+if (player instanceof WorkerVideoPlayer) player.onFailure = (reason) => toast(t('The picture worker stopped: {reason}', { reason }), 'err');
+/** The canvas the console's picture is on: for what reads its pixels (screenshot, clip, measuring the game) or changes how it looks. */
+const picture: HTMLCanvasElement = overlay ?? view;
 /** The console's sound. It is unlocked in the tap that connects (see connectConsole). */
 const audio = new AudioPlayer();
 /** The size the test games draw at. A console's picture resizes the canvas to its own size; this puts it back. */
@@ -982,7 +1006,7 @@ client.onAudio = (lost, payload) => audio.push(lost, payload);
 
 // Measuring the game's response to the right stick from its picture (the panel is in the settings).
 mountConsoleCalibration({
-  canvas: view,
+  canvas: picture,
   setStickOverride: (stick) => {
     calibStick = stick;
     if (stick) engine.releaseAll();
@@ -1111,6 +1135,8 @@ document.addEventListener('pointerlockchange', () => {
  */
 export const stage = {
   canvas: view,
+  /** Where the console's picture is. The same canvas, unless a worker draws the picture (`overlay`). */
+  picture,
   get locked(): boolean {
     return isLocked();
   },
@@ -1332,10 +1358,22 @@ function updateReadout(): void {
 }
 
 function renderView(): void {
+  // The worker's picture covers the stage exactly while there is one, and at no other time: the practice games and the
+  // words below are drawn on the stage's own canvas, under it.
+  const fallback = mode === 'console' ? pictureFallback(client.state, performance.now() - player.lastFrameAt) : null;
+  if (overlay) {
+    const show = mode === 'console' && !fallback;
+    if (!show && !overlay.hidden && fallback?.keepPicture) {
+      // The last picture stays under "Reconnecting…": here that means copying it to the canvas the words are drawn on.
+      view.width = overlay.width;
+      view.height = overlay.height;
+      viewCtx.drawImage(overlay, 0, 0);
+    }
+    if (overlay.hidden === show) overlay.hidden = !show;
+  }
   if (mode === 'fps') renderGame(viewCtx, fps, view.width, view.height);
   else if (mode === 'tps') renderTps(viewCtx, tps, view.width, view.height);
   else {
-    const fallback = pictureFallback(client.state, performance.now() - player.lastFrameAt);
     if (!fallback) return;
     viewCtx.fillStyle = '#10141c';
     if (fallback.keepPicture) viewCtx.fillRect(view.width / 2 - 120, view.height / 2 - 24, 240, 40);
@@ -1608,13 +1646,41 @@ async function until(cond: () => boolean, ms: number): Promise<void> {
   while (!cond() && performance.now() < end) await sleep(20);
 }
 
+/**
+ * A player of the kind the page uses (on this thread, or in a worker with ?worker=1) on a canvas of its own, and a way to
+ * read a pixel of what it drew.
+ */
+function testPlayer(w: number, h: number): { p: VideoPlayer | WorkerVideoPlayer; pixel(x: number, y: number): Uint8ClampedArray; settled(): Promise<void>; done(): void } {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  if (!overlay) {
+    const p = new VideoPlayer(cv);
+    return { p, pixel: (x, y) => (cv.getContext('2d') as CanvasRenderingContext2D).getImageData(x, y, 1, 1).data, settled: async () => {}, done: () => {} };
+  }
+  const p = new WorkerVideoPlayer(pictureWorker(), cv.transferControlToOffscreen());
+  // A canvas that was handed to a worker has no pixels to read here: what the worker drew is copied to one that has.
+  const copy = document.createElement('canvas');
+  copy.width = w;
+  copy.height = h;
+  const copyCtx = copy.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  return {
+    p,
+    pixel: (x, y) => {
+      copyCtx.drawImage(cv, 0, 0, w, h);
+      return copyCtx.getImageData(x, y, 1, 1).data;
+    },
+    // The worker says "drawn" on one way and the browser brings the drawn picture to this thread on another: give that one a moment.
+    settled: () => sleep(200),
+    done: () => p.destroy(),
+  };
+}
+
 /** Real image and real H.264 data through the same player the console stream uses. */
 async function codecChecks(check: (name: string, ok: boolean, detail?: string) => void): Promise<void> {
   try {
-    const cv = document.createElement('canvas');
-    cv.width = 64;
-    cv.height = 36;
-    const p = new VideoPlayer(cv);
+    const made = testPlayer(64, 36);
+    const p = made.p;
     const oc = new OffscreenCanvas(64, 36);
     const o = oc.getContext('2d') as OffscreenCanvasRenderingContext2D;
     o.fillStyle = '#20c040';
@@ -1622,7 +1688,9 @@ async function codecChecks(check: (name: string, ok: boolean, detail?: string) =
     const png = new Uint8Array(await (await oc.convertToBlob({ type: 'image/png' })).arrayBuffer());
     p.push({ codec: CODEC.PNG, key: true, frameId: 1, inputSeq: 0, ptsMs: 0 }, png);
     await until(() => p.decoded >= 1, 3000);
-    const px = (cv.getContext('2d') as CanvasRenderingContext2D).getImageData(5, 5, 1, 1).data;
+    await made.settled();
+    const px = made.pixel(5, 5);
+    made.done();
     check('PNG frame decodes and draws', p.decoded === 1 && px[1]! > 150 && px[0]! < 90, `rgb ${px[0]},${px[1]},${px[2]}`);
   } catch (e) {
     check('PNG frame decodes and draws', false, String(e));
@@ -1652,10 +1720,8 @@ async function codecChecks(check: (name: string, ok: boolean, detail?: string) =
       f.close();
     }
     await enc.flush();
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
-    const p = new VideoPlayer(cv);
+    const made = testPlayer(w, h);
+    const p = made.p;
     // Feed at roughly the pace a stream arrives. Pushing everything at once overruns the decoder queue,
     // which the player (correctly) answers by dropping frames and asking for a keyframe.
     for (const [i, c] of chunks.entries()) {
@@ -1663,7 +1729,9 @@ async function codecChecks(check: (name: string, ok: boolean, detail?: string) =
       await sleep(15);
     }
     await until(() => p.decoded >= chunks.length, 4000);
-    const px = (cv.getContext('2d') as CanvasRenderingContext2D).getImageData(10, 10, 1, 1).data;
+    await made.settled();
+    const px = made.pixel(10, 10);
+    made.done();
     check(
       'H.264 from a real encoder decodes through the player (colour changes red to blue)',
       chunks.length >= 10 && p.decoded === chunks.length && px[2]! > px[0]! + 60,
@@ -1765,6 +1833,8 @@ async function runE2e(): Promise<void> {
     if (!ok) pass = false;
     lines.push(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`);
   };
+  // ?worker=1: the worker's canvas is not in the page before there is a picture (the words before a stream are under it).
+  const overlayWasHidden = overlay?.hidden;
   try {
     setMode('console', false);
     client.connect(bridgeUrl.value, bridgeToken, consoleMac, chosenQuality(), false);
@@ -1779,6 +1849,21 @@ async function runE2e(): Promise<void> {
     }
     await until(() => player.decoded >= 20, 4000);
     check('PNG video frames reach the canvas', player.decoded >= 20, `${player.decoded} decoded, ${player.dropped} dropped`);
+    if (overlay) {
+      // ?worker=1: the frames counted above were drawn by the worker, on the canvas over the stage. Is that canvas where the stage
+      // is, to the pixel, and is there a picture on it (the test double's: several colours), read back the way a screenshot reads it?
+      const a = overlay.getBoundingClientRect();
+      const b = view.getBoundingClientRect();
+      const probe = document.createElement('canvas');
+      probe.width = 64;
+      probe.height = 36;
+      const probeCtx = probe.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+      probeCtx.drawImage(overlay, 0, 0, 64, 36);
+      const colours = new Set<string>();
+      for (let x = 2; x < 64; x += 6) for (let y = 2; y < 36; y += 6) colours.add(probeCtx.getImageData(x, y, 1, 1).data.slice(0, 3).join(','));
+      const same = Math.abs(a.left - b.left) < 0.5 && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
+      check('the picture is drawn by a worker, on a canvas laid exactly over the stage that was not in the page before', player instanceof WorkerVideoPlayer && overlayWasHidden === true && !overlay.hidden && same && colours.size >= 4 && player.lastFrameAt > 0 && performance.now() - player.lastFrameAt < 1000, `${Math.round(a.width)}x${Math.round(a.height)} at ${Math.round(a.left)},${Math.round(a.top)} over ${Math.round(b.width)}x${Math.round(b.height)} at ${Math.round(b.left)},${Math.round(b.top)}, ${colours.size} colours, last frame ${(performance.now() - player.lastFrameAt).toFixed(0)} ms ago`);
+    }
     // The data channel (UDP) opens by itself next to the WebSocket, and the picture moves to it.
     await until(() => client.transport === 'udp' && client.serverStats.transport === 'udp', 6000);
     const decodedBefore = player.decoded;
@@ -1795,7 +1880,7 @@ async function runE2e(): Promise<void> {
     check('bridge saw W as stick up, left click as R2, mouse as right stick', !!last && last.ly < -30000 && last.r2 === 255 && last.rx !== 0, JSON.stringify(last));
     check('round trip time measured', client.rttMs > 0, `${client.rttMs.toFixed(1)} ms`);
     // Keep one frame the test double drew from the pad it received, so it can be looked at.
-    frame = view.toDataURL('image/png');
+    frame = picture.toDataURL('image/png');
 
     client.sendJson({ type: 'quality', preset: 'saver', fps: 15 });
     await sleep(2600);
@@ -2036,9 +2121,9 @@ async function runE2e(): Promise<void> {
     const bright = $<HTMLInputElement>('lookBrightness');
     bright.value = '120';
     bright.dispatchEvent(new Event('input'));
-    check('the picture look reaches the picture (brightness 120)', view.style.filter.includes('brightness(120%)'), view.style.filter);
+    check('the picture look reaches the picture (brightness 120)', view.style.filter.includes('brightness(120%)') && picture.style.filter.includes('brightness(120%)'), picture.style.filter);
     click('lookReset');
-    check('and goes back to nothing at all when reset', view.style.filter === 'none', view.style.filter);
+    check('and goes back to nothing at all when reset', view.style.filter === 'none' && picture.style.filter === 'none', picture.style.filter);
     click('hudOpts');
     check('the options go back to their card when the panel closes', $<HTMLElement>('optSlot').contains($<HTMLElement>('qualityPreset')) && $<HTMLElement>('optPanel').hidden);
     click('hudFeel');
@@ -2054,9 +2139,25 @@ async function runE2e(): Promise<void> {
     check('the key of an item (T, wide view) closes the menu too', $<HTMLElement>('hudMoreMenu').hidden && document.body.classList.contains('theater'));
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', bubbles: true, cancelable: true }));
     click('hudMore');
+    // The file that is saved, caught on its way out: it has to hold the console's picture (several colours), not an empty stage.
+    const savedFiles: Blob[] = [];
+    const makeUrl = URL.createObjectURL;
+    URL.createObjectURL = (o: Blob | MediaSource): string => {
+      if (o instanceof Blob) savedFiles.push(o);
+      return makeUrl.call(URL, o);
+    };
     click('hudShot');
     await until(() => toasts().includes('Screenshot'), 4000);
+    URL.createObjectURL = makeUrl;
     check('a screenshot is made and said so', toasts().includes('Screenshot saved'), toasts());
+    const shotColours = new Set<string>();
+    if (savedFiles[0]) {
+      const bitmap = await createImageBitmap(savedFiles[0]);
+      const probe = new OffscreenCanvas(64, 36).getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D;
+      probe.drawImage(bitmap, 0, 0, 64, 36);
+      for (let x = 2; x < 64; x += 6) for (let y = 2; y < 36; y += 6) shotColours.add(probe.getImageData(x, y, 1, 1).data.slice(0, 3).join(','));
+    }
+    check('and the file holds the picture that was on the screen', shotColours.size >= 4, `${shotColours.size} colours in ${savedFiles[0]?.type ?? 'no file'}`);
     check('using an item of More closes the menu', $<HTMLElement>('hudMoreMenu').hidden);
     if (typeof MediaRecorder !== 'undefined' && typeof view.captureStream === 'function') {
       click('hudRecBtn');
@@ -2154,6 +2255,10 @@ async function runE2e(): Promise<void> {
     // In full screen the guide is a bar on top, the picture below it is a little smaller, and the bar over the picture starts under the guide.
     check('in full screen the key guide is a bar above the picture, which is made a little smaller', box('keyGuide').top <= 2 && box('game').top >= box('keyGuide').bottom - 1 && box('game').bottom <= innerHeight + 1 && box('game').height < innerHeight - 20 && box('keyGuide').height < innerHeight / 4, `guide ${box('keyGuide').top}-${box('keyGuide').bottom}, picture ${box('game').top}-${box('game').bottom} of ${innerHeight}`);
     check('and what goes over the picture starts under the guide', box('hud').top >= box('keyGuide').bottom - 2 && box('hud').top <= box('keyGuide').bottom + 2, `${box('hud').top} vs ${box('keyGuide').bottom}`);
+    if (overlay) {
+      const a = overlay.getBoundingClientRect();
+      check('in full screen the worker\'s picture is still exactly over the stage', !overlay.hidden && Math.abs(a.left - box('game').left) < 0.5 && Math.abs(a.top - box('game').top) < 0.5 && Math.abs(a.width - box('game').width) < 0.5 && Math.abs(a.height - box('game').height) < 0.5, `${Math.round(a.width)}x${Math.round(a.height)} over ${Math.round(box('game').width)}x${Math.round(box('game').height)}`);
+    }
     click('hudFull');
     await sleep(400);
     check('and the same button brings the page back', document.fullscreenElement === null && !document.body.classList.contains('stage-full') && $<HTMLButtonElement>('hudFull').getAttribute('aria-pressed') === 'false');
@@ -2228,7 +2333,7 @@ async function runSnap(): Promise<void> {
   small.height = 270;
   const smallCtx = small.getContext('2d', { willReadFrequently: true })!;
   const shot = (): Uint8ClampedArray => {
-    smallCtx.drawImage(view, 0, 0, small.width, small.height);
+    smallCtx.drawImage(picture, 0, 0, small.width, small.height);
     frames.push(small.toDataURL('image/jpeg', 0.55));
     return smallCtx.getImageData(0, 0, small.width, small.height).data;
   };
@@ -2245,7 +2350,7 @@ async function runSnap(): Promise<void> {
     lines.push(`link state: ${client.state}${client.detail ? ` (${client.detail})` : ''}`);
     await until(() => player.decoded >= 45, 15000);
     lines.push(`frames decoded ${player.decoded}, dropped ${player.dropped}, received ${client.fpsIn} fps / ${client.kbpsIn} kbit/s`);
-    lines.push(`canvas ${view.width}x${view.height}`);
+    lines.push(`canvas ${picture.width}x${picture.height}${overlay ? ' (drawn by a worker)' : ''}`);
     pass = player.decoded > 0;
     const before = shot();
     // ?latency=N: from an input to the picture changing, N times. A d-pad press down, then up, and so on, on a screen
@@ -2259,7 +2364,7 @@ async function runSnap(): Promise<void> {
       probe.height = 54;
       const probeCtx = probe.getContext('2d', { willReadFrequently: true })!;
       const grab = (): Uint8ClampedArray => {
-        probeCtx.drawImage(view, 0, 0, probe.width, probe.height);
+        probeCtx.drawImage(picture, 0, 0, probe.width, probe.height);
         return probeCtx.getImageData(0, 0, probe.width, probe.height).data;
       };
       const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
@@ -2355,6 +2460,7 @@ async function runLookE2e(): Promise<void> {
     await until(() => client.state === 'ready', 5000);
     await until(() => player.decoded >= 20, 8000);
     check('connected, and the picture arrives', client.state === 'ready' && player.decoded >= 20, `${player.decoded} frames`);
+    if (overlay) check('the picture is drawn by a worker, on its own canvas over the stage', player instanceof WorkerVideoPlayer && !overlay.hidden);
     $<HTMLButtonElement>('consoleCalibrate').click();
     check('the panel started the measurement', $<HTMLButtonElement>('consoleCalibrate').disabled && !$<HTMLButtonElement>('consoleCalibrateStop').hidden);
     await until(() => win.__lastCalibration !== undefined || (!$<HTMLButtonElement>('consoleCalibrate').disabled && text('consoleCalibrateStatus') !== ''), 150000);

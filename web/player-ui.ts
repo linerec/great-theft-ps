@@ -21,6 +21,8 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const player = $<HTMLElement>('ps5Stage');
 const hudEl = $<HTMLElement>('hud');
 const canvas = stage.canvas;
+/** Where the console's picture is: the same canvas, or with ?worker=1 the one over it that a worker draws on. */
+const picture = stage.picture;
 const sound = $<HTMLInputElement>('soundToggle');
 
 const hud = new HudVisibility();
@@ -508,7 +510,7 @@ function download(blob: Blob, name: string): void {
 
 async function screenshot(): Promise<void> {
   if (!live) return;
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  const blob = await new Promise<Blob | null>((resolve) => picture.toBlob(resolve, 'image/png'));
   if (!blob) return void toast(t('Could not make the screenshot'), 'err');
   download(blob, captureName(new Date(), 'png'));
   const flash = $<HTMLElement>('shotFlash');
@@ -523,10 +525,10 @@ let clip: { recorder: MediaRecorder; chunks: Blob[]; startedAt: number; ext: str
 
 function startClip(): void {
   if (!live || clip) return;
-  if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') return void toast(t('This browser cannot record'), 'warn');
+  if (typeof MediaRecorder === 'undefined' || typeof picture.captureStream !== 'function') return void toast(t('This browser cannot record'), 'warn');
   const format = pickClipFormat((type) => MediaRecorder.isTypeSupported(type));
   if (!format) return void toast(t('This browser has no format it can record in'), 'warn');
-  const stream = canvas.captureStream(60);
+  const stream = picture.captureStream(60);
   const audio = stage.captureAudio();
   for (const track of audio?.getAudioTracks() ?? []) stream.addTrack(track);
   let recorder: MediaRecorder;
@@ -625,8 +627,12 @@ const fitSelect = $<HTMLSelectElement>('fitMode');
 function applyLook(): void {
   // Only the PS5 page: the lab's test games are drawn on the same canvas and are shown as they are.
   const on = view === 'ps5';
-  canvas.style.filter = on ? lookFilter(look) : '';
-  canvas.style.objectFit = on ? look.fit : '';
+  // The stage's canvas and, when a worker draws the picture on one of its own, that one too: the words shown when there is no
+  // picture are on the first, and must not look different from the picture they stand in for.
+  for (const c of picture === canvas ? [canvas] : [canvas, picture]) {
+    c.style.filter = on ? lookFilter(look) : '';
+    c.style.objectFit = on ? look.fit : '';
+  }
 }
 function paintLook(): void {
   fitSelect.value = look.fit;

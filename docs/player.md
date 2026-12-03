@@ -114,7 +114,8 @@ by itself when the address is opened. A web app manifest and icons make "Add to 
 | `src/engine/feel-study.ts` | the candidates, the check of a rating, the meter of the hand, what a setting does (by running the engine), the analysis |
 | `src/bridge/study-store.ts` | the file of ratings (`GET/POST/DELETE /api/study/ratings`) |
 | `tools/research/feel-report.mjs` | the analysis of a file of ratings, in the terminal |
-| `web/tester.ts` | the input; exports `stage` (canvas, mouse lock, volume, the sound as a stream) and `mouseFeel` for the player |
+| `web/tester.ts` | the input; exports `stage` (canvas, the canvas the picture is on, mouse lock, volume, the sound as a stream) and `mouseFeel` for the player |
+| `web/video-worker.ts`, `web/video-worker-host.ts`, `web/video-worker-client.ts`, `web/video-worker-protocol.ts` | `?worker=1`, a prototype: the picture decoded and drawn off the page's thread (below) |
 | `tools/preview.mjs` | `npm run preview`: the page with a pretend console (and `--accounts`), to look at and try the interface |
 | `tools/make-icons.mjs` | `npm run icons`: the PNG icons from `web/icon.svg`, drawn by headless Chrome |
 
@@ -139,3 +140,58 @@ by itself when the address is opened. A web app manifest and icons make "Add to 
 - **Not tried:** an iPhone (the covering full screen, the bar, "Add to Home Screen" with the manifest), an Android phone
   (landscape lock), a real DualSense, a clip with the sound of a real stream, the wake lock, any of it against the real
   console. The picture the checks used is the test double's.
+
+## The picture in a worker (`?worker=1`, a prototype, 2026-12-03)
+
+Off unless the address says `?worker=1`; without it nothing is different. With it the console's picture is decoded, paced and
+drawn by a worker, so that work on the page's thread (the interface, the 4 ms input step, the handlers of the connection)
+holds a frame back only on its way through. The worker runs the page's own `VideoPlayer` (`web/video-worker.ts`), so the
+decoder handling, `Playout` and `DisplayMeter` are the same code in both modes. The stage's canvas (`#game`) keeps this
+thread's 2D context for the practice games and the words shown without a picture, and a canvas with a context cannot be
+handed over, so the picture is on a second canvas laid exactly over it (`.picture-over`, made by `tester.ts`), in the page
+only while there is a picture. The page's side (`WorkerVideoPlayer`) has the fields and methods of `VideoPlayer`; frames go
+to the worker with their bytes handed over, and a note per drawn frame and the counters four times a second come back.
+
+**What was tried, all in headless Chrome 158 on a Mac, never a console and never a real display:**
+
+- `E2E_WORKER=1 npm run e2e` and `E2E_WORKER=1 npm run e2e:look`: every check of the plain runs passes with the worker (the
+  stream there is the test double's PNG frames; H.264 goes through the worker only in the 12 frame codec check), plus the
+  worker's own (the canvas is exactly over the stage, also in full screen; the saved screenshot holds the picture).
+- What reads or styles the picture works on the second canvas as it is: screenshot, clip, the look and the fit, full screen,
+  wide view, the measuring of the game, the frame captures of `?snap` and the E2E run, "Reconnecting…" over the last picture
+  (copied to the stage's canvas for that). Looked at by eye in screenshots: playing, reconnecting, full screen with "fill"
+  and a brighter look, wide view, disconnected, the practice range.
+- **Measured** with a recorded H.264 stream (1920x1080, 60 a second, 14.8 Mbit/s, made by Chrome's own encoder and played
+  back through the bridge by a link in a scratch script, WebSocket only), one minute each, the page's thread kept busy on
+  purpose. Counted from the time of each draw:
+
+  | page's thread | drawn by | frames | gaps over 33 ms | longest gap | delay in use |
+  |---|---|---|---|---|---|
+  | busy 30 ms every 100 ms | the page | 3600 | 597 | 41 ms | 27 ms |
+  | | the worker | 3587 | 4 | 35 ms | 32 ms |
+  | busy 50 ms every 200 ms | the page | 3282 | 300 (all over 2.5 frames) | 68 ms | 47 ms |
+  | | the worker | 3601 | 0 | 19 ms | 55 ms |
+  | not busy (30 s) | the page | 1800 | 0 | 19 ms | 5 ms |
+  | | the worker | 1798 | 1 | 34 ms | 11 ms |
+
+  So it does what it is for when the page is busy, and costs a little when it is not: 5 to 8 ms more delay (a frame's way
+  through the page's thread is uneven, and the pacing covers that with delay), and one doubled frame time in 30 s. The input
+  step is not helped: it runs on the page's thread and was held back the same in both (a 4 ms timer's 99th percentile 30 ms
+  under the first load, 5 ms without). With the pretend console of `npm run preview` there is no difference at all (2951
+  and 2955 frames drawn in a minute, 172 and 183 gaps over 2.5 frames): its PNG frames are drawn on arrival, not paced.
+
+**Known to be different or missing:**
+
+- What reads pixels reads the page's copy of the worker's canvas, which the browser brings over about a frame later and only
+  when the page's thread runs: the measuring of the game found 109 ms of delay with the worker and 79 ms without (one run each,
+  a 30 a second picture); a clip made while the page is busy was not looked at.
+- The counters are up to a quarter of a second old, and a refused frame or a needed key frame is known a moment later.
+- The worker loads its own copy of what `video-player.ts` imports, the Korean dictionary included (through `player-logic.ts`).
+- A worker that cannot decode (no WebCodecs in a worker) only sets `error`, which the page shows nowhere, and one that stops
+  altogether brings a toast; in neither case does the page go back to drawing the picture itself. A browser that cannot hand a
+  canvas over at all is told so and uses the page's player. None of the three was seen in a browser (Chrome can do all of it).
+
+**Before it could be the default:** a real console and a real display (a busy page in a window, a phone); Safari and Firefox;
+the frames arriving in the worker themselves (the WebSocket, and the data channel where it can be handed over), which would
+take the page's thread out of the picture's way altogether and give the extra delay back; going back to the page's player
+when the worker fails; the data channel, which was not measured.

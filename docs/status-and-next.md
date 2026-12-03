@@ -496,4 +496,10 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
     Looked at and left: the update's last "is anybody playing" and the
     swap are not one step (a fraction of a second per push, and it would cost a connection that had only just begun).
 12. Decoding and drawing in a worker (`OffscreenCanvas`), so that the page's own work cannot hold the picture or the 4 ms input
-    step back. Large.
+    step back. Large. **A prototype is in, behind `?worker=1`** (`docs/player.md`, "The picture in a worker"): in headless
+    Chrome with a recorded 1080p60 H.264 stream and the page's thread kept busy for 30 ms every 100 ms, 4 standstills of two
+    frame times in a minute where the page's own player had 597, for 5 ms more delay; no gain for the input step (it stays
+    on the page's thread) and none with the pretend console's PNG frames. Not tried on a console, a real display, or any
+    browser but Chrome. Found on the way: the page's count of hitches takes the time the browser gives an animation
+    callback, which in headless Chrome does not move when the page's thread was busy, so those standstills are not counted
+    (0 hitches reported for the 597 above); PNG frames are not counted at all; `VideoPlayer.error` is shown nowhere.

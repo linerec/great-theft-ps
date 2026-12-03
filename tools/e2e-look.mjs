@@ -3,7 +3,7 @@
 // End-to-end check, in a REAL browser, of the page's measuring of a game's response to the right stick
 // (web/calibrate-console.ts): the bridge has a made-up game behind it (test/support/game-link.ts) whose camera turns by a
 // known table; headless Chrome opens the page, presses the panel's button, and what it found is compared with the truth.
-// Needs Chrome or Edge; run with `npm run e2e:look`. Takes about a minute.
+// Needs Chrome or Edge; run with `npm run e2e:look`. Takes about a minute. `E2E_WORKER=1` measures the picture a worker draws.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -15,6 +15,7 @@ import { GameLink } from '../test/support/game-link.ts';
 import { flickRate } from '../test/support/lookworld.ts';
 import { rateAt } from '../src/engine/calibration.ts';
 import { startBridge } from '../src/bridge/server.ts';
+import { e2ePageUrl, workerAsked, workerDrew } from './e2e-url.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const candidates = [
@@ -38,7 +39,7 @@ let resolveReport;
 const reported = new Promise((r) => (resolveReport = r));
 const bridge = await startBridge({ host: '127.0.0.1', port: 0, root, createLink: () => (link = new GameLink(game)), onE2eReport: (r) => resolveReport(r) });
 const profileDir = mkdtempSync(path.join(tmpdir(), 'gtp-e2e-look-'));
-const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${profileDir}`, `${bridge.url}?e2e=look`], { stdio: 'ignore', windowsHide: true });
+const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${profileDir}`, e2ePageUrl(bridge.url, 'e2e=look')], { stdio: 'ignore', windowsHide: true });
 
 let exitCode = 1;
 try {
@@ -48,6 +49,7 @@ try {
   const check = (name, ok, detail = '') => lines.push(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`);
   const r = report.result;
   let good = report.pass && !!r;
+  if (workerAsked()) check('this run was the worker\'s: the page says its picture was drawn by one', workerDrew(report.lines));
   if (r) {
     const near = (a, b, rel, abs) => Math.abs(a - b) <= rel * b + abs;
     check('the scale came from a full turn of the camera', r.scaleSource === 'turn', `${r.pxPerDeg?.toFixed(2)} px/deg, ${r.scaleSource}`);

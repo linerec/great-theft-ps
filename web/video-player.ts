@@ -47,8 +47,8 @@ export class VideoPlayer {
   /** What went on the screen, for the page's readout and the bridge's measurements. */
   readonly meter = new DisplayMeter();
 
-  #canvas: HTMLCanvasElement;
-  #ctx: CanvasRenderingContext2D;
+  #canvas: HTMLCanvasElement | OffscreenCanvas;
+  #ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   #decoder: VideoDecoder | null = null;
   #codec = '';
   #waitKey = true;
@@ -66,10 +66,11 @@ export class VideoPlayer {
   /** The last time stamp given to the decoder: each frame gets one of its own (see frameStampUs). */
   #lastStampUs = -1;
 
-  constructor(canvas: HTMLCanvasElement) {
+  /** The canvas is the page's, or one a page handed to a worker (web/video-worker.ts runs this same class there). */
+  constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
     this.#canvas = canvas;
     // The picture covers the whole canvas and nothing shows through it: saying so spares the browser the blending.
-    this.#ctx = canvas.getContext('2d', { alpha: false }) as CanvasRenderingContext2D;
+    this.#ctx = canvas.getContext('2d', { alpha: false }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   }
 
   /** Change how frames are paced. Takes effect at once; what is waiting is shown on the next refresh. */

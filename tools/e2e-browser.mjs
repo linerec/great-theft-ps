@@ -3,6 +3,7 @@
 // End-to-end check in a REAL browser: starts the bridge with a test double for the console (test/support/fake-link.ts), opens headless Chrome on the
 // console page, lets the page drive keyboard/mouse input, and waits for the page's report. Also checks what the
 // simulated console itself received (the server-side truth). Needs Chrome or Edge; run with `npm run e2e`.
+// `E2E_WORKER=1 npm run e2e` runs the same checks with the picture decoded and drawn by a worker (the page's ?worker=1).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +15,7 @@ import { startBridge } from '../src/bridge/server.ts';
 import { ConsoleStore } from '../src/console/store.ts';
 import { StudyStore } from '../src/bridge/study-store.ts';
 import { SettingsStore } from '../src/bridge/settings-store.ts';
+import { e2ePageUrl, workerAsked, workerDrew } from './e2e-url.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const candidates = [
@@ -81,7 +83,7 @@ const bridge = await startBridge({
 });
 
 const profileDir = mkdtempSync(path.join(tmpdir(), 'gtp-e2e-'));
-const url = `${bridge.url}?e2e=1`; // the PS5 page is the default view
+const url = e2ePageUrl(bridge.url, 'e2e=1'); // the PS5 page is the default view
 const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', `--user-data-dir=${profileDir}`, url], { stdio: 'ignore', windowsHide: true });
 
 let exitCode = 1;
@@ -107,7 +109,10 @@ try {
   // The page scored #01 (7), then #02 with a mark (4), took that back, and scored #02 again (9): the server has the two that count.
   const studyOk = kept.length === 2 && kept[0].rating.preset === 'r1-01' && kept[0].rating.score === 7 && kept[1].rating.preset === 'r1-02' && kept[1].rating.score === 9 && kept[1].rating.flags.stop === undefined;
   console.log(`${studyOk ? 'ok  ' : 'FAIL'} the server kept the scores of the study (${kept.map((k) => `${k.rating.preset}:${k.rating.score}`).join(', ')})`);
-  exitCode = report.pass && serverOk && registerOk && studyOk ? 0 : 1;
+  // Asked for the worker: a page that drew the picture itself all the same (the flag lost on the way) must not pass as the worker's run.
+  const workerOk = !workerAsked() || workerDrew(report.lines);
+  if (workerAsked()) console.log(`${workerOk ? 'ok  ' : 'FAIL'} this run was the worker's: the page says its picture was drawn by one`);
+  exitCode = report.pass && serverOk && registerOk && studyOk && workerOk ? 0 : 1;
   console.log(exitCode === 0 ? '\nE2E PASS' : '\nE2E FAIL');
 } catch (e) {
   console.error(String(e.message ?? e));
