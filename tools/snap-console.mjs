@@ -32,6 +32,7 @@ import { Handover } from '../src/bridge/handover.ts';
 import { LINK_PROFILES, parseLinkSim } from '../src/bridge/linksim.ts';
 import { Ps5Link, StreamResearch } from '../src/bridge/ps5-link.ts';
 import { startBridge } from '../src/bridge/server.ts';
+import { locateConsole } from '../src/console/locate.ts';
 import { ConsoleStore, defaultStorePath } from '../src/console/store.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -76,7 +77,8 @@ const bridge = await startBridge({
   host: '127.0.0.1', port: 0, root, store, research,
   ...(linkSim ? { linkSim } : {}),
   log: (l) => lines.push(l),
-  createLink: () => new Ps5Link({ store, research, handover, log: (l) => lines.push(l) }),
+  // As the bridge does: a console whose address changed since it was registered is searched for on the network.
+  createLink: () => new Ps5Link({ store, research, handover, log: (l) => lines.push(l), locate: (rec) => locateConsole(rec) }),
   onE2eReport: (r) => resolveReport(r),
 });
 

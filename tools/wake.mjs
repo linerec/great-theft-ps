@@ -9,6 +9,7 @@
 // console must allow it in its rest-mode settings ("Enable Turning on PS5 from Network"). Nothing secret is printed: the
 // key stays in memory and only the number of seconds the console took is shown.
 
+import { locateConsole } from '../src/console/locate.ts';
 import { ConsoleStore, defaultStorePath } from '../src/console/store.ts';
 import { probePresence, wakeConsole } from '../src/console/wake.ts';
 
@@ -29,6 +30,13 @@ const record = store.get(chosen.mac);
 const name = chosen.nickname || 'PS5';
 const SAYS = { ready: 'is on (ready)', standby: 'is in rest mode (standby)', absent: 'does not answer' };
 
+// A router may have given the console another address since it was registered: find it by its id first, as the bridge does.
+const where = await locateConsole({ mac: record.mac, host: record.host }).catch(() => ({ result: 'absent' }));
+if (where.result === 'moved') {
+  store.setHost(record.mac, where.host);
+  record.host = where.host;
+  console.log(`${name} is at another address than the one it was registered with; the registration follows it.`);
+}
 const before = await probePresence(record.host);
 console.log(`${name} ${SAYS[before]}.`);
 if (argv.includes('--check')) process.exit(before === 'absent' ? 1 : 0);
