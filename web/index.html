@@ -270,14 +270,21 @@
                 <label><span data-i18n>Sensitivity</span> <output id="q_sens"></output>
                   <input id="qSens" type="range" min="0.005" max="0.3" step="0.001">
                 </label>
-                <div class="ctabs" role="tablist" data-tabs="feel" data-i18n-attr="aria-label" aria-label="Mouse feel">
-                  <button type="button" role="tab" aria-controls="feelTabPresets" data-i18n>Presets</button>
+                <!-- The starting points stay in sight whichever tab is open: the feel is what is changed most. -->
+                <div id="feelPresets" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Pick a feel"></div>
+                <p id="feelHint" class="muted small"></p>
+                <div class="ctabs" role="tablist" data-tabs="feel2" data-i18n-attr="aria-label" aria-label="Mouse feel">
                   <button type="button" role="tab" aria-controls="feelTabFine" data-i18n>Fine-tune</button>
                   <button type="button" role="tab" aria-controls="feelTabKeys" data-i18n>Keyboard</button>
                 </div>
-                <div id="feelTabPresets" class="feel" role="tabpanel">
-                  <div id="feelPresets" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Pick a feel"></div>
-                  <p id="feelHint" class="muted small"></p>
+                <!-- Which key layout is in use: the one for GTA VI, the general one, or the person's own, made here (player-ui.ts). -->
+                <div id="feelTabKeys" class="feel" role="tabpanel" hidden>
+                  <div id="keyStyles" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Pick a key layout"></div>
+                  <p id="keyStyleHint" class="muted small"></p>
+                  <div id="keyStyleEditor" class="keymap" hidden></div>
+                  <p id="keyStyleSaved" class="muted small"></p>
+                </div>
+                <div id="feelTabFine" class="feel" role="tabpanel">
                   <div class="feel-delay">
                     <div class="feel-delay-head"><span data-i18n>Screen delay</span><output id="q_delay">-</output></div>
                     <div id="feelDelay" class="seg" role="group" data-i18n-attr="aria-label" aria-label="How the picture is shown">
@@ -287,15 +294,6 @@
                     </div>
                     <p class="muted small" data-i18n>Aiming is the most sensitive to delay. If the picture sometimes hitches, go up one step.</p>
                   </div>
-                </div>
-                <!-- Which key layout is in use: the one for GTA VI, the general one, or the person's own, made here (player-ui.ts). -->
-                <div id="feelTabKeys" class="feel" role="tabpanel" hidden>
-                  <div id="keyStyles" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Pick a key layout"></div>
-                  <p id="keyStyleHint" class="muted small"></p>
-                  <div id="keyStyleEditor" class="keymap" hidden></div>
-                  <p id="keyStyleSaved" class="muted small"></p>
-                </div>
-                <div id="feelTabFine" class="feel" role="tabpanel" hidden>
                   <label data-i18n-attr="title" title="Higher values make movement smoother but slower to follow."><span data-i18n>Smoothness (ms)</span> <output id="q_smooth"></output>
                     <input id="qSmooth" type="range" min="0" max="60" step="1">
                   </label>

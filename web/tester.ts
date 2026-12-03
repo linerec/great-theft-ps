@@ -1883,9 +1883,10 @@ async function runE2e(): Promise<void> {
     check('the mouse feel is in its card beside the picture while its panel is closed', $<HTMLElement>('feelSlot').contains($<HTMLElement>('qSens')));
     const tab = (pane: string): HTMLButtonElement => document.querySelector<HTMLButtonElement>(`[role="tab"][aria-controls="${pane}"]`)!;
     tab('feelTabFine').click();
-    check('the "Fine-tune" tab shows the sliders and hides the presets', !$<HTMLElement>('feelTabFine').hidden && $<HTMLElement>('feelTabPresets').hidden && tab('feelTabFine').getAttribute('aria-selected') === 'true');
-    tab('feelTabPresets').click();
-    check('and "Presets" the other way round', $<HTMLElement>('feelTabFine').hidden && !$<HTMLElement>('feelTabPresets').hidden);
+    check('the "Fine-tune" tab shows the sliders and the screen delay', !$<HTMLElement>('feelTabFine').hidden && $<HTMLElement>('feelTabKeys').hidden && tab('feelTabFine').getAttribute('aria-selected') === 'true' && $<HTMLElement>('feelTabFine').contains($<HTMLElement>('feelDelay')));
+    tab('feelTabKeys').click();
+    check('the starting points stay in view on the other tab too, outside both', $<HTMLElement>('feelTabFine').hidden && !$<HTMLElement>('feelTabKeys').hidden && !$<HTMLElement>('feelPresets').closest('[role="tabpanel"]') && $<HTMLElement>('feelPresets').getBoundingClientRect().height > 0);
+    tab('feelTabFine').click();
     tab('sideTabRoute').click();
     check('the PS5 card shows one part at a time: the route', !$<HTMLElement>('sideTabRoute').hidden && $<HTMLElement>('sideTabConsole').hidden && $<HTMLElement>('sideTabOpts').hidden);
     tab('sideTabConsole').click();
@@ -2045,7 +2046,7 @@ async function runE2e(): Promise<void> {
     const sensKept = profile.mouse.degPerCount;
     $<HTMLElement>('keyStyles').querySelector<HTMLButtonElement>('[data-style="gta6"]')!.click();
     await sleep(80);
-    check('the keyboard tab switches to the layout for GTA VI, and leaves the mouse alone', !$<HTMLElement>('feelTabKeys').hidden && $<HTMLElement>('feelTabPresets').hidden && styleNow() === 'gta6' && profile.layers[0]!.bindings.KeyQ === 'btn:r1' && profile.mouse.degPerCount === sensKept && $<HTMLElement>('keyStyleEditor').hidden, `${styleNow()} ${profile.layers[0]!.bindings.KeyQ}`);
+    check('the keyboard tab switches to the layout for GTA VI, and leaves the mouse alone', !$<HTMLElement>('feelTabKeys').hidden && $<HTMLElement>('feelTabFine').hidden && styleNow() === 'gta6' && profile.layers[0]!.bindings.KeyQ === 'btn:r1' && profile.mouse.degPerCount === sensKept && $<HTMLElement>('keyStyleEditor').hidden, `${styleNow()} ${profile.layers[0]!.bindings.KeyQ}`);
     const r2Keys = (): string => $<HTMLElement>('keyGuideList').querySelector('[data-pad="r2"] span')?.textContent ?? '';
     const r2OnFoot = r2Keys();
     engine.keyDown('KeyF');
@@ -2067,8 +2068,8 @@ async function runE2e(): Promise<void> {
     check('the choice is kept with the account, and the panel says so', keptOnServer?.profile.layers[0]?.bindings.KeyQ === 'btn:r1' && /account/.test($<HTMLElement>('keyStyleSaved').textContent ?? ''), $<HTMLElement>('keyStyleSaved').textContent ?? '');
     $<HTMLElement>('keyStyles').querySelector<HTMLButtonElement>('[data-style="default"]')!.click();
     await sleep(80);
-    feelTab('feelTabPresets');
-    check('"Default" puts the general layout back, and the first tab is the mouse feel again', styleOf(profile) === 'default' && !$<HTMLElement>('feelTabPresets').hidden && $<HTMLElement>('feelTabKeys').hidden);
+    feelTab('feelTabFine');
+    check('"Default" puts the general layout back, and the first tab is the mouse feel again', styleOf(profile) === 'default' && !$<HTMLElement>('feelTabFine').hidden && $<HTMLElement>('feelTabKeys').hidden);
     // The key guide: under the picture, and what goes over the picture keeps off it.
     const box = (id: string): DOMRect => $<HTMLElement>(id).getBoundingClientRect();
     await sleep(100);

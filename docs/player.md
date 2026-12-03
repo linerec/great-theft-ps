@@ -9,7 +9,7 @@ What the page does around the picture, where it lives, and how far each part has
 reason is written in words and the button says "Reconnect". Beside it are two cards. The first has three tabs: my PS5 (the
 list of consoles and the steps), the connection options, and the route. The second is the mouse feel (below), so that it can be
 changed with the game in view; it has the sensitivity on top and two tabs, the presets (with the picture delay) and fine-tune
-(the sliders and the measuring of the game). The tab chosen last is remembered (`gtp.tab.side`, `gtp.tab.feel`).
+(the sliders and the measuring of the game). The tab chosen last is remembered (`gtp.tab.side`, `gtp.tab.feel2`).
 
 **While it plays.** Over the picture, shown when the mouse moves and gone after about three seconds of quiet:
 
