@@ -155,6 +155,13 @@ export function decodePong(buf: Uint8Array): { clientTime: number; bridgeTime: n
 const PART_HEADER = 9;
 /** What one piece may carry so that, with PART's header, it fits one SCTP message (rtc/sctp.ts MAX_SCTP_MESSAGE). */
 export const PART_PAYLOAD = 1100;
+// Retrying a lost video piece avoids breaking every picture until the next key frame, which costs about 0.9 s.
+export const RTC_VIDEO_LIFETIME_MS = 400;
+// The sender's final retry may still be in flight when its lifetime ends.
+const PART_DELIVERY_MARGIN_MS = 50;
+// Allow bursts of large pictures without retaining an unbounded stream on a bad link.
+const MAX_PART_MESSAGES = 64;
+const MAX_PART_BYTES = 8 * 1024 * 1024;
 
 /** Cut a message (a VIDEO message) into pieces that fit one datagram each. */
 export function encodeParts(message: Uint8Array, messageNo: number, payload = PART_PAYLOAD): Uint8Array[] {
@@ -179,7 +186,8 @@ export function encodeParts(message: Uint8Array, messageNo: number, payload = PA
  * Puts the pieces of PART messages back together and hands the whole messages over in the order they were numbered,
  * because a picture can only be decoded in order. A message that is not whole is waited for while the bridge may
  * still be sending its lost pieces again; once a later one is whole and `waitMs` has passed, it is given up and
- * reported, so that the player can wait for the next key frame instead of decoding a broken picture.
+ * reported, so that the player can wait for the next key frame instead of decoding a broken picture. A complete
+ * video key frame replaces all older pictures without a loss report, because it already recovers the picture.
  */
 export class PartAssembler {
   /** Whole messages, in order. */
@@ -192,10 +200,11 @@ export class PartAssembler {
   #next: number | null = 0;
   #pending = new Map<number, { parts: Array<Uint8Array | undefined>; got: number; size: number }>();
   #done = new Map<number, Uint8Array>();
-  /** Since when a later message is whole while #next is not. */
-  #blockedSince = 0;
+  #bytes = 0;
+  // Start at the first sign of a gap, so later messages cannot extend the sender's retry window.
+  #blockedSince: number | null = null;
 
-  constructor(waitMs = 600) {
+  constructor(waitMs = RTC_VIDEO_LIFETIME_MS + PART_DELIVERY_MARGIN_MS) {
     this.#waitMs = waitMs;
   }
 
@@ -224,6 +233,7 @@ export class PartAssembler {
     p.parts[index] = piece;
     p.got++;
     p.size += piece.length;
+    this.#bytes += piece.length;
     if (p.got === count) {
       const whole = new Uint8Array(p.size);
       let at = 0;
@@ -233,6 +243,10 @@ export class PartAssembler {
       }
       this.#pending.delete(no);
       this.#done.set(no, whole);
+      if (whole.length >= VIDEO_HEADER && whole[0] === MSG.VIDEO && (whole[2]! & 1) === 1) {
+        // Reporting these obsolete pictures as lost would ask the console for another key frame.
+        this.#skipTo(no, false);
+      }
     }
     this.#flush(now);
   }
@@ -246,7 +260,30 @@ export class PartAssembler {
     this.#next = no;
     this.#pending.clear();
     this.#done.clear();
-    this.#blockedSince = 0;
+    this.#bytes = 0;
+    this.#blockedSince = null;
+  }
+
+  #skipTo(no: number, report = true): void {
+    const skipped = (no - this.#next!) >>> 0;
+    for (const [k, p] of this.#pending) {
+      if (((k - no) | 0) < 0) {
+        this.#pending.delete(k);
+        this.#bytes -= p.size;
+      }
+    }
+    for (const [k, whole] of this.#done) {
+      if (((k - no) | 0) < 0) {
+        this.#done.delete(k);
+        this.#bytes -= whole.length;
+      }
+    }
+    this.#next = no;
+    this.#blockedSince = null;
+    if (report && skipped > 0) {
+      this.lost += skipped;
+      this.onLost(skipped);
+    }
   }
 
   #flush(now: number): void {
@@ -255,23 +292,26 @@ export class PartAssembler {
       const whole = this.#done.get(this.#next);
       if (whole) {
         this.#done.delete(this.#next);
+        this.#bytes -= whole.length;
         this.#next = (this.#next + 1) >>> 0;
-        this.#blockedSince = 0;
+        this.#blockedSince = null;
         this.onMessage(whole);
         continue;
       }
-      if (this.#done.size === 0) return;
-      if (this.#blockedSince === 0) this.#blockedSince = now;
-      if (now - this.#blockedSince < this.#waitMs) return;
+      if (this.#pending.size + this.#done.size > MAX_PART_MESSAGES || this.#bytes > MAX_PART_BYTES) {
+        // Count partial and whole messages together, even if no later picture has become whole yet.
+        let oldest = -1;
+        for (const k of [...this.#pending.keys(), ...this.#done.keys()]) if (oldest < 0 || ((k - oldest) | 0) < 0) oldest = k;
+        this.#skipTo((oldest + 1) >>> 0);
+        continue;
+      }
+      if (this.#pending.size === 0 && this.#done.size === 0) return;
+      if (this.#blockedSince === null) this.#blockedSince = now;
+      if (this.#done.size === 0 || now - this.#blockedSince < this.#waitMs) return;
       // Give up everything before the oldest whole message.
       let oldest = -1;
       for (const k of this.#done.keys()) if (oldest < 0 || ((k - oldest) | 0) < 0) oldest = k;
-      const skipped = (oldest - this.#next) >>> 0;
-      for (let k = this.#next; k !== oldest; k = (k + 1) >>> 0) this.#pending.delete(k);
-      this.#next = oldest;
-      this.#blockedSince = 0;
-      this.lost += skipped;
-      this.onLost(skipped);
+      this.#skipTo(oldest);
     }
   }
 }

@@ -23,7 +23,7 @@ import type { AddressInfo } from 'node:net';
 import { emptyPadState, type VirtualPadState } from '../engine/types.ts';
 import { langOf, translate } from '../i18n/index.ts';
 import type { ConsoleLink } from './console-link.ts';
-import { decodePad, decodePing, encodeAudio, encodeParts, encodePong, encodeSound, encodeVideo, isNeutral, MSG, type ClientControl } from './protocol.ts';
+import { decodePad, decodePing, encodeAudio, encodeParts, encodePong, encodeSound, encodeVideo, isNeutral, MSG, RTC_VIDEO_LIFETIME_MS, type ClientControl } from './protocol.ts';
 import { RtcPeer } from './rtc/peer.ts';
 import { rtcPlace } from './rtc/addresses.ts';
 import { DEFAULT_QUALITY, parseQuality, type QualityRequest } from './quality.ts';
@@ -49,10 +49,7 @@ const SILENCE_MS = 2000;
 const BACKPRESSURE_BYTES = 1_500_000;
 const MAX_PADS_PER_SECOND = 2000;
 const USAGE_FLUSH_SECONDS = 5;
-// How long a lost piece may still be sent again over the data channel. A piece of the picture is worth waiting for a
-// while: without it every frame up to the next key frame is lost, and a key frame costs about 0.9 s (see
-// docs/stream-research.md). Sound is played in turn and a late frame is concealed anyway. A pong is a measurement.
-const RTC_VIDEO_LIFETIME_MS = 400;
+// Sound is played in turn and a late frame is concealed anyway, so it gets a shorter lifetime than video.
 const RTC_SOUND_LIFETIME_MS = 40;
 
 /** One more address the same bridge answers on, with its own token, TLS and trusted names (see BridgeOptions.also). */

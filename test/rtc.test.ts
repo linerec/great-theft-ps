@@ -14,7 +14,7 @@ import { buildAnswer, parseOffer } from '../src/bridge/rtc/peer.ts';
 import { rtcPlace } from '../src/bridge/rtc/addresses.ts';
 import { crc32c, MAX_SCTP_MESSAGE, SctpAssociation } from '../src/bridge/rtc/sctp.ts';
 import { bindingSuccess, checkIntegrity, isStun, parseStun, readCheck } from '../src/bridge/rtc/stun.ts';
-import { decodeAudio, encodeAudio, encodeParts, encodeSound, MSG, PART_PAYLOAD, PartAssembler, SoundOrder } from '../src/bridge/protocol.ts';
+import { CODEC, decodeAudio, encodeAudio, encodeParts, encodePong, encodeSound, encodeVideo, MSG, PART_PAYLOAD, PartAssembler, RTC_VIDEO_LIFETIME_MS, SoundOrder } from '../src/bridge/protocol.ts';
 
 // RFC 5769 2.1: a Binding request with USERNAME "evtj:h6vY", made with the password "VOkJxbRl1RmTxUk/WvJxBt".
 const RFC5769_REQUEST = Buffer.from(
@@ -306,8 +306,10 @@ describe('SCTP for the picture', () => {
   });
 });
 
+const message = (n: number, size: number): Uint8Array => Uint8Array.from({ length: size }, (_, i) => (i + n) & 0xff);
+const video = (frameId: number, key = false, size = 4): Uint8Array => encodeVideo({ codec: CODEC.H264, key, frameId, inputSeq: 0, ptsMs: frameId }, message(frameId, size));
+
 describe('a picture in pieces', () => {
-  const message = (n: number, size: number): Uint8Array => Uint8Array.from({ length: size }, (_, i) => (i + n) & 0xff);
 
   it('cuts a message into pieces that fit a datagram and puts them back together in order, whatever order they come in', () => {
     const a = new PartAssembler(600);
@@ -400,6 +402,138 @@ describe('sound reordered over the data channel', () => {
     assert.deepEqual(s.push(sound(0xffff), 20), [encodeAudio(Uint8Array.of(0xff)), encodeAudio(Uint8Array.of(0))]);
     assert.deepEqual(s.push(sound(100), 30), []);
     assert.deepEqual(s.tick(70).map((m) => decodeAudio(m)!.lost), [true, true, true, true, true, false]);
+  });
+});
+
+describe('a picture in pieces: key frames, the wait and the bounds', () => {
+  it('hands over a complete key frame at once without asking for another, discarding older pictures and keeping newer ones', () => {
+    for (const completeAt of [50, 1000]) {
+      const a = new PartAssembler();
+      const out: Uint8Array[] = [];
+      const lost: number[] = [];
+      a.onMessage = (m) => out.push(m);
+      a.onLost = (n) => lost.push(n);
+      const older = encodeParts(video(0, false, PART_PAYLOAD), 0);
+      const key = video(2, true, PART_PAYLOAD);
+      const recovery = encodeParts(key, 2);
+      const newer = video(3);
+      const last = video(4, false, PART_PAYLOAD);
+      const later = encodeParts(last, 4);
+      a.push(older[0]!, 0);
+      a.push(encodeParts(video(1), 1)[0]!, 10);
+      a.push(encodeParts(newer, 3)[0]!, 20);
+      a.push(later[0]!, 30);
+      a.push(recovery[0]!, 40);
+      assert.equal(out.length, 0, 'the key frame is still missing a piece');
+      a.push(recovery[1]!, completeAt);
+      assert.deepEqual(out, [key, newer]);
+      assert.deepEqual(lost, [], 'the key frame is already the recovery, even if the older gap has expired');
+      a.push(later[1]!, completeAt + 10);
+      a.push(older[1]!, completeAt + 20);
+      a.push(encodeParts(video(1), 1)[0]!, completeAt + 30);
+      a.push(recovery[1]!, completeAt + 40);
+      a.tick(completeAt + 1000);
+      assert.deepEqual(out, [key, newer, last]);
+      assert.deepEqual(lost, []);
+      assert.equal(a.lost, 0);
+    }
+  });
+
+  it('only treats a whole VIDEO message with the key flag as recovery', () => {
+    const key = video(2, true);
+    for (const other of [video(1), encodeAudio(Uint8Array.of(1)), encodeSound(256, encodeAudio(Uint8Array.of(1))), encodePong(1, 2), key.subarray(0, 3)]) {
+      const a = new PartAssembler();
+      const out: Uint8Array[] = [];
+      let lost = 0;
+      a.onMessage = (m) => out.push(m);
+      a.onLost = (n) => (lost += n);
+      a.push(encodeParts(other, 1)[0]!, 0);
+      assert.deepEqual(out, [], 'a non-key message still waits for the missing picture');
+      a.push(encodeParts(key, 2)[0]!, 1);
+      assert.deepEqual(out, [key]);
+      a.tick(1000);
+      assert.equal(lost, 0);
+    }
+  });
+
+  it('waits only the sender lifetime plus a delivery margin, starting when a gap is first seen even at time zero', () => {
+    const deadline = RTC_VIDEO_LIFETIME_MS + 50;
+    for (const hasPiece of [false, true]) {
+      const a = new PartAssembler();
+      const out: Uint8Array[] = [];
+      let lost = 0;
+      a.onMessage = (m) => out.push(m);
+      a.onLost = (n) => (lost += n);
+      const missing = encodeParts(video(0, false, PART_PAYLOAD), 0);
+      const next = video(1);
+      if (hasPiece) a.push(missing[0]!, 0);
+      a.push(encodeParts(next, 1)[0]!, hasPiece ? 100 : 0);
+      a.tick(deadline - 1);
+      assert.deepEqual(out, [], 'the sender may still have a copy in flight');
+      a.tick(deadline);
+      assert.deepEqual(out, [next]);
+      assert.equal(lost, 1);
+      assert.equal(a.lost, 1);
+      for (const part of missing) a.push(part, deadline + 1);
+      assert.deepEqual(out, [next], 'late pieces cannot bring back a picture that was given up');
+    }
+  });
+
+  it('bounds the number of incomplete and held complete messages by dropping the oldest picture', () => {
+    const a = new PartAssembler(10_000);
+    const out: Uint8Array[] = [];
+    const lost: number[] = [];
+    a.onMessage = (m) => out.push(m);
+    a.onLost = (n) => lost.push(n);
+    const older = encodeParts(message(0, 2), 0, 1);
+    const held = message(1, 2);
+    a.push(encodeParts(held, 1)[0]!, 0);
+    a.push(older[0]!, 1);
+    for (let n = 2; n < 64; n++) a.push(encodeParts(message(n, 2), n, 1)[0]!, 1);
+    assert.deepEqual(lost, [], '64 messages still fit');
+    a.push(encodeParts(message(64, 2), 64, 1)[0]!, 1);
+    assert.deepEqual(lost, [1]);
+    assert.deepEqual(out, [held], 'the oldest picture is dropped even though a later one arrived first');
+    a.push(older[1]!, 2);
+    const next = message(2, 2);
+    a.push(encodeParts(next, 2, 1)[1]!, 2);
+    assert.deepEqual(out, [held, next]);
+  });
+
+  it('bounds retained bytes across incomplete and held complete messages, even before their timeout', () => {
+    const a = new PartAssembler(10_000);
+    const out: Uint8Array[] = [];
+    const lost: number[] = [];
+    a.onMessage = (m) => out.push(m);
+    a.onLost = (n) => lost.push(n);
+    const messages = Array.from({ length: 5 }, (_, n) => new Uint8Array(2 * 1024 * 1024).fill(n));
+    const parts = messages.map((m, n) => encodeParts(m, n));
+    for (let n = 0; n < parts.length; n++) {
+      const received = n === 1 ? parts[n]! : parts[n]!.slice(0, -1);
+      for (const part of received) a.push(part, 1);
+      if (n === 3) assert.deepEqual(lost, [], 'less than 8 MiB still fits');
+    }
+    assert.deepEqual(lost, [1]);
+    assert.deepEqual(out, [messages[1]], 'the oldest partial picture is dropped and the next whole one is released');
+    a.push(parts[0]!.at(-1)!, 2);
+    a.push(parts[2]!.at(-1)!, 2);
+    assert.deepEqual(out, [messages[1], messages[2]]);
+    assert.deepEqual(lost, [1], 'released bytes no longer use the budget');
+  });
+
+  it('also limits a run in which no picture ever becomes whole', () => {
+    const a = new PartAssembler();
+    const out: Uint8Array[] = [];
+    const lost: number[] = [];
+    a.onMessage = (m) => out.push(m);
+    a.onLost = (n) => lost.push(n);
+    for (let n = 0; n <= 64; n++) a.push(encodeParts(message(n, 2), n, 1)[0]!, 1);
+    assert.deepEqual(lost, [1]);
+    a.push(encodeParts(message(0, 2), 0, 1)[1]!, 2);
+    assert.deepEqual(out, []);
+    const next = message(1, 2);
+    a.push(encodeParts(next, 1, 1)[1]!, 2);
+    assert.deepEqual(out, [next]);
   });
 });
 
