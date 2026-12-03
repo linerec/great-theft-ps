@@ -95,8 +95,6 @@ export const KO_PAGE: Record<string, string> = {
   'Connection route': '접속 경로',
   'Show all routes': '모든 경로 보기',
   'Key layout': '키 배치',
-  'Click the screen to lock the mouse; the keyboard and mouse are then sent to the PS5 (Esc to release). <kbd>F</kbd> full screen, <kbd>?</kbd> shortcut help.': '화면을 클릭하면 마우스가 잠기고, 키보드와 마우스가 PS5로 전달됩니다 (Esc로 해제). <kbd>F</kbd> 전체 화면, <kbd>?</kbd> 단축키 도움말.',
-  'To change it, go to <b>Settings → Input mapping</b>. You can save a separate one for each game under its own name.': '바꾸려면 <b>설정 → 입력 매핑</b>. 게임마다 다른 이름으로 저장해 둘 수 있습니다.',
   'Connect': '연결',
   'Test games that let you see with your own eyes how a keyboard and mouse turn into a virtual pad. The game only receives pad values.': '키보드와 마우스가 가상 패드로 바뀌는 모습을 눈으로 확인하는 테스트 게임입니다. 게임은 패드 값만 받습니다.',
   'First-person FPS (simple raycasting)': '1인칭 FPS (간단한 레이캐스팅)',

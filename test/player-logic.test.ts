@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, describeClosed, formatClock, HudVisibility, initialOf, lookFilter, pickClipFormat, QUALITY_TEXT, rateConnection, readLook, Series, timeLeft, warningsCrossed, warningText,
+  captureName, DEFAULT_LOOK, describeClosed, formatClock, HudVisibility, initialOf, lookFilter, pickClipFormat, QUALITY_TEXT, rateConnection, readLook, Series, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -230,5 +230,23 @@ describe('timeLeft', () => {
   it('never goes below zero, and has no number where there is no limit', () => {
     assert.equal(timeLeft({ ...base, now: 9_999_999, streaming: true }), 0);
     assert.equal(timeLeft({ remaining: null, heardAt: 0, now: 5, streaming: true }), null);
+  });
+});
+
+describe('the setup steps', () => {
+  const states = (o: Parameters<typeof setupSteps>[0]): string => setupSteps(o).map(([, s]) => s).join(' ');
+
+  it('says what is left to do, step by step', () => {
+    assert.equal(states({ apiOk: false, hasConsole: false, linkState: 'idle' }), 'now todo todo todo todo');
+    assert.equal(states({ apiOk: true, hasConsole: false, linkState: 'idle' }), 'done todo now todo todo');
+    assert.equal(states({ apiOk: true, hasConsole: true, presence: 'absent', linkState: 'idle' }), 'done now done todo todo');
+    assert.equal(states({ apiOk: true, hasConsole: true, presence: 'standby', linkState: 'idle' }), 'done done done now todo');
+  });
+
+  it('is done, and only then folds into one line, when the stream runs on a console that answers', () => {
+    const streaming = setupSteps({ apiOk: true, hasConsole: true, presence: 'ready', linkState: 'ready' });
+    assert.equal(setupDone(streaming), true);
+    assert.equal(setupDone(setupSteps({ apiOk: true, hasConsole: true, presence: 'ready', linkState: 'connecting' })), false);
+    assert.equal(setupDone(setupSteps({ apiOk: false, hasConsole: true, presence: 'ready', linkState: 'ready' })), false, 'the bridge going away brings the dots back');
   });
 });

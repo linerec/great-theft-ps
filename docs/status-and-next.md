@@ -401,3 +401,16 @@ requests" for Linux browsers, VPNs or a browser that is not signed in; a private
 playstation.com session got people through. The page now says that, and a login that Sony ended with `error=...` shows
 Sony's reason instead of "no login code". The failure and its reason are also in the bridge log.
 
+## The interface, first steps of a remodel (2026-12-03)
+
+The owner finds the interface too busy. A request for opinions (what is on each screen, what repeats, a first proposal) was
+written for ChatGPT to answer; its answer had not come when work went on, so only two changes that nobody is likely to
+argue with were made: the card under the player that repeated the key layout is gone (the layout is in the guide under the
+picture and in the key panel, `K`), and the five setup dots fold into one line ("Setup complete") once the stream runs, and
+come back when something needs attention (`setupSteps` in `web/player-logic.ts`, tested). **Looked at** in headless Chrome
+against the pretend console; **not looked at:** a phone, the light theme, a real console. The proposal for the rest (one
+control column with Play / Feel / Keys, connection options and routes moved to Settings, the bar over the picture in groups,
+the practice range moved under Advanced) waits for the second opinion. `npm run e2e` has one failing check on a clean
+checkout too ("bridge saw W as stick up ... mouse as right stick": the right stick stays 0); not caused by these changes, not
+looked into yet.
+

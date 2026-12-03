@@ -150,6 +150,9 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .steps li[data-state="now"] .dot { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
 .steps li[data-state="now"] .lab { color: var(--ink); font-weight: 700; }
 .steps li[data-state="dev"] .dot { border-style: dashed; color: var(--muted); }
+.steps.steps-done { justify-content: flex-start; margin: 8px 0; }
+.steps-ok { display: flex !important; flex: 0 1 auto !important; align-items: center; gap: 8px !important; font-size: .78rem !important; }
+.steps-ok .dot { background: var(--good); border-color: var(--good); }
 .route-name { font-size: .95rem; }
 #routeDiagram { margin: 12px 0; }
 
@@ -350,10 +353,8 @@ summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
   .pm-top, .pm-body { flex-wrap: wrap; justify-content: center; }
   .pm-notes:empty { display: none; }
 }
-#layoutList { margin: 10px 0; }
 #keysPanel { width: min(820px, calc(100% - 24px)); } /* wide enough for the three wings side by side */
 #keysList { margin-bottom: 10px; }
-#layoutLegend summary { cursor: pointer; font-weight: 600; }
 
 /* ------------------------------------------------------------ the pad on a touch screen (touch.ts) */
 /* While playing by touch the picture fills the screen and everything else is out of the way. */
@@ -641,8 +642,6 @@ body.theater .player[data-guide="true"] { max-width: calc((100dvh - 56px - 28px 
 body.theater .player:fullscreen, body.theater .player:-webkit-full-screen { max-width: none; } /* the wide view must not narrow the full screen */
 /* Playing by touch has its own controls: the bar over the picture would be in their way. */
 body.touch-live .hud { display: none; }
-.keycard:has(> #hintConsole[hidden]) { display: none; }
-.keycard { margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) {
   .toast, .menu, .hero-icon, .hero-icon .spinner, .hud-pill.rec .dot { animation: none !important; }
   .hud-bar, .panel, .hud-tip, .hud::before, .hud::after { transition: none; }

@@ -234,7 +234,6 @@ export function setMode(next: Mode, loadPreset: boolean): void {
   $<HTMLElement>('tpsSettings').hidden = mode !== 'tps';
   $<HTMLElement>('hintFps').hidden = mode !== 'fps';
   $<HTMLElement>('hintTps').hidden = mode !== 'tps';
-  $<HTMLElement>('hintConsole').hidden = mode !== 'console';
   $<HTMLButtonElement>('autoCalibrate').disabled = mode === 'console';
   if (mode !== 'console' && client.state !== 'idle') client.disconnect();
   if (mode !== 'console' && (view.width !== BASE_VIEW.width || view.height !== BASE_VIEW.height)) {
@@ -855,13 +854,13 @@ const keymapHost = {
 };
 const keymap = mountKeymap($<HTMLElement>('keymap'), keymapHost);
 function renderLegend(): void {
-  $<HTMLElement>('layoutName').textContent = `· ${profile.game.name}`;
-  // The layout drawn as a pad, twice: in the card under the player, and in the guide that stays in sight while playing (under the
+  $<HTMLElement>('keysName').textContent = `· ${profile.game.name}`;
+  // The layout drawn as a pad, twice: in the key layout panel, and in the guide that stays in sight while playing (under the
   // picture, above it in full screen).
   // The keys as they are now: a layer that a key switched on (driving) replaces some of them, and the guide follows.
   const on = engine.latchedLayers;
   drawnLayers = on.join('+');
-  renderPadMap($<HTMLElement>('layoutList'), profile, on);
+  renderPadMap($<HTMLElement>('keysList'), profile, on);
   renderPadMap($<HTMLElement>('keyGuideList'), profile, on);
 }
 let drawnLayers = '';
@@ -1807,7 +1806,7 @@ async function runE2e(): Promise<void> {
     // The key layout editor: a row per pad control, a key added by pressing it, the press style changed with the select.
     const padRow = (label: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('#keymap .keymap-row')].find((r) => r.querySelector('.keymap-pad')?.textContent === label);
     check('the key layout editor lists every pad control', document.querySelectorAll('#keymap .keymap-row').length >= 26, `${document.querySelectorAll('#keymap .keymap-row').length} rows`);
-    check('the layout next to the picture names the keys', /Space/.test($<HTMLElement>('layoutList').textContent ?? '') && /Left click/.test($<HTMLElement>('layoutList').textContent ?? ''));
+    check('the key layout panel names the keys', /Space/.test($<HTMLElement>('keysList').textContent ?? '') && /Left click/.test($<HTMLElement>('keysList').textContent ?? ''));
     padRow('□')?.querySelector<HTMLButtonElement>('.keymap-add')?.click();
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG', bubbles: true, cancelable: true }));
     await sleep(60);

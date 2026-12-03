@@ -210,3 +210,28 @@ export function initialOf(name: string): string {
   const first = [...name.trim()][0];
   return first ? first.toUpperCase() : '?';
 }
+
+// ------------------------------------------------------------------ the setup steps
+
+export type StepState = 'done' | 'now' | 'todo' | 'dev';
+export type SetupStep = 'bridge' | 'discovery' | 'register' | 'connect' | 'picture';
+
+/**
+ * Where each of the five setup steps stands, from what the page knows. `presence` is what the console answered to a
+ * look (`ready`, `standby`, `absent`) and `linkState` the stream's own state.
+ */
+export function setupSteps(o: { apiOk: boolean; hasConsole: boolean; presence?: string | undefined; linkState: string }): Array<[SetupStep, StepState]> {
+  const reachable = o.presence === 'ready' || o.presence === 'standby';
+  const streaming = o.linkState === 'ready';
+  return [
+    ['bridge', o.apiOk ? 'done' : 'now'],
+    ['discovery', !o.hasConsole ? 'todo' : reachable ? 'done' : o.presence === 'absent' ? 'now' : 'todo'],
+    ['register', o.hasConsole ? 'done' : o.apiOk ? 'now' : 'todo'],
+    ['connect', streaming ? 'done' : o.hasConsole && reachable ? 'now' : 'todo'],
+    ['picture', streaming ? 'done' : 'todo'],
+  ];
+}
+
+/** Once every step stands, the five dots say nothing a single line does not. */
+export const setupDone = (steps: Array<[SetupStep, StepState]>): boolean => steps.every(([, state]) => state === 'done');
+

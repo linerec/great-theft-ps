@@ -208,11 +208,6 @@ function openPanel(id: PanelId, open: boolean): void {
       paintFeel();
     }
     if (id === 'studyPanel') study.paint();
-    if (id === 'keysPanel') {
-      $('keysName').textContent = $('layoutName').textContent ?? '';
-      const list = $<HTMLElement>('keysList');
-      list.replaceChildren(...[...$<HTMLElement>('layoutList').children].map((n) => n.cloneNode(true)));
-    }
     if (id === 'optPanel') moveOptions('panel');
   } else if (id === 'optPanel' && !panelEl(id).hidden) moveOptions('card');
   else if (id === 'feelPanel' && !panelEl(id).hidden) moveFeel('card');

@@ -335,6 +335,7 @@ export const KO_VIEWS: Record<string, string> = {
   'Rename': '이름 바꾸기',
   'Console discovery': '콘솔 발견',
   'Picture and input': '화면·입력',
+  'Setup complete': '준비 완료',
   'Checking…': '확인하는 중…',
   'Cancel': '취소',
   'Reconnect': '다시 연결',

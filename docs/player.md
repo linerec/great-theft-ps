@@ -32,7 +32,7 @@ changed layout and the language. In full screen it is on top of the picture, whi
 over the picture, the bar and the panels, starts under it). It is about 145 px tall where the three wings fit side by side
 (about 740 px of width); narrower, the middle goes under the other two and it is taller. Not shown on a touch screen. A key
 that presses a button and also switches a layer (`F`: get in the car and switch to driving) is at its button. The same
-drawing is in the key layout panel (`K`) and in the card under the player (`renderPadMap` in `web/keymap.ts`).
+drawing is in the key layout panel (`K`; `renderPadMap` in `web/keymap.ts`). The card under the player that used to repeat it was taken away (2026-12-03).
 
 **A key of the game is the game's alone.** While the game has the mouse (or the picture has the keyboard), the page takes
 every key away from the browser, the repeats of a held key included: Tab does not move the focus, Space does not scroll,

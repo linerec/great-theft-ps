@@ -4,7 +4,7 @@
 // Talks to the bridge's /api/ only. Never sees a key: the bridge keeps them.
 
 import { getBridgeToken, setConsoleMac, whyNoApi } from './tester.ts';
-import { describeClosed } from './player-logic.ts';
+import { describeClosed, setupDone, setupSteps, type SetupStep, type StepState } from './player-logic.ts';
 import { save, saved } from './ui.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
 import { detectRoute, PATHS, pathById, STEPS, VERDICTS, type PathId, type RoutePath, type StepId, type Zone } from './routes.ts';
@@ -280,19 +280,22 @@ function profileRow(c: ConsoleInfo): HTMLElement | null {
   return row;
 }
 
-type StepState = 'done' | 'now' | 'todo' | 'dev';
 function renderSteps(): void {
   const c = selectedConsole();
-  const p = c ? S.presence[c.mac] : undefined;
-  const steps: Array<[string, StepState]> = [
-    [t('Bridge'), S.apiOk ? 'done' : 'now'],
-    [t('Console discovery'), !c ? 'todo' : p === 'ready' || p === 'standby' ? 'done' : p === 'absent' ? 'now' : 'todo'],
-    [t('Register'), c ? 'done' : S.apiOk ? 'now' : 'todo'],
-    [t('Connect'), S.link.state === 'ready' ? 'done' : c && (p === 'ready' || p === 'standby') ? 'now' : 'todo'],
-    [t('Picture and input'), S.link.state === 'ready' ? 'done' : 'todo'],
-  ];
+  const states = setupSteps({ apiOk: S.apiOk, hasConsole: !!c, presence: c ? S.presence[c.mac] : undefined, linkState: S.link.state });
+  const label: Record<SetupStep, string> = { bridge: t('Bridge'), discovery: t('Console discovery'), register: t('Register'), connect: t('Connect'), picture: t('Picture and input') };
+  const steps: Array<[string, StepState]> = states.map(([key, state]) => [label[key], state]);
   const ol = $<HTMLElement>('ps5Steps');
   ol.textContent = '';
+  // Once everything stands, five dots are noise: one line says so, and the dots come back when something needs attention.
+  const allDone = setupDone(states);
+  ol.classList.toggle('steps-done', allDone);
+  if (allDone) {
+    const li = el('li', 'steps-ok');
+    li.append(el('span', 'dot', '✔'), el('span', 'lab', t('Setup complete')));
+    ol.append(li);
+    return;
+  }
   for (const [name, state] of steps) {
     const li = el('li');
     li.dataset.state = state;
