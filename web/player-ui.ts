@@ -181,9 +181,9 @@ theaterBtn.addEventListener('click', () => setTheater(!document.body.classList.c
 const PANELS = ['statsPanel', 'keysPanel', 'feelPanel', 'studyPanel', 'optPanel'] as const;
 type PanelId = (typeof PANELS)[number];
 const panelEl = (id: PanelId): HTMLElement => $<HTMLElement>(id);
+const moreMenu = $<HTMLElement>('hudMoreMenu');
+const moreBtn = $<HTMLButtonElement>('hudMore');
 const panelButton: Record<PanelId, string> = { statsPanel: 'hudStats', keysPanel: 'hudKeys', feelPanel: 'hudFeel', studyPanel: 'hudStudy', optPanel: 'hudOpts' };
-/** The panels on the left share one place: opening one closes the others. */
-const LEFT: readonly PanelId[] = ['statsPanel', 'keysPanel', 'feelPanel', 'studyPanel'];
 
 /** The options live in the card beside the picture; while the panel is open they are in it (so they are in reach in full screen). */
 function moveOptions(into: 'panel' | 'card'): void {
@@ -202,7 +202,9 @@ function moveFeel(into: 'panel' | 'card'): void {
 
 function openPanel(id: PanelId, open: boolean): void {
   if (open) {
-    if (LEFT.includes(id)) for (const other of LEFT) if (other !== id) openPanel(other, false);
+    // One at a time, the options on the right too: two panels at once would hide both sides of the picture.
+    for (const other of PANELS) if (other !== id) openPanel(other, false);
+    openMore(false);
     if (id === 'feelPanel') {
       moveFeel('panel');
       paintFeel();
@@ -213,11 +215,39 @@ function openPanel(id: PanelId, open: boolean): void {
   else if (id === 'feelPanel' && !panelEl(id).hidden) moveFeel('card');
   panelEl(id).hidden = !open;
   $<HTMLButtonElement>(panelButton[id]).setAttribute('aria-pressed', String(open));
-  hud.panelOpen = PANELS.some((p) => !panelEl(p).hidden);
+  paintPanelOpen();
+}
+/** An open panel or menu keeps the bar in sight. */
+function paintPanelOpen(): void {
+  hud.panelOpen = PANELS.some((p) => !panelEl(p).hidden) || !moreMenu.hidden;
   hud.poke(performance.now());
 }
 const togglePanel = (id: PanelId): void => openPanel(id, panelEl(id).hidden);
-const closePanels = (): void => PANELS.forEach((p) => openPanel(p, false));
+const closePanels = (): void => {
+  PANELS.forEach((p) => openPanel(p, false));
+  openMore(false);
+};
+
+// More: screenshot, recording, wide view and the study, with their names. It closes when one of them is used, on a click
+// elsewhere, when the focus leaves it, and on Esc (which gives the focus back to its button). It never takes the mouse back
+// for the game: that is a click on the picture.
+function openMore(open: boolean): void {
+  if (moreMenu.hidden === !open) return;
+  if (open) for (const p of PANELS) openPanel(p, false);
+  moreMenu.hidden = !open;
+  moreBtn.setAttribute('aria-expanded', String(open));
+  if (open) moreMenu.querySelector<HTMLButtonElement>('button')?.focus();
+  paintPanelOpen();
+}
+moreBtn.addEventListener('click', () => openMore(moreMenu.hidden));
+for (const b of moreMenu.querySelectorAll('button')) b.addEventListener('click', () => openMore(false));
+document.addEventListener('pointerdown', (e) => {
+  if (!moreMenu.hidden && !moreMenu.contains(e.target as Node) && !moreBtn.contains(e.target as Node)) openMore(false);
+});
+moreMenu.addEventListener('focusout', (e) => {
+  const to = e.relatedTarget as Node | null;
+  if (to && !moreMenu.contains(to) && to !== moreBtn) openMore(false);
+});
 $<HTMLButtonElement>('hudStats').addEventListener('click', () => togglePanel('statsPanel'));
 $<HTMLButtonElement>('hudKeys').addEventListener('click', () => togglePanel('keysPanel'));
 $<HTMLButtonElement>('hudFeel').addEventListener('click', () => togglePanel('feelPanel'));
@@ -532,6 +562,7 @@ function paintClip(): void {
   b.setAttribute('aria-pressed', String(!!clip));
   b.classList.toggle('recording', !!clip);
   b.title = clip ? t('Stop and save recording (R)') : t('Record (R)');
+  $('hudRecLabel').textContent = clip ? t('Stop recording') : t('Record');
   $('hudRecIcon').setAttribute('href', clip ? '#i-stop' : '#i-record');
 }
 $<HTMLButtonElement>('hudRecBtn').addEventListener('click', toggleClip);
@@ -614,7 +645,7 @@ applyLook();
 function paintHud(): void {
   // The pointer on the bar or on an open panel keeps them there. Asked of the browser each time, so that a panel that closes
   // under the pointer does not leave the bar thinking it is still being pointed at.
-  hud.hovering = [$('hudBar'), ...PANELS.map(panelEl)].some((el) => !el.hidden && el.matches(':hover'));
+  hud.hovering = [$('hudBar'), moreMenu, ...PANELS.map(panelEl)].some((el) => !el.hidden && el.matches(':hover'));
   const visible = hud.visible(performance.now());
   hudEl.dataset.visible = String(visible);
   $<HTMLElement>('hudTip').hidden = stage.locked;
@@ -696,7 +727,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     // With the keyboard locked the browser leaves Esc to the page, so letting go of the mouse is done here.
     if (stage.locked) stage.unlock();
-    else if (PANELS.some((p) => !panelEl(p).hidden)) closePanels();
+    else if (!moreMenu.hidden) {
+      openMore(false);
+      moreBtn.focus();
+    } else if (PANELS.some((p) => !panelEl(p).hidden)) closePanels();
     return;
   }
   // The few keys that tune the mouse work while the game has it too (they are not the game's: no layout binds them).
@@ -713,10 +747,11 @@ window.addEventListener('keydown', (e) => {
   };
   switch (e.code) {
     case 'KeyF': return act(() => void toggleFull());
-    case 'KeyT': return act(() => setTheater(!document.body.classList.contains('theater')));
+    // The items of More, by their keys, close it as a click on them does.
+    case 'KeyT': return act(() => (openMore(false), setTheater(!document.body.classList.contains('theater'))));
     case 'KeyM': return act(toggleSound);
-    case 'KeyP': return act(() => void screenshot());
-    case 'KeyR': return act(toggleClip);
+    case 'KeyP': return act(() => (openMore(false), void screenshot()));
+    case 'KeyR': return act(() => (openMore(false), toggleClip()));
     case 'KeyS': return act(() => live && togglePanel('statsPanel'));
     case 'KeyK': return act(() => live && togglePanel('keysPanel'));
     case 'KeyB': return act(() => setGuide(!guideOn()));

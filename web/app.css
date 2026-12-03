@@ -498,7 +498,7 @@ label.slider .range { grid-column: 1 / -1; width: 100%; }
 /* ------------------------------------------------------------ over the picture (player-ui.ts) */
 /* Always dark: these sit on a video, whatever the page's theme is. */
 .hud { --ink: #eaf1f8; --muted: #a3b4c5; --surface: #131b27; --surface2: #1b2636; --line: #2c3d52; --accent: #5b9bff; --accent-ink: #06101f; color: var(--ink);
-  position: absolute; inset: var(--kg-top, 0px) 0 var(--kg-bottom, 0px) 0; z-index: 5; pointer-events: none; }
+  position: absolute; inset: var(--kg-top, 0px) 0 var(--kg-bottom, 0px) 0; z-index: 5; pointer-events: none; container: player-hud / inline-size; }
 .hud::before, .hud::after { content: ""; position: absolute; left: 0; right: 0; pointer-events: none; transition: opacity .25s; z-index: -1; }
 .hud::before { top: 0; height: 110px; background: linear-gradient(rgba(0, 0, 0, .55), transparent); }
 .hud::after { bottom: 0; height: 130px; background: linear-gradient(transparent, rgba(0, 0, 0, .6)); }
@@ -522,11 +522,29 @@ button.hud-pill { cursor: pointer; }
 .hb:active { transform: scale(.94); }
 .hb[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 30%, transparent); color: #fff; }
 .hb.danger { color: #ff9c96; padding: 0 14px; } .hb.danger:hover { background: rgba(255, 90, 80, .22); }
-.hb.recording { color: #ff6b63; background: rgba(255, 90, 80, .18); }
-.hb:focus-visible, .hud-pill:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.hm.recording { color: #ff6b63; background: rgba(255, 90, 80, .18); }
+.hb:focus-visible, .hm:focus-visible, .hud-pill:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .hud-bar .grow { width: 1px; align-self: stretch; margin: 8px 6px; background: rgba(255, 255, 255, .18); }
+/* More: the things done now and then, named, above the right end of the bar. */
+.hud-more { position: absolute; right: 12px; bottom: 74px; display: grid; gap: 2px; min-width: 210px; max-height: calc(100% - 84px); overflow: auto; scrollbar-width: thin; padding: 6px; border-radius: 14px; background: color-mix(in srgb, #0d141e 92%, transparent); border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 14px 40px rgba(0, 0, 0, .55); pointer-events: auto; }
+.hud-more[hidden] { display: none; }
+.hm { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 10px; font: inherit; font-size: .88rem; font-weight: 600; color: #e6eef7; background: none; border: 0; border-radius: 10px; cursor: pointer; text-align: left; }
+.hm:hover { background: rgba(255, 255, 255, .13); }
+.hm[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 30%, transparent); color: #fff; }
+.hm span { flex: 1; white-space: nowrap; }
+.hm kbd { font-size: .72rem; opacity: .7; }
+.hb[aria-expanded="true"] { background: rgba(255, 255, 255, .13); }
+/* A small picture (a narrow window, a phone): the bar keeps its icons and drops the words, which stay in the tooltips. */
+@container player-hud (max-width: 860px) {
+  .hud-bar .hb-label { display: none; }
+  .hud-bar .hb, .hud-bar .hb.danger { padding: 0; width: 40px; }
+}
+/* A very small picture: the menu's rows get shorter so that all four fit above the bar. */
+@container player-hud (max-width: 480px) {
+  .hm { height: 32px; }
+}
 .hud-top, .hud-tip, .hud-bar, .panel { transition: opacity .22s, transform .22s; }
-.hud[data-visible="false"] :is(.hud-bar, .panel, .hud-tip, #hudConn, #hudQuality) { opacity: 0; pointer-events: none; }
+.hud[data-visible="false"] :is(.hud-bar, .panel, .hud-more, .hud-tip, #hudConn, #hudQuality) { opacity: 0; pointer-events: none; }
 .hud[data-visible="false"] .hud-bar { transform: translateX(-50%) translateY(10px); }
 .hud[data-visible="false"] .panel { transform: translateY(6px); }
 .panel { position: absolute; bottom: 74px; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 128px); overflow: auto; scrollbar-width: thin; scrollbar-color: #3b4d63 transparent; padding: 14px; border-radius: 16px; color: var(--ink); background: color-mix(in srgb, #0d141e 90%, transparent); border: 1px solid rgba(255, 255, 255, .14);
@@ -550,7 +568,7 @@ button.hud-pill { cursor: pointer; }
 .feel-delay .seg button { flex: 1; justify-content: center; padding: 7px 6px; font-size: .84rem; }
 .feel-cal { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .12); }
 .feel-cal p { flex-basis: 100%; margin: 0; white-space: pre-line; }
-.hb[data-running="true"] { color: var(--accent); }
+.hm[data-running="true"] { color: var(--accent); }
 .hb span { white-space: nowrap; }
 .study { display: grid; gap: 8px; }
 #studyBody { display: grid; gap: 8px; }

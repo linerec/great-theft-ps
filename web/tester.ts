@@ -2010,13 +2010,26 @@ async function runE2e(): Promise<void> {
     check('and goes back to nothing at all when reset', view.style.filter === 'none', view.style.filter);
     click('hudOpts');
     check('the options go back to their card when the panel closes', $<HTMLElement>('optSlot').contains($<HTMLElement>('qualityPreset')) && $<HTMLElement>('optPanel').hidden);
+    click('hudFeel');
+    click('hudOpts');
+    check('one panel at a time: opening the options closes the mouse feel and gives its controls back to the card', !$<HTMLElement>('optPanel').hidden && $<HTMLElement>('feelPanel').hidden && $<HTMLElement>('feelSlot').contains($<HTMLElement>('feelBody')));
+    click('hudMore');
+    check('More opens its menu, closes the panel, and puts the focus on its first item', !$<HTMLElement>('hudMoreMenu').hidden && $<HTMLElement>('optPanel').hidden && $<HTMLElement>('hudMore').getAttribute('aria-expanded') === 'true' && document.activeElement === $('hudShot'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true, cancelable: true }));
+    check('Esc closes the menu and gives the focus back to More', $<HTMLElement>('hudMoreMenu').hidden && document.activeElement === $('hudMore') && $<HTMLElement>('hudMore').getAttribute('aria-expanded') === 'false');
+    click('hudMore');
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', bubbles: true, cancelable: true }));
+    check('the key of an item (T, wide view) closes the menu too', $<HTMLElement>('hudMoreMenu').hidden && document.body.classList.contains('theater'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', bubbles: true, cancelable: true }));
+    click('hudMore');
     click('hudShot');
     await until(() => toasts().includes('Screenshot'), 4000);
     check('a screenshot is made and said so', toasts().includes('Screenshot saved'), toasts());
+    check('using an item of More closes the menu', $<HTMLElement>('hudMoreMenu').hidden);
     if (typeof MediaRecorder !== 'undefined' && typeof view.captureStream === 'function') {
       click('hudRecBtn');
       await sleep(1500);
-      check('recording shows its mark while it runs', !$<HTMLElement>('hudRec').hidden && $<HTMLButtonElement>('hudRecBtn').getAttribute('aria-pressed') === 'true');
+      check('recording shows its mark while it runs, and the item says how to stop it', !$<HTMLElement>('hudRec').hidden && $<HTMLButtonElement>('hudRecBtn').getAttribute('aria-pressed') === 'true' && $('hudRecLabel').textContent === t('Stop recording'));
       click('hudRecBtn');
       await until(() => toasts().includes('Recording saved'), 6000);
       check('a clip is saved when the recording ends', toasts().includes('Recording saved') && $<HTMLElement>('hudRec').hidden, toasts());

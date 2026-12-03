@@ -155,19 +155,25 @@
               <div id="optPanelSlot"></div>
             </div>
 
+            <!-- The things done now and then, with their names: out of the bar so that the main ones can carry words. -->
+            <div id="hudMoreMenu" class="hud-more" role="group" data-i18n-attr="aria-label" aria-label="More" hidden>
+              <button id="hudShot" class="hm" type="button" data-i18n-attr="title" title="Screenshot (P)"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span data-i18n>Screenshot</span><kbd>P</kbd></button>
+              <button id="hudRecBtn" class="hm" type="button" data-i18n-attr="title" title="Record (R)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use id="hudRecIcon" href="#i-record"/></svg><span id="hudRecLabel" data-i18n>Record</span><kbd>R</kbd></button>
+              <button id="hudTheater" class="hm" type="button" data-i18n-attr="title" title="Wide view (T)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-wide"/></svg><span data-i18n>Wide view</span><kbd>T</kbd></button>
+              <button id="hudStudy" class="hm" type="button" data-i18n-attr="title" title="Mouse feel study: try settings and score them (L)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg><span data-i18n>Mouse feel study</span><kbd>L</kbd></button>
+            </div>
+
             <div class="hud-bar" id="hudBar">
-              <button id="hudDisconnect" class="hb danger" type="button" data-i18n-attr="title" title="Disconnect from PS5"><svg class="ic" aria-hidden="true"><use href="#i-power"/></svg><span data-i18n>Hang up</span></button>
-              <span class="grow"></span>
+              <button id="hudDisconnect" class="hb danger" type="button" data-i18n-attr="title" title="Disconnect from PS5"><svg class="ic" aria-hidden="true"><use href="#i-power"/></svg><span class="hb-label" data-i18n>Disconnect</span></button>
+              <span class="grow" aria-hidden="true"></span>
+              <button id="hudFeel" class="hb" type="button" data-i18n-attr="title" title="Mouse feel and key layout (G)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-mouse"/></svg><span class="hb-label" data-i18n>Mouse feel</span></button>
+              <button id="hudKeys" class="hb" type="button" data-i18n-attr="title" title="Key layout (K)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-keyboard"/></svg><span class="hb-label" data-i18n>Keys</span></button>
+              <button id="hudStats" class="hb" type="button" data-i18n-attr="title" title="Connection status (S)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg><span class="hb-label" data-i18n>Status</span></button>
+              <button id="hudOpts" class="hb" type="button" data-i18n-attr="title" title="Picture, sound and connection settings (O)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><span class="hb-label" data-i18n>Options</span></button>
+              <span class="grow" aria-hidden="true"></span>
               <button id="hudMute" class="hb" type="button" data-i18n-attr="title" title="Sound on/off (M)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use id="hudMuteIcon" href="#i-volume"/></svg></button>
-              <button id="hudShot" class="hb" type="button" data-i18n-attr="title" title="Screenshot (P)"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></button>
-              <button id="hudRecBtn" class="hb" type="button" data-i18n-attr="title" title="Record (R)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use id="hudRecIcon" href="#i-record"/></svg></button>
-              <button id="hudStats" class="hb" type="button" data-i18n-attr="title" title="Connection status (S)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg></button>
-              <button id="hudFeel" class="hb" type="button" data-i18n-attr="title" title="Mouse feel and key layout (G)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-mouse"/></svg></button>
-              <button id="hudStudy" class="hb" type="button" data-i18n-attr="title" title="Mouse feel study: try settings and score them (L)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg></button>
-              <button id="hudKeys" class="hb" type="button" data-i18n-attr="title" title="Key layout (K)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-keyboard"/></svg></button>
-              <button id="hudOpts" class="hb" type="button" data-i18n-attr="title" title="Picture, sound and connection settings (O)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg></button>
-              <button id="hudTheater" class="hb" type="button" data-i18n-attr="title" title="Wide view (T)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-wide"/></svg></button>
               <button id="hudFull" class="hb" type="button" data-i18n-attr="title" title="Full screen (F)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use id="hudFullIcon" href="#i-expand"/></svg></button>
+              <button id="hudMore" class="hb" type="button" data-i18n-attr="title" title="Screenshot, recording, wide view, study" aria-expanded="false" aria-controls="hudMoreMenu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg><span class="hb-label" data-i18n>More</span></button>
             </div>
           </div>
           <!-- The keys, always in sight, drawn as a pad: under the picture, and above it (the picture made a little smaller) in full screen. Filled in by tester.ts. -->
@@ -318,7 +324,7 @@
       </div>
 
       <!-- The connect and disconnect handlers live in the page's script; the buttons press them. -->
-      <span hidden><button id="bridgeConnect" type="button" data-i18n>Connect</button><button id="bridgeDisconnect" type="button" data-i18n>Hang up</button></span>
+      <span hidden><button id="bridgeConnect" type="button" data-i18n>Connect</button><button id="bridgeDisconnect" type="button" data-i18n>Disconnect</button></span>
     </section>
 
     <!-- ============================================================ Practice range -->
@@ -739,6 +745,7 @@
     <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></symbol>
     <symbol id="i-wide" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="2.5"/></symbol>
     <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8M6.7 6.7a7.5 7.5 0 1 0 10.6 0"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 11A7.5 7.5 0 1 0 17.3 16.3M19.5 4.5V11H13"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>

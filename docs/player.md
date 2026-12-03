@@ -15,9 +15,13 @@ changed with the game in view; it has the sensitivity on top and two tabs, the p
 
 - top left: the console's name, a signal indicator (four bars: frame rate, round trip and stutter in one word) with the
   numbers, and a red mark while a clip is recording;
-- a bar at the bottom: disconnect, sound, screenshot, clip, connection numbers with charts (with the way the picture
-  comes: "UDP (WebRTC)" with how many pieces were sent again and pictures given up, or "TCP (WebSocket)"), key layout, options
-  (quality, display mode, volume, lock, touch pad, how the picture looks), a wider picture, full screen.
+- a bar at the bottom, in three groups: **Disconnect**; the panels, with their names (**Mouse feel** `G`, **Keys** `K`,
+  **Status** `S`: connection numbers with charts and the way the picture comes, "UDP (WebRTC)" with how many pieces were sent
+  again and pictures given up, or "TCP (WebSocket)"; **Options** `O`: quality, display mode, volume, lock, touch pad, how the
+  picture looks); then sound, full screen and **More**, a short menu with names and keys for what is done now and then
+  (screenshot `P`, recording `R`, wide view `T`, the mouse feel study `L`). One panel or the menu is open at a time; Esc closes
+  them, and closing never takes the mouse back for the game (that is a click on the picture). When the picture is narrower than
+  860 px the bar keeps its icons and drops the words (the tooltips keep them).
 
 While the game has the mouse (a click on the picture locks it) nothing is shown over the picture. **Esc** lets go of the
 mouse and brings the bar back at once; after Esc the keyboard is not the game's any more, so the keys below work.
