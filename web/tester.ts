@@ -2021,6 +2021,7 @@ async function runE2e(): Promise<void> {
     click('hudFeel');
     click('hudOpts');
     check('one panel at a time: opening the options closes the mouse feel and gives its controls back to the card', !$<HTMLElement>('optPanel').hidden && $<HTMLElement>('feelPanel').hidden && $<HTMLElement>('feelSlot').contains($<HTMLElement>('feelBody')));
+    check('while it plays the console card keeps to what is of use then (no add, no refresh)', $<HTMLElement>('sideTabConsole').dataset.live === 'true' && getComputedStyle($<HTMLElement>('addConsole')).display === 'none' && getComputedStyle($<HTMLElement>('ps5Refresh').parentElement!).display === 'none');
     click('hudMore');
     check('More opens its menu, closes the panel, and puts the focus on its first item', !$<HTMLElement>('hudMoreMenu').hidden && $<HTMLElement>('optPanel').hidden && $<HTMLElement>('hudMore').getAttribute('aria-expanded') === 'true' && document.activeElement === $('hudShot'));
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true, cancelable: true }));

@@ -383,6 +383,8 @@ function renderStage(): void {
 }
 
 function render(): void {
+  // While it plays the card shows only what is of use then (app.css): the console in use, who plays, Disconnect.
+  $<HTMLElement>('sideTabConsole').dataset.live = String(S.link.state === 'ready');
   renderConsoles();
   renderSteps();
   renderCta();

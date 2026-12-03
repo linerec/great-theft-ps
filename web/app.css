@@ -128,6 +128,12 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .tab-pane { display: grid; gap: 8px; }
 .tab-pane[hidden], .feel [role="tabpanel"][hidden] { display: none; }
 .tab-tools { display: flex; justify-content: flex-end; margin-bottom: -4px; }
+/* While it plays, the card is only what is of use then, so that the mouse feel under it is higher up beside the picture:
+   choosing another console, adding one and looking again are for before the stream. */
+#sideTabConsole[data-live="true"] :is(.tab-tools, #addConsole, .console[aria-pressed="false"]) { display: none; }
+#sideTabConsole[data-live="true"] .steps.steps-done { margin: 2px 0; }
+#sideTabConsole[data-live="true"] #ps5Cta { padding-block: 7px; font-size: .9rem; }
+#sideTabConsole[data-live="true"] #ps5CtaNote { display: none; }
 #feelBody .ctabs { margin: 2px 0 0; }
 .card .feel-cal { border-top-color: var(--line); }
 .console { text-align: left; font: inherit; color: inherit; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: grid; gap: 4px; transition: border-color .15s, transform .1s; }
