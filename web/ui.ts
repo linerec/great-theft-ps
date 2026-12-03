@@ -99,6 +99,35 @@ export function toast(text: string, kind: ToastKind = 'info', ms = kind === 'war
   }, ms);
 }
 
+/**
+ * A message with one thing to press: an offer the person can take or leave (it goes away by itself, and leaving it is
+ * the answer "no"). Never for what must be answered.
+ */
+export function toastOffer(text: string, label: string, run: () => void, ms = 14_000): void {
+  const box = toastBox();
+  if (!box) return;
+  const el = document.createElement('div');
+  el.className = 'toast warn offer';
+  const words = document.createElement('span');
+  words.textContent = text;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn small';
+  button.textContent = label;
+  const leave = (): void => {
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 260);
+  };
+  button.addEventListener('click', () => {
+    leave();
+    run();
+  });
+  el.append(words, button);
+  box.append(el);
+  while (box.children.length > 4) box.firstElementChild?.remove();
+  setTimeout(leave, ms);
+}
+
 // ------------------------------------------------------------------ light and dark
 
 export type Theme = 'auto' | 'light' | 'dark';

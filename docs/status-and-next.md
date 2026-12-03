@@ -462,10 +462,15 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
    never looks at how much of its own is waiting: a time budget from the measured rate, one key frame request at a time, and
    only the newest pad kept waiting.
 10. No congestion control on the data channel and no way to tell the console to send less while it runs: a line that gets
-    narrower keeps getting the same bitrate. Large and risky (the transport's own policy); stepping the quality down by
-    reconnecting is the simpler first step.
-11. Said by Codex, not checked here: FEC waits for the global packet order before using parity that already suffices;
-    overlapping `rtc-offer`s can leave a UDP peer behind. Looked at and left: the update's last "is anybody playing" and the
+    narrower keeps getting the same bitrate. Large and risky (the transport's own policy). What there is instead: the page
+    offers the next lighter preset when half of twenty seconds were bad (`StepDownAdvisor` in `web/player-logic.ts`; a
+    message with one button, at most every three minutes; taking it connects again). Its thresholds are guesses: no real
+    narrow line has been played on since.
+11. Overlapping `rtc-offer`s can leave a UDP peer behind (said by Codex, being looked at). Read and left: video packets from
+    the console go through the reference's reorder queue, so one lost packet holds what follows it for up to 16 ms even when
+    the parity that already came would rebuild the frame. True as the code reads, but it is the reference's behaviour on the
+    leg between console and bridge, which is the home's own network where packets are rarely lost; changing the order of
+    assembly without a real console to try it on could lose more than it gains. Looked at and left: the update's last "is anybody playing" and the
     swap are not one step (a fraction of a second per push, and it would cost a connection that had only just begun).
 12. Decoding and drawing in a worker (`OffscreenCanvas`), so that the page's own work cannot hold the picture or the 4 ms input
     step back. Large.

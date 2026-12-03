@@ -80,6 +80,53 @@ export const QUALITY_TEXT: Record<LinkQuality, string> = { great: N_('Excellent'
 /** Bars lit (of four) for each rating. */
 export const QUALITY_BARS: Record<LinkQuality, number> = { great: 4, good: 3, fair: 2, poor: 1, none: 0 };
 
+// ------------------------------------------------------------------ a line that cannot carry the picture
+
+/** The presets from the lightest up: "one step lower" is the one before. */
+export const QUALITY_LADDER = ['saver', 'balanced', 'low-latency', 'quality'] as const;
+/** The preset one step lighter, or null at the bottom (and for a name that is no preset). */
+export function lowerQuality(preset: string): string | null {
+  const i = (QUALITY_LADDER as readonly string[]).indexOf(preset);
+  return i > 0 ? QUALITY_LADDER[i - 1]! : null;
+}
+
+/**
+ * Says when to offer a lighter picture. Nothing tells the console to send less while it plays, so a line that got
+ * narrower keeps getting the same bitrate and the picture stutters for as long as it lasts; the way out is a lower
+ * preset, which on a console means connecting again (a few seconds). That is the person's to decide, in the middle of a
+ * game: this only says when the question is worth asking. Fed once a second.
+ *
+ * A second is bad when clearly fewer pictures came than were asked for, or the screen stuttered more than once. It
+ * asks when half of the last twenty seconds were bad, not during the first seconds of a stream (a stream starts
+ * unevenly), and then keeps quiet for three minutes. A second with no picture at all says nothing about the line
+ * (a hidden tab, a connection being taken back) and is left out.
+ */
+export class StepDownAdvisor {
+  static readonly WINDOW_S = 20;
+  static readonly BAD_S = 10;
+  static readonly WARMUP_MS = 15_000;
+  static readonly QUIET_MS = 180_000;
+  #bad: boolean[] = [];
+  #quietUntil = 0;
+
+  /** A stream starts, or its quality changed: what was seen before says nothing about this one. */
+  restart(now: number): void {
+    this.#bad = [];
+    this.#quietUntil = Math.max(this.#quietUntil, now + StepDownAdvisor.WARMUP_MS);
+  }
+
+  /** One second of the stream. True: offer the lighter picture now. */
+  push(s: { now: number; fps: number; wantFps: number; hitches: number }): boolean {
+    if (s.fps <= 0 || s.wantFps <= 0) return false;
+    this.#bad.push(s.fps < s.wantFps * 0.75 || s.hitches >= 2);
+    if (this.#bad.length > StepDownAdvisor.WINDOW_S) this.#bad.shift();
+    if (s.now < this.#quietUntil || this.#bad.filter(Boolean).length < StepDownAdvisor.BAD_S) return false;
+    this.#bad = [];
+    this.#quietUntil = s.now + StepDownAdvisor.QUIET_MS;
+    return true;
+  }
+}
+
 /** The last `size` numbers, oldest first: what a small chart draws. */
 export class Series {
   readonly size: number;

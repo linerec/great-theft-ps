@@ -496,6 +496,8 @@ label.slider .range { grid-column: 1 / -1; width: 100%; }
 .toasts { position: fixed; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 200; display: grid; gap: 8px; justify-items: center; width: min(92vw, 460px); pointer-events: none; }
 .toast { padding: 10px 18px; border-radius: 12px; font-size: .9rem; line-height: 1.4; text-align: center; color: #fff; background: rgba(20, 28, 40, .94); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); backdrop-filter: blur(10px); animation: toast-in .22s ease-out; }
 .toast.ok { border-color: color-mix(in srgb, var(--good) 70%, transparent); } .toast.warn { border-color: color-mix(in srgb, var(--warn) 80%, transparent); } .toast.err { border-color: color-mix(in srgb, var(--bad) 80%, transparent); }
+/* An offer has a button, so it takes the mouse (the box of toasts does not). */
+.toast.offer { pointer-events: auto; display: flex; align-items: center; gap: 12px; text-align: left; } .toast.offer .btn { flex: none; }
 .toast.leaving { opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
 @media (max-width: 860px) { .toasts { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }

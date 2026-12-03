@@ -94,7 +94,7 @@ full screen for a page (an iPhone), the player covers the window; "Add to Home S
 **Other things.** Screenshots (PNG) and clips (WebM, or MP4 where that is all the browser has; up to five minutes; with the
 page's sound when it can be taken) are saved to the downloads folder. The picture can be made brighter, more contrasty,
 more or less saturated, and fitted by keeping its shape, filling, or stretching. The screen is kept awake while it plays.
-A toast says what happened (controller found, screenshot saved, five minutes left). Light, dark or the device's choice
+A toast says what happened (controller found, screenshot saved, five minutes left). When the picture has not kept up for half of twenty seconds, a message offers the next lighter quality with one button (leaving it alone is "no"; checked with made-up numbers in `npm run e2e`, not on a real narrow line). Light, dark or the device's choice
 (the button in the header; the page does not flash the other theme on load). A member sees the time left as a bar in the
 account menu and gets a word at five minutes and at one. "Connect as soon as the page opens" (settings, off by default) connects
 by itself when the address is opened. A web app manifest and icons make "Add to Home Screen" / "Install" give an app.

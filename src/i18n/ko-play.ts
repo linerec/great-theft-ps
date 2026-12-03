@@ -4,6 +4,8 @@
 
 export const KO_PLAY: Record<string, string> = {
   'Reconnecting…': '다시 연결하는 중…',
+  'The picture is not keeping up with this connection. A lighter one would run more smoothly (it connects again, a few seconds).': '지금 연결로는 화면이 따라오지 못합니다. 화질을 낮추면 더 부드럽습니다(몇 초 동안 다시 연결합니다).',
+  'Switch to "{name}"': '"{name}"(으)로 바꾸기',
 
   // web/gamepad.ts
   'Controller': '컨트롤러',

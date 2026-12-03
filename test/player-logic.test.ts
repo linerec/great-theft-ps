@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, describeClosed, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
+  captureName, DEFAULT_LOOK, describeClosed, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -290,3 +290,54 @@ describe('the decoder time stamp of a frame (frameStampUs)', () => {
   });
 });
 
+
+describe('offering a lighter picture', () => {
+  /** Feeds `seconds` seconds from `from` on; the times (s) at which it asked. */
+  const feed = (a: StepDownAdvisor, from: number, seconds: number, fps: (second: number) => number, hitches = 0): number[] => {
+    const asked: number[] = [];
+    for (let i = 0; i < seconds; i++) if (a.push({ now: (from + i) * 1000, fps: fps(i), wantFps: 60, hitches })) asked.push(from + i);
+    return asked;
+  };
+
+  it('goes one step down the presets, and nowhere from the lightest or from a name that is none', () => {
+    assert.equal(lowerQuality('quality'), 'low-latency');
+    assert.equal(lowerQuality('low-latency'), 'balanced');
+    assert.equal(lowerQuality('balanced'), 'saver');
+    assert.equal(lowerQuality('saver'), null);
+    assert.equal(lowerQuality('custom'), null);
+  });
+
+  it('says nothing while the picture keeps up, a short dip included', () => {
+    const a = new StepDownAdvisor();
+    a.restart(0);
+    assert.deepEqual(feed(a, 0, 300, (i) => (i % 30 < 5 ? 20 : 60)), []);
+  });
+
+  it('asks once when half of twenty seconds were bad, and then keeps quiet for three minutes', () => {
+    const a = new StepDownAdvisor();
+    a.restart(0);
+    const asked = feed(a, 0, 370, () => 30);
+    assert.equal(asked.length, 2);
+    assert.equal(asked[0], 15, 'not during the first seconds of a stream, however bad they are');
+    assert.equal(asked[1], 15 + 180);
+  });
+
+  it('counts a screen that stutters as bad even at the full frame rate', () => {
+    const a = new StepDownAdvisor();
+    a.restart(0);
+    assert.equal(feed(a, 0, 40, () => 60, 2).length, 1);
+    const b = new StepDownAdvisor();
+    b.restart(0);
+    assert.equal(feed(b, 0, 40, () => 60, 1).length, 0, 'one stutter a second is not the line giving up');
+  });
+
+  it('leaves out seconds with no picture at all, and starts over when the stream or its quality changes', () => {
+    const a = new StepDownAdvisor();
+    a.restart(0);
+    assert.deepEqual(feed(a, 0, 120, () => 0), [], 'a hidden tab says nothing about the line');
+    assert.deepEqual(feed(a, 120, 9, () => 30), []);
+    a.restart(129_000);
+    assert.deepEqual(feed(a, 129, 9, () => 30), [], 'the nine bad seconds before the change do not count');
+    assert.deepEqual(feed(a, 138, 10, () => 30), [144], 'and the new stream gets its first seconds too');
+  });
+});

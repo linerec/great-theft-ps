@@ -8,14 +8,14 @@
 import { QUALITY_PRESETS, type QualityPreset } from '../src/bridge/quality.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, pickClipFormat, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, type PictureLook,
+  captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, type PictureLook,
 } from './player-logic.ts';
 import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
 import { consoleName } from './ps5.ts';
 import { study } from './study-ui.ts';
 import { keyLayout, mouseFeel, stage } from './tester.ts';
 import { KEY_STYLES, type KeyStyle } from './key-style.ts';
-import { save, saved, toast, wireTabs } from './ui.ts';
+import { save, saved, toast, toastOffer, wireTabs } from './ui.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const player = $<HTMLElement>('ps5Stage');
@@ -454,6 +454,21 @@ function spark(c: HTMLCanvasElement, values: readonly number[], size: number, to
   g.fill();
 }
 
+// A line that cannot carry the picture: the offer of a lighter one (see StepDownAdvisor for when).
+const advisor = new StepDownAdvisor();
+function offerLowerQuality(from: string): void {
+  const lower = lowerQuality(from);
+  const select = $<HTMLSelectElement>('qualityPreset');
+  const option = lower ? [...select.options].find((o) => o.value === lower) : undefined;
+  if (!lower || !option) return;
+  toastOffer(t('The picture is not keeping up with this connection. A lighter one would run more smoothly (it connects again, a few seconds).'), t('Switch to "{name}"', { name: option.textContent ?? lower }), () => {
+    if (select.value !== from) return; // changed by hand meanwhile
+    select.value = lower;
+    select.dispatchEvent(new Event('change'));
+  });
+}
+$<HTMLSelectElement>('qualityPreset').addEventListener('change', () => advisor.restart(performance.now()));
+
 interface StatsEvent {
   fps: number; kbps: number; rttMs: number; latencyMs: number; delayMs: number; hitches: number; hitchesTotal: number;
 }
@@ -465,6 +480,7 @@ document.addEventListener('gtp:stats', (e) => {
   const preset = $<HTMLSelectElement>('qualityPreset').value as QualityPreset;
   const q = rateConnection({ fps: s.fps, wantFps: QUALITY_PRESETS[preset]?.fps ?? 0, rttMs: s.rttMs, hitchesLast10s: hitchSeries.sumLast(10) });
   hudQuality.dataset.q = q;
+  if (advisor.push({ now: performance.now(), fps: s.fps, wantFps: QUALITY_PRESETS[preset]?.fps ?? 0, hitches: s.hitches })) offerLowerQuality(preset);
   hudQuality.dataset.bars = String(QUALITY_BARS[q]);
   hudQuality.title = t('Connection: {quality} (press for details)', { quality: t(QUALITY_TEXT[q]) });
   $('hudQText').textContent = s.fps > 0 ? `${s.fps} fps${s.rttMs > 0 ? ` · ${Math.round(s.rttMs)} ms` : ''}` : t('No signal');
@@ -698,6 +714,7 @@ document.addEventListener('gtp:link', (e) => {
   player.dataset.live = String(live);
   if (live) {
     playingSince = performance.now();
+    advisor.restart(playingSince);
     rtt.clear();
     fpsSeries.clear();
     hitchSeries.clear();

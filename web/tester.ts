@@ -1801,6 +1801,19 @@ async function runE2e(): Promise<void> {
     await sleep(2600);
     check('quality change takes effect (frame rate follows)', client.fpsIn >= 8 && client.fpsIn <= 20, `${client.fpsIn} fps received`);
 
+    // A line that does not keep up: after the first seconds of a stream, ten bad seconds bring the offer of a lighter picture,
+    // and taking it moves the quality one step down. (The seconds are made up here: one event is one second to the page.)
+    const quality = $<HTMLSelectElement>('qualityPreset');
+    const offer = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.toast.offer button');
+    for (let i = 0; i < 80 && !offer(); i++) {
+      document.dispatchEvent(new CustomEvent('gtp:stats', { detail: { fps: 9, kbps: 300, rttMs: 20, latencyMs: 0, delayMs: 0, hitches: 3, hitchesTotal: 0 } }));
+      await sleep(250);
+    }
+    check('a picture that does not keep up brings the offer of a lighter one', quality.value === 'balanced' && offer() !== null, offer()?.textContent ?? 'no offer');
+    offer()?.click();
+    await sleep(300);
+    check('and taking it moves the quality one step down', quality.value === 'saver', quality.value);
+
     // Getting the PSN account id: the button stays off until the notice is accepted, then the pasted address is sent.
     const psnGo = $<HTMLButtonElement>('psnGo');
     check('the account id button is off until the notice is accepted', psnGo.disabled);
