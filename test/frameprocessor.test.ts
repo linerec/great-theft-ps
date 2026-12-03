@@ -373,14 +373,18 @@ describe('packet statistics (packetstats.c)', () => {
     assert.deepEqual(stats.get(false), { received: 12n, lost: 3n });
   });
 
-  it('kept as in the reference: when the sequence number wraps around, one reading reports a loss near 2^64', () => {
+  it('not as in the reference: a sequence number that wraps around is not a loss (there it was one near 2^64)', () => {
     const stats = new PacketStats();
     stats.seqMin = 65530;
     stats.seqMax = 65530;
     for (const seq of [65531, 65532, 65533, 65534, 65535, 0, 1]) stats.pushSeq(seq);
     assert.equal(stats.seqMax, 1, 'the comparison itself follows the wrap');
-    // seq_max - seq_min = 1 - 65530 is negative and becomes a uint64_t: 2^64 - 65529; minus the 7 that arrived
-    assert.deepEqual(stats.get(true), { received: 7n, lost: 2n ** 64n - 65536n });
+    assert.deepEqual(stats.get(true), { received: 7n, lost: 0n }); // seven numbers on, seven arrived
+    // and one that is missing across the wrap is one
+    stats.seqMin = 65534;
+    stats.seqMax = 65534;
+    for (const seq of [65535, 1]) stats.pushSeq(seq);
+    assert.deepEqual(stats.get(true), { received: 2n, lost: 1n });
     // the reading after that is normal again
     stats.pushSeq(2);
     assert.deepEqual(stats.get(true), { received: 1n, lost: 0n });

@@ -7,12 +7,14 @@
 // Derived from chiaki-ng (AGPL-3.0-only with an OpenSSL exception): lib/src/packetstats.c and
 // lib/include/chiaki/packetstats.h (commit 43728af). The mutex of the reference is not needed here (one thread).
 //
-// The counters are uint64_t in C and are BigInt here, because one of the reference's sums relies on wrapping:
-//   - get() takes `seq_max - seq_min` as a 64 bit number. Both are 16 bit sequence numbers, and when the sequence
-//     number has wrapped around since the last reset (max < min) the difference is negative, which as uint64_t is a
-//     number near 2^64. The comment in the reference says "overflow on purpose", but the result is a huge loss count
-//     for that one reading, not the 16 bit difference. Kept as it is; whoever reports the numbers clamps them (the
-//     reference's congestion control does, see congestioncontrol.c).
+// The counters are uint64_t in C and are BigInt here.
+//
+// NOT as in the reference, on purpose: get() there takes `seq_max - seq_min` as a 64 bit number. Both are 16 bit sequence
+// numbers, and when the number has wrapped around since the last reset (max < min) the difference is negative, which as
+// uint64_t is a number near 2^64: a huge loss for that one reading (the comment there says "overflow on purpose"). With
+// about a hundred sound packets a second that is one reading every eleven minutes, and after the clamp and the cut to the
+// report's field the console was told of a loss that never happened, on a perfect line. Here the difference is the 16 bit
+// one, which is what was meant.
 //
 // STATUS: the reference has no test for this file. Checked only by tests written for this port
 // (test/frameprocessor.test.ts), against values worked out by hand from the C code. Not run against a real console.
@@ -62,7 +64,7 @@ export class PacketStats {
     let lost = this.genLost;
 
     // seq
-    const seqDiff = u64(BigInt(this.seqMax - this.seqMin)); // a number near 2^64 when max < min, see the header
+    const seqDiff = BigInt((this.seqMax - this.seqMin) & 0xffff); // across the wrap of the 16 bit number too, see the header
     const seqLost = this.seqReceived > seqDiff ? seqDiff : seqDiff - this.seqReceived;
     received = u64(received + this.seqReceived);
     lost = u64(lost + seqLost);
