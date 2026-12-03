@@ -4,8 +4,9 @@
 // it gives for why a connection closed. The socket is a stand-in; nothing connects anywhere.
 
 import assert from 'node:assert/strict';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, type TestContext } from 'node:test';
 
+import { encodeAudio, encodeSound, SOUND_REORDER_WAIT_MS as WAIT } from '../src/bridge/protocol.ts';
 import { setLang } from '../src/i18n/index.ts';
 import { BridgeClient } from '../web/bridge-client.ts';
 
@@ -16,7 +17,7 @@ class FakeSocket {
   binaryType = '';
   sent: string[] = [];
   onopen: () => void = () => {};
-  onmessage: (e: { data: string }) => void = () => {};
+  onmessage: (e: { data: string | ArrayBuffer }) => void = () => {};
   onclose: (e: { code: number }) => void = () => {};
   onerror: () => void = () => {};
   url: string;
@@ -77,5 +78,85 @@ describe('why a connection closed, in the words of the page', () => {
   it('gives what the bridge said for any other close', () => {
     assert.equal(closedWith(1011, 'No PS5 is registered. Register a console first.'), 'No PS5 is registered. Register a console first.');
     assert.equal(closedWith(1006), 'closed (1006)');
+  });
+});
+
+async function connectedChannel(test: TestContext) {
+  let now = 0;
+  test.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  test.mock.method(performance, 'now', () => now);
+  const channel = {
+    readyState: 'open',
+    binaryType: '',
+    onopen: () => {},
+    onmessage: (_e: { data: ArrayBuffer }) => {},
+    onclose: () => {},
+    send() {},
+  };
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
+  Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: class {
+    localDescription = { sdp: 'offer' };
+    createDataChannel() { return channel; }
+    async createOffer() { return { sdp: 'offer' }; }
+    async setLocalDescription() {}
+    close() {}
+  } });
+  const client = new BridgeClient();
+  test.after(() => {
+    client.disconnect();
+    if (original) Object.defineProperty(globalThis, 'RTCPeerConnection', original);
+    else delete (globalThis as { RTCPeerConnection?: unknown }).RTCPeerConnection;
+  });
+  client.connect('ws://bridge/ws');
+  const socket = FakeSocket.last;
+  socket.readyState = FakeSocket.OPEN;
+  socket.onmessage({ data: JSON.stringify({ type: 'ready' }) });
+  await Promise.resolve();
+  await Promise.resolve();
+  channel.onopen();
+  const received: Array<number | null> = [];
+  client.onAudio = (lost, payload) => received.push(lost ? null : payload[0]!);
+  return {
+    client, channel, socket, received,
+    sound: (seq: number) => channel.onmessage({ data: encodeSound(seq, encodeAudio(Uint8Array.of(seq))).buffer as ArrayBuffer }),
+    advance: (ms: number) => { now += ms; test.mock.timers.tick(ms); },
+  };
+}
+
+describe('sound waiting in the browser connection', () => {
+  it('expires a held frame at its deadline without waiting for the 50 ms picture timer', async (test) => {
+    const w = await connectedChannel(test);
+    w.sound(0);
+    w.sound(2);
+    assert.deepEqual(w.received, [0]);
+    w.advance(WAIT - 1);
+    assert.deepEqual(w.received, [0]);
+    w.advance(1);
+    assert.deepEqual(w.received, [0, null, 2]);
+  });
+
+  it('releases reordered frames immediately without a later loss', async (test) => {
+    const w = await connectedChannel(test);
+    w.sound(0);
+    w.sound(2);
+    assert.deepEqual(w.received, [0]);
+    w.advance(WAIT / 2);
+    w.sound(1);
+    assert.deepEqual(w.received, [0, 1, 2]);
+    w.advance(WAIT);
+    assert.deepEqual(w.received, [0, 1, 2]);
+  });
+
+  it('discards held datagrams on fallback and still hands WebSocket audio over immediately', async (test) => {
+    const w = await connectedChannel(test);
+    w.sound(0);
+    w.sound(2);
+    assert.deepEqual(w.received, [0]);
+    w.channel.onclose();
+    assert.equal(w.client.transport, 'tcp');
+    w.socket.onmessage({ data: encodeAudio(Uint8Array.of(3)).buffer as ArrayBuffer });
+    assert.deepEqual(w.received, [0, 3]);
+    w.advance(WAIT);
+    assert.deepEqual(w.received, [0, 3], 'held UDP audio cannot play after the newer WebSocket audio');
   });
 });

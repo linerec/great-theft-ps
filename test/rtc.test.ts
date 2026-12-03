@@ -344,14 +344,62 @@ describe('a picture in pieces', () => {
     a.push(p0[1]!, 700); // too late now
     assert.equal(out.length, 1);
   });
+});
 
-  it('keeps the sound in order and says which frames never came', () => {
-    const s = new SoundOrder();
-    const f = (n: number): Uint8Array => encodeAudio(Uint8Array.of(n));
-    assert.equal(s.push(encodeSound(10, f(10))).length, 1);
-    const next = s.push(encodeSound(13, f(13)));
-    assert.deepEqual(next.map((m) => decodeAudio(m)!.lost), [true, true, false]);
-    assert.equal(s.push(encodeSound(12, f(12))).length, 0, 'late: its turn has passed');
+describe('sound reordered over the data channel', () => {
+  const sound = (seq: number): Uint8Array => encodeSound(seq, encodeAudio(Uint8Array.of(seq & 0xff)));
+
+  it('waits for a frame that arrives one late, then hands both over in order', () => {
+    const s = new SoundOrder(40);
+    assert.deepEqual(s.push(sound(0), 0), [encodeAudio(Uint8Array.of(0))]);
+    assert.deepEqual(s.push(sound(2), 10), []);
+    assert.deepEqual(s.tick(49), []);
+    assert.deepEqual(s.push(sound(1), 49), [encodeAudio(Uint8Array.of(1)), encodeAudio(Uint8Array.of(2))]);
+    assert.equal(s.deadline, null);
+    assert.deepEqual(s.tick(100), []);
+    assert.deepEqual(s.push(sound(3), 100), [encodeAudio(Uint8Array.of(3))], 'in-order sound needs no wait');
+  });
+
+  it('reports only slots still missing at the deadline, even if nothing else arrives', () => {
+    const s = new SoundOrder(40);
+    s.push(sound(10), 0);
+    assert.deepEqual(s.push(sound(13), 10), []);
+    assert.deepEqual(s.push(sound(12), 20), []);
+    assert.deepEqual(s.tick(49), []);
+    assert.deepEqual(s.tick(50), [encodeAudio(null), encodeAudio(Uint8Array.of(12)), encodeAudio(Uint8Array.of(13))]);
+    assert.equal(s.deadline, null);
+    assert.deepEqual(s.push(sound(11), 60), [], 'a frame whose deadline passed cannot be played later');
+  });
+
+  it('keeps the original deadline across duplicates, newer frames and a partly filled gap', () => {
+    const s = new SoundOrder(40);
+    s.push(sound(0), 0);
+    assert.deepEqual(s.push(sound(4), 0), []);
+    assert.equal(s.deadline, 40, 'a clock starting at zero still starts the wait');
+    assert.deepEqual(s.push(sound(4), 10), []);
+    assert.deepEqual(s.push(sound(2), 20), []);
+    assert.deepEqual(s.push(sound(5), 30), []);
+    assert.equal(s.deadline, 40);
+    assert.deepEqual(s.push(sound(1), 39), [encodeAudio(Uint8Array.of(1)), encodeAudio(Uint8Array.of(2))]);
+    assert.equal(s.deadline, 40, 'frame 4 must not wait another 40 ms for frame 3');
+    assert.deepEqual(s.tick(40), [encodeAudio(null), encodeAudio(Uint8Array.of(4)), encodeAudio(Uint8Array.of(5))]);
+  });
+
+  it('expires the gap before accepting a frame whose timer could not run in time', () => {
+    const s = new SoundOrder(40);
+    s.push(sound(0), 0);
+    assert.deepEqual(s.push(sound(2), 10), []);
+    assert.deepEqual(s.push(sound(1), 51), [encodeAudio(null), encodeAudio(Uint8Array.of(2))]);
+    assert.deepEqual(s.push(sound(2), 52), [], 'a second copy is not played twice');
+  });
+
+  it('reorders across the 16-bit wrap and bounds silence after a large jump', () => {
+    const s = new SoundOrder(40);
+    s.push(sound(0xfffe), 0);
+    assert.deepEqual(s.push(sound(0), 10), []);
+    assert.deepEqual(s.push(sound(0xffff), 20), [encodeAudio(Uint8Array.of(0xff)), encodeAudio(Uint8Array.of(0))]);
+    assert.deepEqual(s.push(sound(100), 30), []);
+    assert.deepEqual(s.tick(70).map((m) => decodeAudio(m)!.lost), [true, true, true, true, true, false]);
   });
 });
 

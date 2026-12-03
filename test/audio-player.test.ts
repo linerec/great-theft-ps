@@ -22,7 +22,7 @@ interface Piece {
 function world(over: { supported?: boolean; contextFails?: boolean; decoderFails?: boolean; queue?: number; autoOutput?: boolean } = {}): {
   deps: AudioPlayerDeps;
   ctx: AudioContextLike & { time: number; pieces: Piece[]; silentStarts: number; resumed: number; suspended: number; closed: number; contexts: number; gain: { value: number } };
-  decoders: Array<{ configured: unknown; chunks: Array<{ timestamp: number }>; closed: boolean; emit: (data?: Partial<AudioDataLike>) => void }>;
+  decoders: Array<{ configured: unknown; chunks: Array<{ timestamp: number }>; closed: boolean; emit: (data?: Partial<AudioDataLike>) => void; fail: () => void }>;
   data: { closed: number };
   sessions: number;
   configs: unknown[];
@@ -89,12 +89,16 @@ function world(over: { supported?: boolean; contextFails?: boolean; decoderFails
     },
     createDecoder: (init) => {
       if (over.decoderFails) throw new Error('decoder refused');
+      let emitted = 0;
       const d = {
         configured: null as unknown,
         chunks: [] as Array<{ timestamp: number }>,
         closed: false,
+        fail: () => init.error(new Error('decoder error')),
         emit: (partial: Partial<AudioDataLike> = {}) =>
           init.output({
+            // As Chrome's decoder does: one after another from the first, whatever the frames were stamped with.
+            timestamp: (d.chunks[0]?.timestamp ?? 0) + emitted++ * 10000,
             numberOfFrames: 480, numberOfChannels: (d.configured as { numberOfChannels?: number } | null)?.numberOfChannels ?? 2, sampleRate: 48000,
             copyTo: (dest, { planeIndex }) => dest.fill(planeIndex + 1),
             close: () => void data.closed++,
@@ -269,6 +273,68 @@ describe('playing', () => {
     p.push(false, frame());
     assert.equal(p.stats.concealed, 1);
     assert.ok(Math.abs(w.ctx.pieces[1]!.when - (w.ctx.pieces[0]!.when + 0.02)) < 1e-9);
+  });
+
+  it('makes the decoder again when the browser reports an error (it is closed then), a few times at most', async () => {
+    const { w, p } = await started();
+    p.push(false, frame());
+    w.decoders[0]!.fail();
+    assert.equal(w.decoders.length, 2, 'a new decoder');
+    p.push(false, frame());
+    assert.equal(w.decoders[1]!.chunks.length, 1, 'which gets the next frame');
+    assert.equal(w.ctx.pieces.length, 2, 'and the sound goes on');
+    for (let i = 1; i < 6; i++) w.decoders[i]?.fail();
+    assert.equal(w.decoders.length, 4, 'three more tries, then no more');
+    assert.equal(p.stats.errors, 4);
+    p.push(false, frame()); // nothing to decode with: no throw
+  });
+
+  it('keeps a loss before the first decoder output between the correct pieces', async () => {
+    const { w, p } = await started({ autoOutput: false });
+    p.push(false, frame());
+    p.push(true, new Uint8Array(0));
+    p.push(false, frame());
+    p.push(false, frame());
+    const decoder = w.decoders[0]!;
+    assert.deepEqual(decoder.chunks.map((c) => c.timestamp), [0, 20000, 30000]);
+    assert.equal(w.ctx.pieces.length, 0);
+    for (let i = 0; i < 3; i++) decoder.emit();
+    assert.ok(Math.abs(w.ctx.pieces[0]!.when - 10.08) < 1e-9);
+    assert.ok(Math.abs(w.ctx.pieces[1]!.when - 10.10) < 1e-9);
+    assert.ok(Math.abs(w.ctx.pieces[2]!.when - 10.11) < 1e-9);
+    assert.equal(p.stats.concealed, 1);
+    assert.equal(w.data.closed, 3);
+  });
+
+  it('does not put a loss before an older piece still waiting in the decoder', async () => {
+    const { w, p } = await started({ autoOutput: false });
+    const decoder = w.decoders[0]!;
+    p.push(false, frame());
+    decoder.emit();
+    p.push(false, frame());
+    p.push(true, new Uint8Array(0));
+    p.push(false, frame());
+    decoder.emit();
+    decoder.emit();
+    assert.ok(Math.abs(w.ctx.pieces[1]!.when - 10.09) < 1e-9);
+    assert.ok(Math.abs(w.ctx.pieces[2]!.when - 10.11) < 1e-9);
+  });
+
+  it('leaves the right silence for a frame dropped while the decoder queue is full', async () => {
+    const over = { autoOutput: false, queue: 0 };
+    const { w, p } = await started(over);
+    p.push(false, frame());
+    over.queue = 50;
+    p.push(false, frame());
+    over.queue = 0;
+    p.push(false, frame());
+    const decoder = w.decoders[0]!;
+    assert.deepEqual(decoder.chunks.map((c) => c.timestamp), [0, 20000]);
+    decoder.emit();
+    decoder.emit();
+    assert.ok(Math.abs(w.ctx.pieces[1]!.when - (w.ctx.pieces[0]!.when + 0.02)) < 1e-9);
+    assert.equal(p.stats.dropped, 1);
+    assert.equal(p.stats.underruns, 0);
   });
 
   it('plays a mono source as one channel', async () => {

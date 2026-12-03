@@ -73,6 +73,7 @@ export class BridgeClient {
   #dc: RTCDataChannel | null = null;
   #rtcTimer: ReturnType<typeof setTimeout> | null = null;
   #partTimer: ReturnType<typeof setInterval> | null = null;
+  #soundTimer: ReturnType<typeof setTimeout> | null = null;
   #parts = new PartAssembler();
   #sound = new SoundOrder();
   /** The newest frame handed to the player, so that one coming late the other way round is not decoded out of order. */
@@ -235,6 +236,9 @@ export class BridgeClient {
   #closeRtc(): void {
     if (this.#rtcTimer) clearTimeout(this.#rtcTimer);
     this.#rtcTimer = null;
+    if (this.#soundTimer !== null) clearTimeout(this.#soundTimer);
+    this.#soundTimer = null;
+    this.#sound = new SoundOrder();
     const pc = this.#pc;
     this.#pc = null;
     this.#dc = null;
@@ -248,8 +252,23 @@ export class BridgeClient {
 
   #fromChannel(bytes: Uint8Array): void {
     if (bytes[0] === MSG.PART) this.#parts.push(bytes, performance.now());
-    else if (bytes[0] === MSG.SOUND) for (const a of this.#sound.push(bytes)) this.#binary(a);
-    else this.#binary(bytes);
+    else if (bytes[0] === MSG.SOUND) {
+      for (const a of this.#sound.push(bytes, performance.now())) this.#binary(a);
+      this.#waitSound();
+    } else this.#binary(bytes);
+  }
+
+  #waitSound(): void {
+    if (this.#soundTimer !== null) clearTimeout(this.#soundTimer);
+    this.#soundTimer = null;
+    const deadline = this.#sound.deadline;
+    if (deadline === null) return;
+    // The picture's 50 ms timer is too coarse for sound; wake only at a held frame's deadline.
+    this.#soundTimer = setTimeout(() => {
+      this.#soundTimer = null;
+      for (const a of this.#sound.tick(performance.now())) this.#binary(a);
+      this.#waitSound();
+    }, Math.max(0, deadline - performance.now()));
   }
 
   #set(state: BridgeState, detail: string): void {

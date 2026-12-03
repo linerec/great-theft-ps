@@ -10,7 +10,7 @@
 // If many arrive in a burst (a tab that was in the background, a network hold-up that is released) the sound would run
 // further and further behind the picture: pieces that are too far ahead are dropped, so the delay stays near its target.
 //
-// A frame that never came is not silence to the player but time that must pass: skip() moves the schedule on.
+// Decoded timestamps preserve the sample timeline across the asynchronous decoder, including time lost to missing frames.
 
 export interface SchedulerOptions {
   /** How far ahead of "now" the first piece is placed, and what a restart after a gap goes back to. Seconds. */
@@ -26,6 +26,7 @@ export class AudioScheduler {
   #maxAhead: number;
   #minLead: number;
   #next = 0;
+  #previousEnd: number | null = null;
   #started = false;
   /** Times the schedule ran dry: a gap in the sound. */
   underruns = 0;
@@ -51,6 +52,7 @@ export class AudioScheduler {
   reset(): void {
     this.#started = false;
     this.#next = 0;
+    this.#previousEnd = null;
   }
 
   /** How much sound is scheduled ahead of `now`, seconds (0 when nothing is). */
@@ -60,24 +62,22 @@ export class AudioScheduler {
 
   /**
    * When a piece of `duration` seconds should start, given the clock's `now`; or null when it is too far ahead and must
-   * be dropped.
+   * be dropped. `timestamp` is the decoded piece's position on the sample timeline, in microseconds.
    */
-  place(now: number, duration: number): number | null {
-    if (!this.#started || this.#next < now + this.#minLead) {
+  place(now: number, duration: number, timestamp: number): number | null {
+    const position = timestamp / 1e6;
+    let start = this.#next + (this.#previousEnd === null ? 0 : Math.max(0, position - this.#previousEnd));
+    // Advance even for pieces dropped below, so that dropping a burst still lets the schedule catch up.
+    this.#previousEnd = position + duration;
+    if (!this.#started || start < now + this.#minLead) {
       if (this.#started) this.underruns++;
-      this.#next = now + this.#target;
+      start = now + this.#target;
       this.#started = true;
-    } else if (this.#next > now + this.#target + this.#maxAhead) {
+    } else if (start > now + this.#target + this.#maxAhead) {
       this.dropped++;
       return null;
     }
-    const start = this.#next;
-    this.#next += duration;
+    this.#next = start + duration;
     return start;
-  }
-
-  /** A frame that never came: its time passes in silence. Does nothing before the first piece has been placed. */
-  skip(duration: number): void {
-    if (this.#started) this.#next += duration;
   }
 }

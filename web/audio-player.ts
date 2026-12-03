@@ -31,6 +31,7 @@ export interface AudioInfo {
 
 // The parts of the browser that are used, as small interfaces, so that tests can stand in for them.
 export interface AudioDataLike {
+  timestamp: number;
   numberOfFrames: number;
   numberOfChannels: number;
   sampleRate: number;
@@ -95,6 +96,8 @@ export interface AudioStats {
 const MAX_CHANNELS = 2;
 /** A decoder that has this many frames waiting has fallen behind: new ones are left out until it catches up. */
 const MAX_DECODE_QUEUE = 20;
+/** How often a decoder that failed is made again within one stream. */
+const MAX_DECODER_REMAKES = 3;
 const MIN_DELAY_SEC = 0.04;
 const MAX_DELAY_SEC = 0.3;
 const DEFAULT_DELAY_SEC = 0.08;
@@ -191,10 +194,9 @@ export class AudioPlayer {
       return this.#setUnsupported(N_('This browser cannot decode sound (Opus). On an iPhone it needs iOS 26 or later'));
     }
     if (generation !== this.#generation) return; // a newer start() or a close() came while we waited
+    this.#remakes = 0;
     try {
-      const decoder = this.#deps.createDecoder({ output: (data) => this.#decoded(data, generation), error: () => void this.stats.errors++ });
-      decoder.configure(config);
-      this.#decoder = decoder;
+      this.#makeDecoder(config, generation);
     } catch (error) {
       return this.#setUnsupported(N_('Could not create the sound decoder ({message})'), { message: (error as Error).message });
     }
@@ -205,33 +207,67 @@ export class AudioPlayer {
   /** One Opus frame from the bridge, or (lost) the news that a frame never came. */
   push(lost: boolean, payload: Uint8Array): void {
     if (!this.#ctx || !this.#decoder || this.#muted || !this.#visible) return;
+    // Losses and decoder queue drops still occupy their sample time when asynchronous output arrives later.
+    const timestamp = Math.round(this.#frameIndex++ * this.#frameSec * 1e6);
     if (lost) {
       this.stats.concealed++;
-      this.#scheduler.skip(this.#frameSec);
-      this.#frameIndex++;
       return;
     }
     this.stats.frames++;
     if (this.#decoder.decodeQueueSize > MAX_DECODE_QUEUE) {
       this.#queueDropped++;
       this.stats.dropped = this.#queueDropped + this.#scheduler.dropped;
-      this.#frameIndex++;
       return;
     }
     try {
-      this.#decoder.decode(this.#deps.createChunk({ type: 'key', timestamp: Math.round(this.#frameIndex * this.#frameSec * 1e6), data: payload }));
+      this.#positions.push(timestamp);
+      if (this.#positions.length > MAX_DECODE_QUEUE * 4) this.#positions.shift(); // a decoder that gives nothing back must not grow this
+      this.#decoder.decode(this.#deps.createChunk({ type: 'key', timestamp, data: payload }));
     } catch {
+      this.#positions.pop();
       this.stats.errors++;
     }
-    this.#frameIndex++;
   }
+
+  /**
+   * A decoder that reports an error is closed by the browser and decodes nothing more: the sound was gone until the next
+   * connect. It is made again, a few times at most (one that fails at once every time is not worth a loop).
+   */
+  #makeDecoder(config: { codec: 'opus'; sampleRate: number; numberOfChannels: number }, generation: number): void {
+    this.#positions = [];
+    const decoder = this.#deps.createDecoder({
+      output: (data) => this.#decoded(data, generation),
+      error: () => {
+        this.stats.errors++;
+        if (generation !== this.#generation || this.#decoder !== decoder) return;
+        this.#decoder = null;
+        if (this.#remakes++ >= MAX_DECODER_REMAKES) return;
+        try {
+          this.#makeDecoder(config, generation);
+          this.#scheduler.reset();
+        } catch {
+          /* no decoder then: silent, as before */
+        }
+      },
+    });
+    decoder.configure(config);
+    this.#decoder = decoder;
+  }
+  #remakes = 0;
+  /**
+   * Where each frame given to the decoder belongs on the sample timeline, in the order they went in. The decoder gives one
+   * piece back per frame, in order, but stamps them one after another from the first (seen in Chrome: frames stamped
+   * 0, 10, 20, 30, 60, 70 ms come out as 0, 10, 20, 30, 40, 50), so the place of a lost frame cannot be read from its output.
+   */
+  #positions: number[] = [];
 
   #decoded(data: AudioDataLike, generation: number): void {
     try {
+      const position = generation === this.#generation ? (this.#positions.shift() ?? data.timestamp) : data.timestamp;
       const ctx = this.#ctx;
       if (!ctx || generation !== this.#generation || this.#muted || !this.#visible) return;
       this.stats.decoded++;
-      const start = this.#scheduler.place(ctx.currentTime, data.numberOfFrames / data.sampleRate);
+      const start = this.#scheduler.place(ctx.currentTime, data.numberOfFrames / data.sampleRate, position);
       this.stats.underruns = this.#scheduler.underruns;
       this.stats.dropped = this.#queueDropped + this.#scheduler.dropped;
       this.stats.delayMs = Math.round(this.#scheduler.bufferedSec(ctx.currentTime) * 1000);
@@ -343,6 +379,7 @@ export class AudioPlayer {
       /* already closed */
     }
     this.#decoder = null;
+    this.#positions = [];
   }
 
   /** `en` is the sentence (see src/i18n): it is said in the page's language now, and again when the language changes. */

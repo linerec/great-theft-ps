@@ -285,27 +285,77 @@ export function encodeSound(seq: number, audio: Uint8Array): Uint8Array {
 }
 
 /**
+ * How long a sound frame waits for one before it that has not come (out of order, or lost and sent again by the bridge,
+ * which at home takes about one round trip). Only when there is a gap, and no longer than half of the least cushion the
+ * player keeps (40 ms, MIN_DELAY_SEC in web/audio-player.ts): a wait as long as the cushion would run it dry, and one
+ * lost frame of 10 ms would become a restart of the sound.
+ */
+export const SOUND_REORDER_WAIT_MS = 20;
+
+/**
  * Sound over the data channel: in order, with a frame that never came (or came too late to be played in turn) told to
  * the player as lost, so that it conceals it instead of shifting what follows.
  */
 export class SoundOrder {
-  #last: number | null = null;
+  #next: number | null = null;
+  #pending = new Map<number, { audio: Uint8Array; deadline: number }>();
+  #deadline: number | null = null;
+  #waitMs: number;
 
-  /** The AUDIO messages to hand on for this SOUND message: lost ones first (at most a few), then it. */
-  push(b: Uint8Array): Uint8Array[] {
+  constructor(waitMs = SOUND_REORDER_WAIT_MS) {
+    this.#waitMs = waitMs;
+  }
+
+  /** The caller only needs a timer while a later frame is held behind a gap. Uses the caller's clock, in ms. */
+  get deadline(): number | null {
+    return this.#deadline;
+  }
+
+  /** Ready AUDIO messages in order; `now` uses the same monotonic clock as tick(). */
+  push(b: Uint8Array, now: number): Uint8Array[] {
     if (b[0] !== MSG.SOUND || b.length < 5) return [];
+    const out = this.tick(now);
     const seq = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(1, true);
-    const audio = b.subarray(3);
-    if (this.#last === null) {
-      this.#last = seq;
-      return [audio];
-    }
-    const ahead = (seq - this.#last) & 0xffff;
-    if (ahead === 0 || ahead > 0x8000) return []; // a copy, or late: its turn has passed
-    this.#last = seq;
+    if (this.#next === null) this.#next = seq;
+    const ahead = (seq - this.#next) & 0xffff;
+    if (ahead >= 0x8000 || this.#pending.has(seq)) return out;
+    this.#pending.set(seq, { audio: b.subarray(3), deadline: now + this.#waitMs });
+    out.push(...this.tick(now));
+    return out;
+  }
+
+  /** Expire gaps even if no more sound arrives, so that a held frame never waits for the next packet. */
+  tick(now: number): Uint8Array[] {
     const out: Uint8Array[] = [];
-    for (let i = 1; i < Math.min(ahead, 6); i++) out.push(encodeAudio(null));
-    out.push(audio);
+    this.#deadline = null;
+    if (this.#next === null) return out;
+    while (this.#pending.size) {
+      const frame = this.#pending.get(this.#next);
+      if (frame) {
+        this.#pending.delete(this.#next);
+        this.#next = (this.#next + 1) & 0xffff;
+        out.push(frame.audio);
+        continue;
+      }
+      let oldest = this.#next;
+      let distance = 0x10000;
+      let deadline = Infinity;
+      for (const [seq, held] of this.#pending) {
+        const ahead = (seq - this.#next) & 0xffff;
+        if (ahead < distance) {
+          oldest = seq;
+          distance = ahead;
+        }
+        deadline = Math.min(deadline, held.deadline);
+      }
+      if (now < deadline) {
+        this.#deadline = deadline;
+        break;
+      }
+      // A later arrival cannot extend an older held frame's wait, even when part of the gap was filled.
+      for (let i = 0; i < Math.min(distance, 5); i++) out.push(encodeAudio(null));
+      this.#next = oldest;
+    }
     return out;
   }
 }
