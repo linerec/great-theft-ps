@@ -73,6 +73,8 @@ export class VideoPlayer {
   /** How far apart the screen's refreshes are, learned from the animation callbacks, in ms. */
   #refreshMs = 16.7;
   #lastTick = 0;
+  /** When the last picture went on the canvas (performance.now()). */
+  #lastDrawAt = -Infinity;
   #visible = true;
   /** The last time stamp given to the decoder: each frame gets one of its own (see frameStampUs). */
   #lastStampUs = -1;
@@ -141,6 +143,7 @@ export class VideoPlayer {
     this.#waitKey = true;
     this.#pending.clear();
     this.#lastStampUs = -1;
+    this.#lastDrawAt = -Infinity;
     for (const w of this.#waiting.splice(0)) w.frame.close();
     if (this.#raf) cancelAnimationFrame(this.#raf);
     this.#raf = 0;
@@ -181,6 +184,7 @@ export class VideoPlayer {
     }
     this.#ctx.drawImage(frame, 0, 0, this.#canvas.width, this.#canvas.height);
     frame.close();
+    this.#lastDrawAt = now;
     this.meter.shown(now, this.playout.intervalMs);
     if (w.header) this.#drawn(w.header);
   }
@@ -191,8 +195,11 @@ export class VideoPlayer {
     const decision = this.playout.schedule(header?.frameId ?? 0, now);
     this.meter.arrived(decision);
     const w: Waiting = { frame, dueAt: decision.dueAt, header };
-    if (decision.dueAt <= now + 0.5) {
-      // Due now: whatever was still waiting is older and is not shown any more.
+    // Due now, and nothing drawn yet in this refresh: whatever was still waiting is older and is not shown any more.
+    // After a stall the held-up frames come out of the decoder in a burst, all due at once: drawn one after the other
+    // only the last of them reached the screen, and every one was counted as shown. The rest of such a burst waits for
+    // the next refresh, where the newest goes out and the others are counted as skipped.
+    if (decision.dueAt <= now + 0.5 && now - this.#lastDrawAt >= this.#refreshMs / 2) {
       this.#skip(this.#waiting.splice(0));
       this.#show(w, now);
       return;
