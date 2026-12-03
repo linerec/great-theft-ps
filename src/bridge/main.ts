@@ -13,6 +13,9 @@
 //          --link-sim <profile>  put a simulated mobile network between the bridge and the page (linksim.ts)
 //          --no-rtc              keep the picture on the WebSocket: do not answer a page's WebRTC offer (rtc/peer.ts)
 //          --rtc-drop <share>    throw away that share (0 to 0.5) of the data channel's datagrams, to try its recovery at a desk
+//          --page-recovery corrupt-report   EXPERIMENT, not tried on a real console: after a frame was left out on the way to
+//                                the page, tell the console which frames are missing instead of asking for a key frame
+//                                (page-refs.ts). The default is "keyframe".
 //          --live                reload the page when a file under web/ or src/ is saved (for developing; npm run dev does it)
 //          --accounts            people log in (see accounts.ts): the owner has no limit, others have minutes per day. Needed for the internet.
 //          --time-zone <name>    where a day ends for those minutes (default: GTP_TIMEZONE or America/New_York)
@@ -64,6 +67,12 @@ function parseArgs(argv: string[]): Record<string, string[]> {
 const args = parseArgs(process.argv.slice(2));
 const first = (k: string, d: string): string => args[k]?.[0] ?? d;
 const host = first('host', '127.0.0.1');
+// Said before anything is started or asked of the network: a mistyped experiment must not run as something else.
+const pageRecovery = args['page-recovery']?.[0];
+if (pageRecovery !== undefined && pageRecovery !== 'keyframe' && pageRecovery !== 'corrupt-report') {
+  console.error('--page-recovery must be "keyframe" (the default) or "corrupt-report" (an experiment)');
+  process.exit(2);
+}
 
 // Phone access: the same bridge also answers on this computer's tailnet address, over HTTPS (see phone.ts). Off when the
 // address or the TLS files were typed by hand, with --no-phone, or when Tailscale is not ready (then it says why).
@@ -181,6 +190,7 @@ const bridge = await startBridge({
   ...(linkSim ? { linkSim } : {}),
   ...(args['no-rtc'] ? { rtc: { enabled: false } } : args['rtc-drop'] ? { rtc: { dropOutgoing: Math.min(0.5, Math.max(0, Number(args['rtc-drop'][0]) || 0)) } } : {}),
   ...(accounts ? { accounts } : {}),
+  ...(pageRecovery === 'corrupt-report' ? { pageRecovery } : {}),
   study: new StudyStore(path.join(path.dirname(defaultStorePath()), 'study')),
   settings: new SettingsStore(path.join(path.dirname(defaultStorePath()), 'settings')),
   version,

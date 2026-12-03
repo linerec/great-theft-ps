@@ -30,6 +30,7 @@ import type { VirtualPadState } from '../engine/types.ts';
 import { langOf, translate } from '../i18n/index.ts';
 import type { ConsoleLink, LinkHandlers, LinkStartOptions } from './console-link.ts';
 import type { Handover } from './handover.ts';
+import { emptyPageRecovery, PAGE_GAPS_KEPT, type PageGap, type PageRecoveryReport } from './page-refs.ts';
 import { CODEC } from './protocol.ts';
 import type { QualityRequest } from './quality.ts';
 import type { ClientKind, TailscalePath } from './runlog.ts';
@@ -126,6 +127,36 @@ export class StreamResearch {
     if (l.samples.length > 600) l.samples.shift();
   }
 
+  /** Which way the picture comes back after the bridge left a frame out, for this stream (BridgeOptions.pageRecovery). */
+  setPageRecovery(mode: PageRecoveryReport['mode']): void {
+    this.leg.recovery.mode = mode;
+  }
+
+  /**
+   * The picture came back after frames were left out on the way to the page: how many, for how long, and with what.
+   * Kept whichever link the stream runs on (a made-up console too), so it does not ask whether the stream is up.
+   */
+  addPageGap(gap: PageGap): void {
+    const r = this.leg.recovery;
+    const t = r.totals;
+    t.gaps++;
+    t.frames += gap.frames;
+    t.reports += gap.reports;
+    if (gap.resumedOn === 'reference') t.onReference++;
+    else t.onKeyframe++;
+    if (gap.fellBack) t.fellBack++;
+    t.maxMs = Math.max(t.maxMs, gap.ms);
+    r.gaps.push({ t: this.#elapsedS(), ...gap });
+    if (r.gaps.length > PAGE_GAPS_KEPT) r.gaps.shift();
+  }
+
+  /** The page asked for a key frame itself; `afterReference`: right after the picture had come back without one. */
+  notePageKeyframe(afterReference: boolean): void {
+    const t = this.leg.recovery.totals;
+    t.pageAsked++;
+    if (afterReference) t.pageAskedAfterReference++;
+  }
+
   /** The stream is over (once): it is handed to `onFinished` to be kept. A failure there must not get in the way of ending. */
   finish(reason?: string): void {
     if (this.state !== 'connecting' && this.state !== 'streaming') return;
@@ -180,7 +211,12 @@ export class StreamResearch {
       tuning: this.tuning,
       stream: this.stats ? this.stats.snapshot(sampleCount) : null,
       client: this.client,
-      leg: this.leg.samples.length === 0 ? null : { totals: { ...this.leg.totals }, samples: sampleCount === undefined ? [...this.leg.samples] : sampleCount > 0 ? this.leg.samples.slice(-sampleCount) : [] },
+      leg: this.leg.samples.length === 0 && this.leg.recovery.totals.gaps === 0 ? null : {
+        totals: { ...this.leg.totals },
+        // The times frames were left out are few and each one matters: all of them, whatever `sampleCount` says.
+        recovery: { mode: this.leg.recovery.mode, totals: { ...this.leg.recovery.totals }, gaps: [...this.leg.recovery.gaps] },
+        samples: sampleCount === undefined ? [...this.leg.samples] : sampleCount > 0 ? this.leg.samples.slice(-sampleCount) : [],
+      },
       display: d.samples.length === 0 ? null : { ...d, totals: { ...d.totals }, samples: sampleCount === undefined ? [...d.samples] : sampleCount > 0 ? d.samples.slice(-sampleCount) : [] },
     };
   }
@@ -229,9 +265,11 @@ export interface LegSecond {
 export interface LegReport {
   totals: { frames: number; dropped: number };
   samples: LegSecond[];
+  /** How the picture came back each time frames were left out (page-refs.ts). */
+  recovery: PageRecoveryReport;
 }
 
-const emptyLeg = (): LegReport => ({ totals: { frames: 0, dropped: 0 }, samples: [] });
+const emptyLeg = (): LegReport => ({ totals: { frames: 0, dropped: 0 }, samples: [], recovery: emptyPageRecovery() });
 
 export interface DisplayReport {
   /** The page's sound as it last reported it: idle, unsupported, playing, muted or hidden ('' before any report). */
@@ -495,6 +533,10 @@ export class Ps5Link implements ConsoleLink {
     handlers.onVideo({
       header: { codec: this.#research.video?.codec === 'h264' ? CODEC.H264 : CODEC.HEVC, key: frame.key, frameId: frame.frameIndex, inputSeq: this.#lastSeq, ptsMs: Date.now() - this.#startedAt },
       data: frame.data,
+      // What the bytes build on as they leave the video receiver, which may have rewritten it (H.265): the receiver knows
+      // what arrived here, and only the bridge knows what went on to the page (page-refs.ts).
+      index: frame.frameIndex & 0xffff,
+      ref: frame.key ? null : frame.info.referenceFrameIndex,
     });
   }
 
@@ -532,6 +574,11 @@ export class Ps5Link implements ConsoleLink {
 
   requestKeyframe(): void {
     this.#stream?.requestKeyframe();
+  }
+
+  /** Frames the page did not get, although they arrived here: the console is told as for a loss on its own leg. */
+  reportMissing(startIndex: number, endIndex: number): boolean {
+    return this.#stream?.reportMissingFrames(startIndex, endIndex) ?? false;
   }
 
   async stop(): Promise<void> {

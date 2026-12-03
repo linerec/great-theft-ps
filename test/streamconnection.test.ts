@@ -15,6 +15,7 @@ import { encrypt, initAuth } from '../src/console/rpcrypt.ts';
 import { DEFAULT_TUNING, StreamConnection, StreamError, type StreamTransport } from '../src/console/streamconnection.ts';
 import { takionTransport } from '../src/console/takion-transport.ts';
 import { CONTROLLER_TYPE, decodeTakionMessage, encodeTakionMessage, TAKION_PAYLOAD_TYPE, type TakionMessage } from '../src/console/takion-proto.ts';
+import { H264_HEADER, videoPackets, type FrameKind } from './support/h264-frames.ts';
 
 const SESSION_ID = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijkl'; // 74 characters, like a PS5's
 const crypt = initAuth('ps5-1', Uint8Array.from({ length: 16 }, (_, i) => i), Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i));
@@ -41,10 +42,16 @@ class FakeConsole implements StreamTransport {
   history: Array<{ payload: Uint8Array; count: number }> = [];
   fecAwareReorder: boolean[] = [];
   closed = 0;
+  /** The stream header the console announces. A test that sends frames gives a real one. */
+  videoHeader: Uint8Array = VIDEO_HEADER;
   #partial: Buffer[] = [];
 
   constructor(mode: Mode = 'ok') {
     this.mode = mode;
+  }
+  /** One video frame as the console sends it: I, P (builds on the frame before) or R (on the frame six before). */
+  sendVideo(kind: FrameKind, frameIndex: number): void {
+    for (const packet of videoPackets(kind, frameIndex, this.consoleCipher!)) this.events.onAv?.(packet);
   }
   async connect(): Promise<void> {}
   sendMessageData(flags: number, channel: number, payload: Uint8Array): void {
@@ -97,7 +104,7 @@ class FakeConsole implements StreamTransport {
     if (msg.type === TAKION_PAYLOAD_TYPE.BIG) this.#big(msg);
   }
   #streamInfo(): TakionMessage {
-    return { type: TAKION_PAYLOAD_TYPE.STREAMINFO, streamInfoPayload: { resolution: [{ width: 1280, height: 720, videoHeader: VIDEO_HEADER }], audioHeader: new Uint8Array(14).fill(7), audioChannel: [] } };
+    return { type: TAKION_PAYLOAD_TYPE.STREAMINFO, streamInfoPayload: { resolution: [{ width: 1280, height: 720, videoHeader: this.videoHeader }], audioHeader: new Uint8Array(14).fill(7), audioChannel: [] } };
   }
   #big(msg: TakionMessage): void {
     this.big = msg;
@@ -261,6 +268,45 @@ describe('stream connection: while streaming', () => {
     assert.equal(c.stats.totals.idrRequests, 1);
     assert.ok(c.stats.snapshot().events.some((e) => e.kind === 'idr-request'));
     c.stop();
+  });
+
+  it('reports frames that did not reach the page with the message the video receiver uses, both ends included, also across the wrap', async () => {
+    const fake = new FakeConsole();
+    const c = connection(fake);
+    assert.equal(c.reportMissingFrames(5, 7), false, 'not before the stream is up');
+    await c.start();
+    const corrupt = (): Array<[number, number]> => fake.messages.filter((m) => m.msg.type === TAKION_PAYLOAD_TYPE.CORRUPTFRAME).map((m) => [m.msg.corruptPayload!.start, m.msg.corruptPayload!.end]);
+    try {
+      assert.equal(c.reportMissingFrames(5, 7), true);
+      assert.equal(c.reportMissingFrames(9, 9), true, 'one frame: start and end are the same');
+      assert.equal(c.reportMissingFrames(65535, 0), true, 'two frames across the wrap: the start is above the end');
+      assert.deepEqual(corrupt(), [[5, 7], [9, 9], [65535, 0]]);
+      assert.deepEqual(types(fake, 2), [TAKION_PAYLOAD_TYPE.CORRUPTFRAME, TAKION_PAYLOAD_TYPE.CORRUPTFRAME, TAKION_PAYLOAD_TYPE.CORRUPTFRAME], 'on channel 2, where the receiver\'s own reports go');
+      for (const [start, end] of [[-1, 3], [3, 65536], [1.5, 3], [Number.NaN, 3], [0, 0x8000], [10, 9]]) {
+        assert.equal(c.reportMissingFrames(start!, end!), false, `${start}..${end} is no range of frames`);
+      }
+      assert.equal(corrupt().length, 3, 'and nothing was sent for those');
+      assert.equal(c.stats.totals.corruptReports, 0, 'not counted with what was lost between the console and here');
+      assert.deepEqual(c.stats.snapshot().events.filter((e) => e.kind === 'page-missing').map((e) => e.detail), ['5..7', '9..9', '65535..0']);
+    } finally {
+      c.stop(); // its timers would keep a failing test from ending
+    }
+    assert.equal(c.reportMissingFrames(5, 7), false, 'nor after it ended');
+  });
+
+  it('says of every frame handed out which frame it builds on', async () => {
+    const fake = new FakeConsole();
+    fake.videoHeader = H264_HEADER;
+    const seen: Array<[number, boolean, number | null]> = [];
+    const c = connection(fake, { onFrame: (f) => seen.push([f.frameIndex, f.key, f.info.referenceFrameIndex]) });
+    await c.start();
+    try {
+      // A console that was told frames 2 to 6 are missing builds frame 7 on frame 1.
+      [...'IPPPPPPRP'].forEach((kind, i) => fake.sendVideo(kind as FrameKind, i));
+      assert.deepEqual(seen, [[0, true, null], [1, false, 0], [2, false, 1], [3, false, 2], [4, false, 3], [5, false, 4], [6, false, 5], [7, false, 1], [8, false, 7]]);
+    } finally {
+      c.stop();
+    }
   });
 
   it('on stop: lets go of the buttons, tells the console, closes the transport, and does not call onClosed', async () => {

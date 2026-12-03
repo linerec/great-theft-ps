@@ -13,14 +13,14 @@ import { fileURLToPath } from 'node:url';
 
 import { BUTTON, emptyPadState } from '../src/engine/types.ts';
 import type { Lang } from '../src/i18n/index.ts';
-import type { LinkStatus } from '../src/bridge/console-link.ts';
+import type { LinkFrame, LinkStatus } from '../src/bridge/console-link.ts';
 import { encodePad } from '../src/bridge/protocol.ts';
 import { Ps5Link, StreamResearch, type Ps5LinkOptions } from '../src/bridge/ps5-link.ts';
 import { DEFAULT_QUALITY } from '../src/bridge/quality.ts';
 import { startBridge, type Bridge } from '../src/bridge/server.ts';
 import { CtrlError } from '../src/console/ctrl.ts';
 import { Ecdh } from '../src/console/ecdh.ts';
-import type { GKCrypt } from '../src/console/gkcrypt.ts';
+import { GKCrypt } from '../src/console/gkcrypt.ts';
 import type { RegisteredConsole } from '../src/console/regist.ts';
 import { encrypt, initAuth } from '../src/console/rpcrypt.ts';
 import { SessionError, type SessionRequestOptions } from '../src/console/session.ts';
@@ -28,6 +28,7 @@ import { ConsoleStore } from '../src/console/store.ts';
 import type { StreamTransport } from '../src/console/streamconnection.ts';
 import { decodeTakionMessage, encodeTakionMessage, TAKION_PAYLOAD_TYPE, type TakionMessage } from '../src/console/takion-proto.ts';
 import type { Presence, WakeDeps } from '../src/console/wake.ts';
+import { H264_HEADER, videoPackets, type FrameKind } from './support/h264-frames.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dirs: string[] = [];
@@ -86,9 +87,15 @@ class FakeStream implements StreamTransport {
   messages: TakionMessage[] = [];
   history: number[] = [];
   closed = 0;
+  /** What the console encrypts its video with (the link decrypts with the same cipher). */
+  #consoleCipher: GKCrypt | null = null;
   #partial: Buffer[] = [];
   constructor(silent = false) {
     this.silent = silent;
+  }
+  /** One video frame as the console sends it: I, P (builds on the frame before) or R (on the frame six before). */
+  sendVideo(kind: FrameKind, frameIndex: number): void {
+    for (const packet of videoPackets(kind, frameIndex, this.#consoleCipher!)) this.events.onAv?.(packet);
   }
   async connect(): Promise<void> {}
   sendMessageData(flags: number, _channel: number, payload: Uint8Array): void {
@@ -123,9 +130,9 @@ class FakeStream implements StreamTransport {
     const handshakeKey = Buffer.from(spec.handshakeKey, 'base64');
     const ecdh = new Ecdh();
     const mine = ecdh.getLocalPubKey(handshakeKey);
-    ecdh.deriveSecret(b.ecdhPubKey!, handshakeKey, b.ecdhSig!);
+    this.#consoleCipher = new GKCrypt(3, handshakeKey, ecdh.deriveSecret(b.ecdhPubKey!, handshakeKey, b.ecdhSig!));
     this.#toClient({ type: TAKION_PAYLOAD_TYPE.BANG, bangPayload: { serverVersion: 12, token: 0, encryptedKeyAccepted: true, versionAccepted: true, sessionKey: b.sessionKey, ecdhPubKey: mine.publicKey, ecdhSig: mine.signature } });
-    setTimeout(() => this.#toClient({ type: TAKION_PAYLOAD_TYPE.STREAMINFO, streamInfoPayload: { resolution: [{ width: 960, height: 540, videoHeader: Uint8Array.from([0, 0, 0, 1, 0x67]) }], audioHeader: new Uint8Array(14), audioChannel: [] } }), 3);
+    setTimeout(() => this.#toClient({ type: TAKION_PAYLOAD_TYPE.STREAMINFO, streamInfoPayload: { resolution: [{ width: 960, height: 540, videoHeader: H264_HEADER }], audioHeader: new Uint8Array(14), audioChannel: [] } }), 3);
   }
 }
 
@@ -220,6 +227,32 @@ describe('the PS5 link', () => {
     assert.equal(r.ctrlClosed(), 1);
     assert.equal(r.stream.messages.at(-1)!.type, TAKION_PAYLOAD_TYPE.DISCONNECT, 'the console is told');
     assert.equal(r.research.state, 'ended');
+  });
+
+  it('hands each frame on with the console\'s index and the frame it builds on, and tells the console which frames the page did not get', async () => {
+    const r = rig();
+    const frames: LinkFrame[] = [];
+    assert.equal(r.link.reportMissing(1, 2), false, 'nothing to tell before there is a stream');
+    await r.link.start({ onVideo: (f) => frames.push(f), onStatus: () => {} }, DEFAULT_QUALITY, {});
+    try {
+      // Frames 0 to 6 in a row; then the page is said to lack 2 to 6, and frame 7 is what a console answers with:
+      // built on frame 1 (six back). Nothing here knows what a real console answers: the frame is made by the test.
+      [...'IPPPPPP'].forEach((kind, i) => r.stream.sendVideo(kind as FrameKind, i));
+      assert.equal(r.link.reportMissing(2, 6), true);
+      r.stream.sendVideo('R', 7);
+      r.stream.sendVideo('P', 8);
+      assert.deepEqual(frames.map((f) => [f.index, f.ref, f.header.key]), [
+        [0, null, true], [1, 0, false], [2, 1, false], [3, 2, false], [4, 3, false], [5, 4, false], [6, 5, false], [7, 1, false], [8, 7, false],
+      ]);
+      assert.deepEqual(frames.map((f) => f.header.frameId), [0, 1, 2, 3, 4, 5, 6, 7, 8], 'the page is told the same number');
+      assert.equal(r.link.reportMissing(65535, 0), true, 'across the wrap');
+      const corrupt = r.stream.messages.filter((m) => m.type === TAKION_PAYLOAD_TYPE.CORRUPTFRAME).map((m) => [m.corruptPayload!.start, m.corruptPayload!.end]);
+      assert.deepEqual(corrupt, [[2, 6], [65535, 0]], 'the console\'s own message for frames that are missing, and only what the bridge said');
+      assert.equal(r.research.stats!.totals.corruptReports, 0, 'the count of what was lost on the way from the console stays what it says');
+    } finally {
+      await r.link.stop();
+    }
+    assert.equal(r.link.reportMissing(1, 2), false, 'nor after it ended');
   });
 
   it('sends pad state to the console once the stream runs', async () => {

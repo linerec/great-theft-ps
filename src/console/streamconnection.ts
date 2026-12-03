@@ -530,6 +530,26 @@ export class StreamConnection {
     this.#send(2, { type: TAKION_PAYLOAD_TYPE.IDRREQUEST }, () => this.stats.idrRequest());
   }
 
+  /**
+   * Not in the reference. Tell the console that frames start..end did not reach whoever decodes them, although they
+   * arrived here whole: the same CORRUPTFRAME message, on the same channel, that the video receiver sends for a frame
+   * lost on the way from the console (onCorruptFrames above). The console then builds its next frames on an older one.
+   * Both indices are 16 bit and both are included, as the receiver uses them; across the wrap start is above end
+   * (65535..0 is two frames), which is also how the receiver sends it. For the bridge's leg to the page
+   * (src/bridge/page-refs.ts): experimental, and not tried on a real console.
+   *
+   * False when nothing was sent: not streaming, not a pair of frame indices, or more than half the number space apart
+   * (which is no range of frames, and in sequence number arithmetic not even an order).
+   *
+   * It is written down as an event of its own and not counted with the receiver's reports, so that the count of those
+   * keeps saying what was lost between the console and here.
+   */
+  reportMissingFrames(start: number, end: number): boolean {
+    const index = (v: number): boolean => Number.isInteger(v) && v >= 0 && v <= 0xffff;
+    if (this.#state !== 'streaming' || !index(start) || !index(end) || ((end - start) & 0xffff) >= 0x8000) return false;
+    return this.#send(2, { type: TAKION_PAYLOAD_TYPE.CORRUPTFRAME, corruptPayload: { start, end } }, () => this.stats.event('page-missing', `${start}..${end}`));
+  }
+
   #stopTimers(): void {
     for (const t of this.#timers.splice(0)) clearInterval(t);
     this.#loopDelay?.disable();

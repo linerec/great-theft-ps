@@ -7,6 +7,12 @@
 //   node tools/snap-console.mjs [--out picture.jpg] [--nudge]
 //   node tools/snap-console.mjs --watch 60 [--playout smooth|immediate|<ms>] [--quality quality] [--stats run.json]
 //   node tools/snap-console.mjs --latency 20 [--link-sim lte-average]
+//   node tools/snap-console.mjs --watch 60 --drop-every 5 [--page-recovery corrupt-report]
+//
+// --drop-every makes the bridge leave one frame out on purpose every that many seconds, and the summary says how the
+// picture came back each time: how many frames were left out and for how long. --page-recovery corrupt-report tries the
+// experiment (src/bridge/page-refs.ts): the console is told which frames are missing instead of being asked for a key
+// frame. Run it once with each (the default is keyframe) to compare the two on the same console.
 //
 // --latency presses the d-pad down and up that many times and measures the time from each press to the picture
 // changing. The console has to show a screen where the d-pad moves a selection (a menu); the selection ends where it
@@ -30,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Handover } from '../src/bridge/handover.ts';
 import { LINK_PROFILES, parseLinkSim } from '../src/bridge/linksim.ts';
+import { describePageRecovery } from '../src/bridge/page-refs.ts';
 import { Ps5Link, StreamResearch } from '../src/bridge/ps5-link.ts';
 import { startBridge } from '../src/bridge/server.ts';
 import { locateConsole } from '../src/console/locate.ts';
@@ -70,12 +77,24 @@ if (arg('link-sim') && !linkSim) {
   console.error(`--link-sim must be one of ${Object.keys(LINK_PROFILES).join(', ')}, or five numbers: delay,jitter,stallMs,stallEveryMs,kbps`);
   process.exit(2);
 }
+const pageRecovery = arg('page-recovery') ?? 'keyframe';
+if (pageRecovery !== 'keyframe' && pageRecovery !== 'corrupt-report') {
+  console.error('--page-recovery must be "keyframe" (the default) or "corrupt-report" (an experiment)');
+  process.exit(2);
+}
+const dropEverySeconds = Number(arg('drop-every') ?? 0);
+if (arg('drop-every') !== undefined && !(dropEverySeconds >= 0.2)) {
+  console.error('--drop-every needs a number of seconds, 0.2 or more');
+  process.exit(2);
+}
 let resolveReport;
 const reported = new Promise((r) => (resolveReport = r));
 const lines = [];
 const bridge = await startBridge({
   host: '127.0.0.1', port: 0, root, store, research,
   ...(linkSim ? { linkSim } : {}),
+  ...(pageRecovery === 'corrupt-report' ? { pageRecovery } : {}),
+  ...(dropEverySeconds > 0 ? { testDropFrameEveryMs: dropEverySeconds * 1000 } : {}),
   log: (l) => lines.push(l),
   // As the bridge does: a console whose address changed since it was registered is searched for on the network.
   createLink: () => new Ps5Link({ store, research, handover, log: (l) => lines.push(l), locate: (rec) => locateConsole(rec) }),
@@ -95,6 +114,7 @@ let exitCode = 1;
 try {
   const limit = 60 + watchSeconds + latencyTries * 4;
   if (linkSim) console.log(`simulated link: ${arg('link-sim')} (${linkSim.note})`);
+  if (dropEverySeconds > 0) console.log(`leaving one frame out on purpose every ${dropEverySeconds} s; the picture is to come back by: ${pageRecovery}`);
   const report = await Promise.race([reported, new Promise((_, rej) => setTimeout(() => rej(new Error(`no report from the browser within ${limit} s`)), limit * 1000))]);
   for (const l of report.lines) console.log(l);
   const whole = research.snapshot();
@@ -105,6 +125,10 @@ try {
     console.log(`decoder: slowest frame ${d.totals.maxDecodeMs} ms, restarts from a key frame because it fell behind: ${d.totals.resyncs}`);
     const rough = d.samples.filter((x) => x.hitches > 0 || x.underruns > 0 || x.lateMaxMs > 25);
     for (const x of rough.slice(0, 40)) console.log(`  second ${String(x.t).padStart(3)}: shown ${x.shown}, longest standstill ${x.gapMaxMs} ms, hitches ${x.hitches}, after slot ${x.underruns}, latest ${x.lateMaxMs} ms, delay ${x.delayMs} ms, decode ${x.decodeMaxMs} ms (queue ${x.decodeQueueMax})`);
+  }
+  // How the picture came back after frames were left out on the way to the page: when that was what was asked, or happened.
+  if (dropEverySeconds > 0 || arg('page-recovery') !== undefined || whole.leg?.recovery?.totals.gaps > 0) {
+    for (const l of describePageRecovery(whole.leg?.recovery, pageRecovery)) console.log(l);
   }
   if (arg('stats')) {
     writeFileSync(arg('stats'), JSON.stringify(whole, null, 1));

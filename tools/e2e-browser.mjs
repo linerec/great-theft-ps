@@ -11,6 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FakeLink } from '../test/support/fake-link.ts';
+import { describePageRecovery } from '../src/bridge/page-refs.ts';
+import { StreamResearch } from '../src/bridge/ps5-link.ts';
 import { startBridge } from '../src/bridge/server.ts';
 import { ConsoleStore } from '../src/console/store.ts';
 import { StudyStore } from '../src/bridge/study-store.ts';
@@ -44,6 +46,14 @@ const study = new StudyStore(path.join(storeDir, 'study'));
 const settings = new SettingsStore(path.join(storeDir, 'settings'));
 let registerCall;
 let psnCode;
+// E2E_DROP_EVERY=2 makes the bridge leave one frame out on purpose every two seconds, and the test double then pretends
+// to encode as a console does (each frame builds on the one before; see FakeLinkOptions.deltas). With
+// E2E_PAGE_RECOVERY=corrupt-report the picture has to come back without a key frame every time (src/bridge/page-refs.ts);
+// without it, on a key frame. The pictures are PNG and whole either way: this checks the bridge's part, not a decoder.
+const pageRecovery = process.env.E2E_PAGE_RECOVERY === 'corrupt-report' ? 'corrupt-report' : 'keyframe';
+const dropEverySeconds = Number(process.env.E2E_DROP_EVERY ?? 0);
+const recoveryTrial = dropEverySeconds > 0 || process.env.E2E_PAGE_RECOVERY !== undefined;
+const research = recoveryTrial ? new StreamResearch() : undefined;
 const bridge = await startBridge({
   host: '127.0.0.1',
   port: 0,
@@ -68,8 +78,11 @@ const bridge = await startBridge({
       };
     },
   },
+  ...(research ? { research } : {}),
+  ...(pageRecovery === 'corrupt-report' ? { pageRecovery } : {}),
+  ...(dropEverySeconds > 0 ? { testDropFrameEveryMs: dropEverySeconds * 1000 } : {}),
   createLink: () => {
-    mock = new FakeLink();
+    mock = new FakeLink(recoveryTrial ? { deltas: true } : {});
     const original = mock.sendPad.bind(mock);
     mock.sendPad = (seq, state) => {
       maxRightX = Math.max(maxRightX, Math.abs(state.rightX));
@@ -104,6 +117,19 @@ try {
     psnCode === 'E2ELoginCode-123' && registerCall?.host === '192.168.1.50' && String(registerCall?.pin) === '24680135' && registerCall?.accountId === 'AgEAAAAAAAA=' &&
     !!store.get('0123456789ab') && store.accountId === 'AgEAAAAAAAA=';
   console.log(`${registerOk ? 'ok  ' : 'FAIL'} the bridge got the login code from the page, fetched the account id, and used it for the registration (target ${registerCall?.target})`);
+  let recoveryOk = true;
+  if (research) {
+    const recovery = research.snapshot().leg?.recovery;
+    for (const l of describePageRecovery(recovery, pageRecovery)) console.log(l);
+    if (dropEverySeconds > 0) {
+      // Only the frames left out on purpose: a page that took its session back starts from a key frame either way.
+      const onPurpose = (recovery?.gaps ?? []).filter((g) => g.cause === 'test');
+      recoveryOk = onPurpose.length > 0 && onPurpose.every((g) => (pageRecovery === 'corrupt-report' ? g.resumedOn === 'reference' && !g.fellBack && g.reports >= 1 : g.resumedOn === 'keyframe' && g.reports === 0));
+      console.log(`${recoveryOk ? 'ok  ' : 'FAIL'} after each of the ${onPurpose.length} frames left out on purpose the picture came back ${pageRecovery === 'corrupt-report' ? 'on a frame built on an older one, with the console told what was missing' : 'on a key frame'}`);
+    }
+  }
+  // Counted with the page's own verdict, which the result at the end is made of.
+  if (!recoveryOk) report.pass = false;
   // The scores the page made in the study of the mouse feel are on the server, as the person who played (nobody logs in here: "local").
   const kept = study.list('local');
   // The page scored #01 (7), then #02 with a mark (4), took that back, and scored #02 again (9): the server has the two that count.

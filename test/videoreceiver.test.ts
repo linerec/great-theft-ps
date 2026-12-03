@@ -125,12 +125,14 @@ describe('video receiver: a stream without losses', () => {
       assert.deepEqual(first.data, h.header);
       assert.deepEqual(first.info, {
         isHeader: true, frameIndex: 0, framesLost: 0, recovered: false, profileIndex: 0, sliceType: BITSTREAM_SLICE.UNKNOWN, keyFrame: false, fecRecovered: false,
+        referenceFrameIndex: null,
       });
       for (const [i, e] of h.frameEvents().entries()) {
         assert.deepEqual(e.data, frames[i]!.bytes, `frame ${i}`);
         assert.deepEqual(e.info, {
           isHeader: false, frameIndex: i, framesLost: 0, recovered: false, profileIndex: 0,
           sliceType: i === 0 ? BITSTREAM_SLICE.I : BITSTREAM_SLICE.P, keyFrame: i === 0, fecRecovered: false,
+          referenceFrameIndex: i === 0 ? null : i - 1, // each frame builds on the one before it
         });
       }
       assert.equal(h.receiver.frameIndexPrevComplete, 5);
@@ -167,6 +169,21 @@ describe('video receiver: a stream without losses', () => {
     const five = harness('h264');
     for (const f of makeFrames('h264', 'IPP', 4, 5)) five.feed(f.packets);
     assert.deepEqual(five.summary(), ['header:5', 'corrupt:1-4', 'frame:5', 'frame:6', 'frame:7']);
+  });
+
+  it('h264: every frame says which frame it builds on, a key frame none, also across the wrap', () => {
+    const h = harness('h264');
+    //                                0123456789
+    const frames = makeFrames('h264', 'IPPPPPPPRP', 31);
+    for (const f of frames) h.feed(f.packets);
+    // Frame 8 is the slice that refers to the frame six before it.
+    assert.deepEqual(h.frameEvents().map((e) => e.info.referenceFrameIndex), [null, 0, 1, 2, 3, 4, 5, 6, 2, 8]);
+
+    const w = harness('h264');
+    for (const f of makeFrames('h264', 'IPPPPPPR', 32, 65534)) w.feed(f.packets);
+    assert.deepEqual(w.frameEvents().map((e) => [e.info.frameIndex, e.info.referenceFrameIndex]), [
+      [65534, null], [65535, 65534], [0, 65535], [1, 0], [2, 1], [3, 2], [4, 3], [5, 65535],
+    ]);
   });
 
   it('frame numbers wrap around from 65535 to 0', () => {
@@ -263,6 +280,9 @@ describe('video receiver: lost units', () => {
     assert.deepEqual(shown[3]!.data, expected4);
     assert.deepEqual(shown[3]!.data.subarray(16), frames[4]!.bytes.subarray(16), 'only the slice header changed');
     assert.equal(shown[3]!.info.recovered, true);
+    // What is said of the frame is what its bytes say now: whoever decodes them needs frame 2, not frame 3.
+    assert.equal(shown[3]!.info.referenceFrameIndex, 2);
+    assert.deepEqual(shown.slice(0, 3).map((e) => e.info.referenceFrameIndex), [null, 0, 1], 'frames that were not rewritten say what the console said');
     assert.equal(shown[3]!.info.framesLost, 0, 'nothing counts as lost when the frame could be rewritten');
     const slice: BitstreamSlice = { sliceType: BITSTREAM_SLICE.UNKNOWN, referenceFrame: 0 };
     assert.ok(bitstreamSlice(bs, shown[3]!.data, slice));
@@ -273,6 +293,7 @@ describe('video receiver: lost units', () => {
     assert.ok(bitstreamSliceSetReferenceFrame(bs, expected7, 2));
     assert.deepEqual(shown[4]!.data, expected7);
     assert.equal(shown[4]!.info.recovered, true);
+    assert.equal(shown[4]!.info.referenceFrameIndex, 4);
     assert.equal(h.receiver.getFramesLostTotal(), 0);
   });
 
@@ -683,6 +704,7 @@ describe('video receiver: kept as in the reference although it looks wrong', () 
     assert.deepEqual(e.data, junk);
     assert.equal(e.info.sliceType, BITSTREAM_SLICE.UNKNOWN);
     assert.equal(e.info.keyFrame, false);
+    assert.equal(e.info.referenceFrameIndex, null, 'and nothing is claimed about what it builds on');
   });
 
   it('a packet of a frame without units, or with a unit index outside the frame, does no harm', () => {

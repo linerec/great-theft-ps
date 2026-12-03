@@ -24,6 +24,7 @@ import { emptyPadState } from '../engine/types.ts';
 import { langOf, translate } from '../i18n/index.ts';
 import type { ConsoleLink, LinkAudioHeader } from './console-link.ts';
 import { Backlog } from './backlog.ts';
+import { GapMeter, PageRefs, type GapCause, type PageFrame, type PageGap } from './page-refs.ts';
 import { decodePad, decodePing, encodeAudio, encodeParts, encodePong, encodeSound, encodeVideo, isNeutral, MSG, RTC_VIDEO_LIFETIME_MS, type ClientControl } from './protocol.ts';
 import { RtcPeer } from './rtc/peer.ts';
 import { rtcPlace } from './rtc/addresses.ts';
@@ -74,6 +75,11 @@ const HEARTBEAT_DEAD_MS = 15_000;
 const RESUME_GRACE_MS = 8000;
 // Sound is played in turn and a late frame is concealed anyway, so it gets a shorter lifetime than video.
 const RTC_SOUND_LIFETIME_MS = 40;
+/**
+ * A page that asks for a key frame within this long after the picture came back on a frame built on an older one
+ * (pageRecovery 'corrupt-report') is counted as not having taken that frame: its decoder says so by asking.
+ */
+const PAGE_COMPLAINT_MS = 1000;
 
 /** One more address the same bridge answers on, with its own token, TLS and trusted names (see BridgeOptions.also). */
 export interface ExtraListener {
@@ -149,6 +155,22 @@ export interface BridgeOptions {
   rtc?: { enabled?: boolean; dropOutgoing?: number };
   /** Test hook: when set, a client message {type:'e2e', ...} is passed to it. Off in normal use. */
   onE2eReport?: (report: unknown) => void;
+  /**
+   * EXPERIMENTAL, off by default ('keyframe'). What follows a frame the bridge left out on the way to the page:
+   *  - 'keyframe': the console is asked for a key frame and nothing is sent until it comes (about 0.9 s on a real console);
+   *  - 'corrupt-report': the console is told that the frames are missing, as it is for a loss on its own leg, and the
+   *    picture goes on with the first frame built on one the page has (page-refs.ts). A key frame is still asked for
+   *    when that does not come, when a frame reached the page in part, and when the page asks for one itself.
+   * It needs a link that can report (ConsoleLink.reportMissing); with any other link this stays 'keyframe'.
+   * Not tried on a real console.
+   */
+  pageRecovery?: 'keyframe' | 'corrupt-report';
+  /**
+   * TEST HOOK, never set in normal use: leave one frame out on purpose about every this many ms (not a key frame, and
+   * not while the picture is still coming back from the last time), to measure how it comes back
+   * (tools/snap-console.mjs --drop-every).
+   */
+  testDropFrameEveryMs?: number;
 }
 
 export interface Bridge {
@@ -203,6 +225,8 @@ interface Session {
   detach(client: AttachedClient): void;
   input(data: Uint8Array): void;
   requestKeyframe(): void;
+  /** The page says its decoder needs a key frame. */
+  pageAskedKeyframe(): void;
   stop(code?: number, reason?: string): Promise<void>;
 }
 
@@ -229,6 +253,9 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
   let active: Session | null = null;
   let closing = false;
   const connections = new Set<WsConnection>();
+  // Said where whoever started it reads it: this changes what the console is asked, and nobody has seen a console answer.
+  if (opts.pageRecovery === 'corrupt-report') log('EXPERIMENT (page recovery: corrupt-report): after a frame is left out on the way to the page the console is told which frames are missing, instead of being asked for a key frame. Not tried on a real console.');
+  if (opts.testDropFrameEveryMs !== undefined && opts.testDropFrameEveryMs > 0) log(`TEST HOOK: one frame is left out on purpose about every ${opts.testDropFrameEveryMs} ms`);
 
   /** One HTTP(S) server for one address: the same page, API and WebSocket, with that address's own rules. */
   const serverFor = (face: Face): http.Server => {
@@ -281,6 +308,16 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     const lastPadWire = { buttons: 0, l2: 0, r2: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
     const counters = { frames: 0, bytes: 0, dropped: 0 };
     let dropStreak = false;
+    // The experiment (BridgeOptions.pageRecovery): which frames the page has, when the link can be told what it lacks.
+    const pageRefs = opts.pageRecovery === 'corrupt-report' && typeof link.reportMissing === 'function' ? new PageRefs() : null;
+    // Measured whichever way the picture comes back, so that the two ways can be compared.
+    const gaps = new GapMeter();
+    const recovery = { mode: pageRefs ? 'corrupt-report' : 'keyframe', gaps: 0, frames: 0, reports: 0, onReference: 0, onKeyframe: 0, fellBack: 0, pageAsked: 0, pageAskedAfterReference: 0 };
+    /** Why a frame is left out when nothing was left out just before it: the page came back after a break, or else lacks what the frame builds on. */
+    let waitCause: GapCause = 'reference';
+    let resumedOnReferenceAt: number | null = null;
+    const testDropEveryMs = opts.testDropFrameEveryMs !== undefined && opts.testDropFrameEveryMs > 0 ? opts.testDropFrameEveryMs : 0;
+    let nextTestDropAt: number | null = null;
     let backlog = new Backlog();
     let backlogTransport: WsConnection | RtcPeer | null = null;
     let keyframeRequestedAt: number | null = null;
@@ -309,6 +346,17 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     const flushUsage = (): void => {
       if (player && accounts && unsaved > 0) accounts.addUsage(player.name, unsaved);
       unsaved = 0;
+    };
+    /** The picture is back after frames were left out: counted for the page's readout and kept with the run. */
+    const noteGap = (gap: PageGap, now: number): void => {
+      recovery.gaps++;
+      recovery.frames += gap.frames;
+      recovery.reports += gap.reports;
+      if (gap.resumedOn === 'reference') recovery.onReference++;
+      else recovery.onKeyframe++;
+      if (gap.fellBack) recovery.fellBack++;
+      resumedOnReferenceAt = gap.resumedOn === 'reference' ? now : null;
+      opts.research?.addPageGap(gap);
     };
     const release = (): void => {
       if (!isNeutral(lastPad)) {
@@ -339,6 +387,10 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         session.client = client;
         lastFrom = client.from;
         dropStreak = true;
+        // What was thrown away meanwhile never reached this page, and its decoder starts afresh: only a key frame helps.
+        pageRefs?.forget();
+        waitCause = 'attach';
+        gaps.cancel(); // a gap the page before was in is not one anybody saw the end of
         sendReady(true);
         if (audioHeader) sendJson({ type: 'audio', ...audioHeader });
         session.requestKeyframe();
@@ -427,6 +479,17 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         keyframeRequestedAt = now;
         link.requestKeyframe();
       },
+      pageAskedKeyframe() {
+        if (stopped) return;
+        recovery.pageAsked++;
+        // Right after the picture came back without a key frame: the page's decoder did not take that frame. Once per time.
+        const afterReference = resumedOnReferenceAt !== null && performance.now() - resumedOnReferenceAt <= PAGE_COMPLAINT_MS;
+        if (afterReference) recovery.pageAskedAfterReference++;
+        resumedOnReferenceAt = null;
+        opts.research?.notePageKeyframe(afterReference);
+        // The page drops everything up to a key frame from here on, whatever the bridge thinks it has: a real request.
+        session.requestKeyframe();
+      },
       async start() {
         try {
           await link.start({
@@ -439,12 +502,46 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
               }
               const client = session.client;
               if (!client) return;
-              // Dropping a frame breaks every dependent one, so wait for a key frame before sending again.
-              if (overBudget(client) || (!f.header.key && dropStreak)) {
+              const now = performance.now();
+              const frame: PageFrame = { index: (f.index ?? f.header.frameId) & 0xffff, ref: f.header.key ? null : (f.ref ?? null), key: f.header.key };
+              const leaveOut = (cause: GapCause): void => {
                 counters.dropped++;
-                dropStreak = true;
-                session.requestKeyframe();
-                return;
+                gaps.leftOut(now, cause);
+                if (!pageRefs) {
+                  // Dropping a frame breaks every dependent one, so wait for a key frame before sending again.
+                  dropStreak = true;
+                  return session.requestKeyframe();
+                }
+                // A frame that went out in part: the page waits for the rest, gives it up and then waits for a key frame by
+                // itself (PartAssembler, VideoPlayer.lost). Nothing built on an older frame would be shown before that.
+                if (cause === 'piece') pageRefs.forget();
+                const answer = pageRefs.leftOut(frame, now);
+                let keyframe = answer.keyframe;
+                if (answer.report) {
+                  if (link.reportMissing!(answer.report.start, answer.report.end)) gaps.reported();
+                  else {
+                    // The console was not told, so it goes on building on what the page lacks.
+                    pageRefs.forget();
+                    keyframe = true;
+                  }
+                }
+                if (keyframe) {
+                  // Counted as giving up only where the cheaper way was there to be tried.
+                  if (gaps.cause !== 'attach' && gaps.cause !== 'piece') gaps.fellBack();
+                  session.requestKeyframe();
+                }
+              };
+              if (overBudget(client)) return leaveOut('backlog');
+              // A frame the page cannot decode: with references known, one that builds on a frame the page was not sent;
+              // without, every frame after one left out, up to the next key frame.
+              if (pageRefs ? !pageRefs.usable(frame) : !f.header.key && dropStreak) return leaveOut(waitCause);
+              if (testDropEveryMs > 0) {
+                // The test hook: a frame that would have been sent. Counted from the first frame of the session.
+                nextTestDropAt ??= now + testDropEveryMs;
+                if (!f.header.key && !gaps.open && now >= nextTestDropAt) {
+                  nextTestDropAt = now + testDropEveryMs;
+                  return leaveOut('test');
+                }
               }
               if (keyframeNeeded) session.requestKeyframe();
               dropStreak = false;
@@ -457,16 +554,15 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
                   else ok = false;
                 }
                 backlog.wrote(accepted, f.header.key && ok);
-                if (!ok) {
-                  counters.dropped++;
-                  dropStreak = true;
-                  session.requestKeyframe();
-                  return;
-                }
+                if (!ok) return leaveOut('piece');
               } else {
                 client.sendBinary(bytes);
                 backlog.wrote(bytes.length, f.header.key);
               }
+              pageRefs?.sent(frame);
+              waitCause = 'reference';
+              const gap = gaps.sent(now, f.header.key);
+              if (gap) noteGap(gap, now);
               counters.frames++;
               counters.bytes += bytes.length;
             },
@@ -506,8 +602,9 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         if (stopped) return void await link.stop().catch(() => {});
         session.streaming = true;
         sendReady();
-        log(`client connected, link=${link.name}`);
+        log(`client connected, link=${link.name}${opts.pageRecovery === 'corrupt-report' && !pageRefs ? ' (page recovery stays "keyframe": this link cannot report missing frames)' : ''}`);
         opts.research?.setClient({ kind: classifyClient(first.from.remote, first.from.local), device: coarseDevice(first.from.userAgent) });
+        opts.research?.setPageRecovery(pageRefs ? 'corrupt-report' : 'keyframe');
         timers.push(setTimeout(() => void notePath(4000), 10_000));
         timers.push(setInterval(() => {
           if (player && accounts) {
@@ -530,6 +627,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
             transport: client?.rtcLive ? 'udp' : 'tcp',
             ...(client?.rtc ? { rtc: client.rtc.stats } : {}),
             padsPerSecond: padWindowCount, lastPad: { ...lastPadWire },
+            // Since the session began, not per second: how the picture came back after frames were left out (page-refs.ts).
+            recovery: { ...recovery },
           });
           opts.research?.addLeg({ frames: counters.frames, kbps: Math.round((counters.bytes * 8) / 1000), dropped: counters.dropped });
           counters.frames = 0;
@@ -734,7 +833,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
           session.link.setQuality(q);
           session.quality = q;
           sendJson({ type: 'status', state: 'quality', detail: JSON.stringify(q) });
-        } else if (msg.type === 'keyframe') session.requestKeyframe();
+        } else if (msg.type === 'keyframe') session.pageAskedKeyframe();
         else if (msg.type === 'lock') session.link.setLocked?.(msg.locked === true);
         else if (msg.type === 'display') opts.research?.addDisplay(msg);
         else if (msg.type === 'rtc-offer') {

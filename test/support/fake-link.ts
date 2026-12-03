@@ -65,9 +65,37 @@ class Canvas {
   }
 }
 
+export interface FakeLinkOptions {
+  /**
+   * Pretend to encode as a console does: the first frame is a key frame and every frame after it builds on the one
+   * before, which the frame's `ref` says (the PNG itself is whole, so a page draws it whatever was left out before it).
+   * Frames reported missing, and frames built on them, are not built on any more; when none is left within reach, and
+   * when one is asked for, a key frame comes. Both show a few frames late, as with a console that had already made what
+   * is on its way. Off by default: every frame is a key frame, as before.
+   */
+  deltas?: boolean;
+  /** How many more frames go out unchanged after a report or a key frame request. Default 2. */
+  reactFrames?: number;
+}
+
+/** How far back the pretend encoder builds on a frame, as the real one (the video receiver's list of 16). */
+const FAKE_REF_FRAMES = 16;
+
 export class FakeLink implements ConsoleLink {
   readonly name = 'mock';
+  /** Every report of missing frames received, as [start, end]. */
+  missingReports: Array<[number, number]> = [];
+  keyframeRequests = 0;
+  /** With `deltas`: what each frame sent was said to build on, by its index (null: a key frame). */
+  sentRefs = new Map<number, number | null>();
 
+  #deltas: boolean;
+  #reactFrames: number;
+  /** The newest frames made, oldest first: whether the other side is taken to have each. */
+  #made: Array<{ id: number; ref: number | null; good: boolean }> = [];
+  /** What was asked and has not shown yet: at which frame it does. */
+  #pending: Array<{ at: number; apply: () => void }> = [];
+  #keyDue = true;
   #handlers: LinkHandlers | null = null;
   #quality!: QualityRequest;
   #timer: ReturnType<typeof setInterval> | null = null;
@@ -88,6 +116,11 @@ export class FakeLink implements ConsoleLink {
   }
   get quality(): QualityRequest {
     return this.#quality;
+  }
+
+  constructor(o: FakeLinkOptions = {}) {
+    this.#deltas = o.deltas === true;
+    this.#reactFrames = o.reactFrames ?? 2;
   }
 
   async start(handlers: LinkHandlers, quality: QualityRequest): Promise<void> {
@@ -118,7 +151,49 @@ export class FakeLink implements ConsoleLink {
   }
 
   requestKeyframe(): void {
-    // Every PNG frame is independent.
+    // Every PNG frame is independent; with `deltas` the pretend encoder starts afresh, a few frames later.
+    this.keyframeRequests++;
+    if (this.#deltas) this.#pending.push({ at: this.#frameId + this.#reactFrames, apply: () => (this.#keyDue = true) });
+  }
+
+  reportMissing(startIndex: number, endIndex: number): boolean {
+    this.missingReports.push([startIndex, endIndex]);
+    if (this.missingReports.length > 1000) this.missingReports.shift(); // a preview may run for hours
+    if (this.#deltas) this.#pending.push({
+      at: this.#frameId + this.#reactFrames,
+      apply: () => {
+        const count = ((endIndex - startIndex) & 0xffff) + 1;
+        // In the order they were made, so that a frame built on a missing one is missing too.
+        for (const f of this.#made) {
+          if (((f.id - startIndex) & 0xffff) < count) f.good = false;
+          else if (f.ref !== null && this.#made.find((m) => (m.id & 0xffff) === f.ref)?.good === false) f.good = false;
+        }
+      },
+    });
+    return true;
+  }
+
+  /** What the next frame builds on: null for a key frame. */
+  #nextRef(id: number): number | null {
+    for (const p of this.#pending.filter((x) => x.at < id)) p.apply();
+    this.#pending = this.#pending.filter((x) => x.at >= id);
+    let ref: number | null = null;
+    if (!this.#keyDue) {
+      for (let i = this.#made.length - 1; i >= 0 && id - this.#made[i]!.id <= FAKE_REF_FRAMES; i--) {
+        if (this.#made[i]!.good) {
+          ref = this.#made[i]!.id & 0xffff;
+          break;
+        }
+      }
+    }
+    this.#keyDue = false;
+    // A key frame: nothing before it is built on again.
+    if (ref === null) this.#made.length = 0;
+    this.#made.push({ id, ref, good: true });
+    if (this.#made.length > 2 * FAKE_REF_FRAMES) this.#made.shift();
+    this.sentRefs.set(id & 0xffff, ref);
+    if (this.sentRefs.size > 4096) this.sentRefs.delete(this.sentRefs.keys().next().value as number);
+    return ref;
   }
 
   async stop(): Promise<void> {
@@ -174,9 +249,12 @@ export class FakeLink implements ConsoleLink {
     c.number(id, w * 0.03, h * 0.04, px, [230, 230, 240]);
     c.number(this.#seq, w * 0.97 - String(this.#seq).length * 4 * px, h * 0.04, px, [255, 210, 120]);
 
+    const ref = this.#deltas ? this.#nextRef(id) : null;
     this.#handlers?.onVideo({
-      header: { codec: CODEC.PNG, key: true, frameId: id, inputSeq: this.#seq, ptsMs: Date.now() - this.#startedAt },
+      header: { codec: CODEC.PNG, key: ref === null, frameId: id, inputSeq: this.#seq, ptsMs: Date.now() - this.#startedAt },
       data: encodePng(w, h, c.data),
+      index: id & 0xffff,
+      ref,
     });
   }
 }

@@ -38,6 +38,8 @@
 //
 // Not in the reference: a callback that throws. The receiver finishes its own bookkeeping for the packet as if the
 // callback had reported a failure, and then throws the error on to the caller of avPacket().
+// Not in the reference either: each frame's info says which frame it builds on (referenceFrameIndex), read from the
+// same slice header the reference reads. Nothing here acts on it.
 //
 // STATUS: the reference has no test for this file. Checked by tests written for this port (test/videoreceiver.test.ts):
 // frames built there, cut into units with FEC units from this port's encoder, with units and frames dropped,
@@ -84,6 +86,14 @@ export interface VideoFrameInfo {
   keyFrame: boolean;
   /** Source units of this frame were lost and rebuilt from FEC units. */
   fecRecovered: boolean;
+  /**
+   * Not in the reference: the 16 bit index of the frame this one builds on, as the bytes handed out say it. After a
+   * rewrite (`recovered`) that is the frame the slice was changed to refer to, not the one the console named. Null for
+   * a header, for a key frame, and when it is not known (the slice could not be read, or names no reference frame: the
+   * reference's 0xff). Whoever passes frames on to another decoder needs it to know whether that decoder has what the
+   * frame builds on (src/bridge/page-refs.ts).
+   */
+  referenceFrameIndex: number | null;
 }
 
 export interface VideoFecFailureEvent {
@@ -284,7 +294,7 @@ export class VideoReceiver {
         // The reference hands the header to the same callback as the frames (frames_lost 0, not recovered) and ignores the answer.
         const info: VideoFrameInfo = {
           isHeader: true, frameIndex, framesLost: 0, recovered: false, profileIndex: this.profileCur,
-          sliceType: BITSTREAM_SLICE.UNKNOWN, keyFrame: false, fecRecovered: false,
+          sliceType: BITSTREAM_SLICE.UNKNOWN, keyFrame: false, fecRecovered: false, referenceFrameIndex: null,
         };
         this.#call(() => onFrame(profile.header, info));
       }
@@ -364,6 +374,8 @@ export class VideoReceiver {
 
     let succ = true;
     let recovered = false;
+    // What the frame builds on once it leaves here: the rewrite below changes it, and the bytes go out changed.
+    let referenceFrameIndex: number | null = null;
 
     const slice: BitstreamSlice = { sliceType: BITSTREAM_SLICE.UNKNOWN, referenceFrame: 0 };
     const sliceParsed = bitstreamSlice(this.bitstream, frame, slice);
@@ -382,12 +394,14 @@ export class VideoReceiver {
 
       if (slice.sliceType === BITSTREAM_SLICE.P) {
         const refFrameIndex = (this.frameIndexCur - slice.referenceFrame - 1) & 0xffff;
+        if (slice.referenceFrame !== 0xff) referenceFrameIndex = refFrameIndex;
         if (slice.referenceFrame !== 0xff && !this.#haveRefFrame(refFrameIndex)) {
           for (let i = (slice.referenceFrame + 1) >>> 0; i < 16; i++) {
             const refFrameIndexNew = (this.frameIndexCur - i - 1) & 0xffff;
             if (this.#haveRefFrame(refFrameIndexNew)) {
               if (bitstreamSliceSetReferenceFrame(this.bitstream, frame, i)) {
                 recovered = true;
+                referenceFrameIndex = refFrameIndexNew;
                 this.#log(`Missing reference frame ${refFrameIndex} for decoding frame ${this.frameIndexCur} -> changed to ${refFrameIndexNew}`);
               }
               break;
@@ -410,6 +424,7 @@ export class VideoReceiver {
         sliceType: sliceParsed ? slice.sliceType : BITSTREAM_SLICE.UNKNOWN,
         keyFrame: sliceParsed && slice.sliceType === BITSTREAM_SLICE.I,
         fecRecovered: flushResult === FRAME_PROCESSOR_FLUSH_RESULT.FEC_SUCCESS,
+        referenceFrameIndex,
       };
       const cbSucc = this.#call(() => onFrame(frame, info));
       this.framesLost = 0;

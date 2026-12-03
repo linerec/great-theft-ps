@@ -12,6 +12,16 @@ import type { VideoHeader } from './protocol.ts';
 export interface LinkFrame {
   header: VideoHeader;
   data: Uint8Array;
+  /**
+   * The console's own 16 bit number of this frame (0..65535, wrapping), which is what a report of missing frames names
+   * (reportMissing below). A link that can report gives it with every frame; others leave it out.
+   */
+  index?: number;
+  /**
+   * The index of the frame this one builds on, as the bytes in `data` say it (a link that rewrites a frame's reference
+   * says the rewritten one). Null for a key frame and when it is not known; left out by a link that cannot tell.
+   */
+  ref?: number | null;
 }
 
 export interface LinkStatus {
@@ -65,5 +75,13 @@ export interface ConsoleLink {
   /** Change whether this connection lets go when another of this project's clients asks. Links that cannot be asked leave it out. */
   setLocked?(locked: boolean): void;
   requestKeyframe(): void;
+  /**
+   * Tell the console that frames startIndex..endIndex (16 bit indices, both included; across the wrap the start is
+   * above the end) did not reach the page, although the link handed them over: the console then builds its next frames
+   * on an older one instead, which is far cheaper than a key frame. Frames it had already made when the report reached
+   * it still build on the missing ones. False when the report could not be sent. Optional: a link without it gets a
+   * key frame request instead. EXPERIMENTAL (BridgeOptions.pageRecovery, page-refs.ts).
+   */
+  reportMissing?(startIndex: number, endIndex: number): boolean;
   stop(): Promise<void>;
 }

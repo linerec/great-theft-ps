@@ -11,6 +11,10 @@
 //   npm run preview -- --accounts   with logins, to see the user menu and the time left: "owner" (no limit) and "aiden"
 //                                   (--member-minutes 6 by default, so the five-minute warning comes at once), both with
 //                                   the password "preview-pass". They exist only in this process's temporary folder.
+//   npm run preview -- --drop-every 3 [--page-recovery corrupt-report]
+//                                   the bridge leaves one frame out on purpose every 3 s, and the pretend console says of
+//                                   each frame which one it builds on (the pictures stay whole PNGs). With corrupt-report
+//                                   the experiment of src/bridge/page-refs.ts runs; Ctrl+C prints how the picture came back.
 // The page reloads when a file under web/ or src/ is saved.
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -20,6 +24,8 @@ import { fileURLToPath } from 'node:url';
 
 import { FakeLink } from '../test/support/fake-link.ts';
 import { DevReload } from '../src/bridge/devreload.ts';
+import { describePageRecovery } from '../src/bridge/page-refs.ts';
+import { StreamResearch } from '../src/bridge/ps5-link.ts';
 import { startBridge } from '../src/bridge/server.ts';
 import { AccountStore } from '../src/bridge/accounts.ts';
 import { ConsoleStore } from '../src/console/store.ts';
@@ -30,6 +36,10 @@ const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
 const port = Number(args[args.indexOf('--port') + 1]) || 8799;
 const state = flag('standby') ? 'standby' : flag('absent') ? 'absent' : 'ready';
+const pageRecovery = flag('page-recovery') && args[args.indexOf('--page-recovery') + 1] === 'corrupt-report' ? 'corrupt-report' : 'keyframe';
+const dropEverySeconds = flag('drop-every') ? Number(args[args.indexOf('--drop-every') + 1]) || 0 : 0;
+const recoveryTrial = flag('page-recovery') || dropEverySeconds > 0;
+const research = recoveryTrial ? new StreamResearch() : undefined;
 
 const dir = mkdtempSync(path.join(tmpdir(), 'gtp-preview-'));
 const store = new ConsoleStore(path.join(dir, 'consoles.json'));
@@ -72,11 +82,15 @@ const bridge = await startBridge({
       hosts: state === 'absent' ? [] : [{ address: '192.168.1.20', state, statusCode: state === 'ready' ? 200 : 620, hostId: '0123456789AB', hostName: 'Living room PS5', hostType: 'PS5', isPs5: true, target: 'ps5-1' }],
     }),
   },
-  createLink: () => new FakeLink(),
+  ...(research ? { research } : {}),
+  ...(pageRecovery === 'corrupt-report' ? { pageRecovery } : {}),
+  ...(dropEverySeconds > 0 ? { testDropFrameEveryMs: dropEverySeconds * 1000 } : {}),
+  createLink: () => new FakeLink(recoveryTrial ? { deltas: true } : {}),
 });
 console.log(`Preview with a pretend console (${state}): ${bridge.url}`);
 console.log('Ctrl+C to stop.');
 process.on('SIGINT', async () => {
+  if (research) for (const l of describePageRecovery(research.snapshot().leg?.recovery, pageRecovery)) console.log(l);
   await bridge.close();
   rmSync(dir, { recursive: true, force: true });
   process.exit(0);

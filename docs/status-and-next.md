@@ -475,7 +475,22 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
 
 5. What the bridge leaves out on the way to the page costs a key frame (0.9 s). The console protocol has a cheaper answer that
    the console-to-bridge leg already uses: a corrupt-frame report, after which the console builds the next frame on an older
-   one. Untried idea: use it for the page's leg too. Needs the real console to know.
+   one. **Built as an experiment, off by default, and not tried on a real console** (`--page-recovery corrupt-report`;
+   `src/bridge/page-refs.ts`): each frame from the PS5 link says which frame it builds on (read from the slice header, after
+   the video receiver's own rewrite), the bridge keeps the last 16 frames the page was sent, reports what it leaves out to
+   the console as one growing range (the frames the console had already made on top of it are left out and reported too),
+   and goes on with the first frame built on one the page has. It asks for a key frame after all when none has come in
+   500 ms, when a frame does not say what it builds on, when the page's newest frame is more than 16 back, when a frame
+   went out in part over the data channel (the page then waits for a key frame by itself), when the page takes its session
+   back, and when the page asks for one. Checked only against made-up consoles: the rule by hand, the session with frames
+   that merely say what they build on, and Chrome with the test double (whose pictures are whole PNGs, so no decoder was
+   tried). **Not known:** whether a real console answers the report at all when nothing was lost on its own leg, how many
+   frames that takes, and whether a browser's H.264 decoder takes a frame built on an older one after frames it never
+   saw (it may refuse it, or show a broken picture until the next key frame). To find out, on a console that shows
+   something moving: `node tools/snap-console.mjs --watch 60 --drop-every 5` once as it is and once with
+   `--page-recovery corrupt-report`; the summary says how often frames were left out, how many each time, for how long,
+   how many reports went out, how often a key frame was needed after all, and whether the page asked for a key frame
+   right after the picture had come back without one.
 10. No congestion control on the data channel and no way to tell the console to send less while it runs: a line that gets
     narrower keeps getting the same bitrate. Large and risky (the transport's own policy). What there is instead: the page
     offers the next lighter preset when half of twenty seconds were bad (`StepDownAdvisor` in `web/player-logic.ts`; a
