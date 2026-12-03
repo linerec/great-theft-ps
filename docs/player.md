@@ -99,6 +99,37 @@ A toast says what happened (controller found, screenshot saved, five minutes lef
 account menu and gets a word at five minutes and at one. "Connect as soon as the page opens" (settings, off by default) connects
 by itself when the address is opened. A web app manifest and icons make "Add to Home Screen" / "Install" give an app.
 
+**Settings.** Six panes (General, Keys, Mouse, Profiles, Consoles, Advanced), each with an address of its own:
+`#settings/keys`, `#settings/mouse` and so on (`#settings` alone opens the pane that was open last in this visit, General at first; the pane is not remembered
+between visits).
+The address opens the pane when the page loads and when it changes, and choosing a pane writes it (with `replaceState`, so
+that Back leaves the page instead of walking through panes). The sentence in the key layout panel, "To change it, go to
+Settings → Keys", is a link to that pane. A pane's address does not connect by itself: "Connect as soon as the page opens"
+only acts at the PS5 view, as it did for `#settings`.
+
+A search field at the top of Settings looks through all six panes at once. It reads the words a person sees (the label of
+each control, the headings, the names on buttons, in the language in use), without regard to case, and every word typed has
+to be found: in the setting itself, or in the heading or the name of the pane it is under. What matches is shown under the name of its pane, with its heading; a heading that matches shows everything
+under it; the rest is hidden. Nothing is moved in the page (a class hides what does not match), so a control found this way
+is the same control and works at once. Esc or the × empties the field and the pane that was open comes back; "Nothing
+found" when there is nothing. What is not searched: values (the options of a list, the numbers shown beside a slider).
+
+**On a phone** (written 2026-12-03; headless Chrome at 390 × 844 and 360 × 740, no real phone yet). What was wrong and
+is now different:
+
+- the cards beside the picture were wider than the screen (a long line of a console's card, the lists of the options);
+  they now stay inside it, and a long choice list shrinks instead of pushing the card out;
+- the bar over the picture did not fit a picture 360 to 390 px wide ("More" was cut off): under 480 px of picture it takes
+  the whole width, eight buttons of equal size; "More" opens as two columns over it, without the key names (there is no
+  keyboard); when the picture is lower than 340 px (a phone held upright: about 200 px) an open panel takes the whole
+  picture instead of a strip 70 px tall;
+- the menu of Settings wraps onto two lines instead of scrolling sideways with "Advanced" out of sight;
+- with a finger (`pointer: coarse`), what is pressed is at least 40 px tall: buttons, lists, tabs, switches, sliders,
+  the small icon buttons; text fields are 16 px so that an iPhone does not zoom into them;
+- the touch pad, held upright: the middle row (CREATE, touchpad, OPTIONS, PS, the menu) went under the shoulder buttons
+  and each other; upright it is a second row under the shoulders, and L3 is clear of R3. Lying down it is as before, with
+  the middle buttons 40 px tall.
+
 ## Where it is
 
 | File | What |
@@ -107,6 +138,8 @@ by itself when the address is opened. A web app manifest and icons make "Add to 
 | `web/player-ui.ts` | the part that needs a browser: full screen, the bar and panels, charts, screenshot and clip, sound, the look, hotkeys, wake lock |
 | `web/ui.ts` | toasts, settings kept in the browser, the theme |
 | `web/ps5.ts` | the console cards, the big button, the text before and after the stream, connecting on open |
+| `web/settings-logic.ts` | with no DOM: the panes of Settings and their addresses (`parseHash`, `hashOf`), and what a search shows (`searchSettings`) |
+| `web/settings-search.ts` | the search field of Settings: reads the words of the panes, hides what does not match, gives the open pane back |
 | `web/account-ui.ts` | login, the account menu, the time left (counted down only while a stream runs) |
 | `web/mouse-feel.ts` | the starting points for the mouse feel, the sensitivity step, and the rule that keeps a movement from being counted twice (`RawMouseGate`) |
 | `web/study-ui.ts`, `web/study-session.ts`, `web/study-worker.ts` | the study of the mouse feel (`L`): the panel, the rules of one person's way through it, the analysis off the page's thread (`docs/feel-study.md`) |
@@ -117,6 +150,7 @@ by itself when the address is opened. A web app manifest and icons make "Add to 
 | `web/tester.ts` | the input; exports `stage` (canvas, the canvas the picture is on, mouse lock, volume, the sound as a stream) and `mouseFeel` for the player |
 | `web/video-worker.ts`, `web/video-worker-host.ts`, `web/video-worker-client.ts`, `web/video-worker-protocol.ts` | `?worker=1`, a prototype: the picture decoded and drawn off the page's thread (below) |
 | `tools/preview.mjs` | `npm run preview`: the page with a pretend console (and `--accounts`), to look at and try the interface |
+| `tools/e2e-phone.mjs` | `node tools/e2e-phone.mjs`: the page at two phone sizes in headless Chrome against the test double; fails when something is wider than the screen, sticks out of its card, is cut off, or is too small for a finger |
 | `tools/make-icons.mjs` | `npm run icons`: the PNG icons from `web/icon.svg`, drawn by headless Chrome |
 
 ## How far it has been checked
@@ -135,6 +169,21 @@ by itself when the address is opened. A web app manifest and icons make "Add to 
   move into the player and back, the look reaches the picture, a screenshot and a clip are made, `M` mutes, the full screen
   button covers the page (in headless Chrome the browser's own full screen is refused, so this is the covering path), the
   colour button goes round. Also looked at by eye in Chrome on a Mac and in headless Chrome at phone size.
+- **Settings: the addresses and the search** (2026-12-03). Unit tests (`test/settings-logic.test.ts`): which address is
+  which pane, that the panes of `index.html` are the ones the addresses name, and the rules of the search (every word,
+  headings and panes, Korean, case). In `npm run e2e`: `#settings/mouse` opens Mouse, choosing a pane writes the address,
+  the link of the key layout panel arrives at Keys, a search shows a setting of another pane under that pane's name and
+  hides the rest, the slider found that way still changes the mouse feel, "Nothing found", Esc gives the pane back, and a
+  search in Korean. Chrome only.
+- **Phone sizes** (2026-12-03): `node tools/e2e-phone.mjs` walks the PS5 view (before and while connected, the bar, "More",
+  a panel), the six panes of Settings, a search and the touch pad (upright and lying down) at 390 × 844 in English and
+  360 × 740 in Korean, with a finger for a pointer, and measures: nothing scrolls sideways, sticks out of its card or the
+  screen, has its words cut, or is smaller than 38 px to press; the buttons of the touch pad do not lie on each other. It
+  passes now and fails in 40 places with the style sheet as it was. It is not part of `npm test` or `npm run e2e` (it
+  needs a Chrome, like `npm run e2e`, and takes about half a minute). The same screens were also looked at as pictures.
+  **Not checked:** a real phone, Safari or Firefox (the 16 px rule against zooming and `pointer: coarse` were only seen in
+  Chrome's emulation), the dialogs (add a console, the route, the shortcuts, the users) and the practice range at phone
+  size, the bar on a phone lying down outside full screen.
 - **The browser's own full screen with the keyboard locked** was tried once in Chrome on a Mac (full screen, the bar, the
   panels, the toast about Esc). **Not** tried: holding Esc to leave, a real game under keyboard lock.
 - **Not tried:** an iPhone (the covering full screen, the bar, "Add to Home Screen" with the manifest), an Android phone

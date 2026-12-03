@@ -2268,6 +2268,45 @@ async function runE2e(): Promise<void> {
     const t2 = document.documentElement.dataset.theme;
     click('themeBtn');
     check('the colour button goes light, dark, then back to the device', t1 === 'light' && t2 === 'dark' && document.documentElement.dataset.theme === undefined, `${t1} ${t2} ${document.documentElement.dataset.theme}`);
+    // Settings: a pane has an address, the key layout panel links to one, and the search shows what matches from every pane
+    // without taking a control out of its place (settings-logic.ts decides what; its rules are in test/settings-logic.test.ts).
+    const panes = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.pane')];
+    const paneUp = (id: string): boolean => !$<HTMLElement>('viewSettings').hidden && panes().filter((p) => !p.hidden).map((p) => p.id).join() === id && document.querySelector(`.subnav [data-pane="${id}"]`)?.getAttribute('aria-pressed') === 'true';
+    const seen = (el: Element | null): boolean => !!el && el.getBoundingClientRect().height > 0;
+    const rowOf = (id: string): Element | null => $<HTMLElement>(id).closest('label');
+    const paneTitle = (id: string): Element | null => document.querySelector(`#${id} > .pane-title`);
+    const searchFor = (text: string): void => {
+      $<HTMLInputElement>('setSearch').value = text;
+      $<HTMLInputElement>('setSearch').dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const toPs5 = (): void => document.querySelector<HTMLButtonElement>('.nav [data-view="ps5"]')!.click();
+    location.hash = '#settings/mouse';
+    await until(() => paneUp('paneMouse'), 1000);
+    check('an address names a pane of Settings: #settings/mouse opens Mouse', paneUp('paneMouse'), location.hash);
+    document.querySelector<HTMLButtonElement>('.subnav [data-pane="paneProfiles"]')!.click();
+    check('choosing a pane writes it into the address', paneUp('paneProfiles') && location.hash === '#settings/profiles', location.hash);
+    location.hash = '#settings';
+    await sleep(60);
+    check('#settings alone is still Settings, on the pane that was open', paneUp('paneProfiles'), location.hash);
+    toPs5();
+    click('hudKeys');
+    const toKeys = document.querySelector<HTMLAnchorElement>('#keysPanel a[href="#settings/keys"]');
+    toKeys?.click();
+    await until(() => paneUp('paneKeys'), 1000);
+    check('"Settings → Keys" in the key layout panel is a link, and it goes there', !!toKeys && paneUp('paneKeys') && location.hash === '#settings/keys' && $<HTMLElement>('keysPanel').hidden, location.hash);
+    searchFor('SENSITIVITY');
+    check('the search shows what matches from another pane under that pane\'s name, and hides the rest', seen(rowOf('degPerCount')) && seen(paneTitle('paneMouse')) && !seen(rowOf('curve')) && !seen($('keymap')) && $<HTMLElement>('paneKeys').hidden && !seen(paneTitle('paneKeys')), panes().filter((p) => !p.hidden).map((p) => p.id).join());
+    const sensWas = profile.mouse.degPerCount;
+    $<HTMLInputElement>('degPerCount').value = '0.08';
+    $<HTMLInputElement>('degPerCount').dispatchEvent(new Event('input', { bubbles: true }));
+    check('a control that was found works where it stands', profile.mouse.degPerCount === 0.08 && $<HTMLOutputElement>('o_degPerCount').textContent === '0.080', String(profile.mouse.degPerCount));
+    mouseFeel.set({ degPerCount: sensWas });
+    searchFor('zzzz');
+    check('a search that finds nothing says so', seen($('setSearchEmpty')) && panes().every((p) => p.hidden));
+    $<HTMLInputElement>('setSearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    check('Esc empties the search and gives back the pane that was open, with everything in it', $<HTMLInputElement>('setSearch').value === '' && paneUp('paneKeys') && seen($('keymap')) && !seen(paneTitle('paneKeys')) && document.querySelectorAll('.search-miss').length === 0 && !seen($('setSearchEmpty')) && location.hash === '#settings/keys', location.hash);
+    toPs5();
+    check('and the PS5 button leads back to the picture', !$<HTMLElement>('consolePanel').hidden && $<HTMLElement>('viewSettings').hidden && location.hash === '#ps5', location.hash);
     // The language: English until Korean is chosen. The words in the page, the ones the code draws, and the ones that are drawn once
     // and kept all follow, and nothing the page said is without its Korean.
     const navLab = (): string => document.querySelector('.nav [data-view="lab"] span')?.textContent ?? '';
@@ -2296,6 +2335,12 @@ async function runE2e(): Promise<void> {
     shortcuts.showModal();
     check('the shortcuts are in Korean', (shortcuts.textContent ?? '').includes(translate('ko', 'Shortcuts')), shortcuts.textContent?.slice(0, 80) ?? '');
     shortcuts.close();
+    location.hash = '#settings/general';
+    await until(() => paneUp('paneGeneral'), 1000);
+    searchFor(translate('ko', 'Speed cap (°/s)'));
+    check('the search reads the page in its language: the Korean name of a setting finds it, under the Korean name of its pane', seen(rowOf('maxTurnRate')) && !seen(rowOf('degPerCount')) && paneTitle('paneMouse')?.textContent === translate('ko', 'Mouse') && seen(paneTitle('paneMouse')), paneTitle('paneMouse')?.textContent ?? '');
+    searchFor('');
+    toPs5();
     check('nothing the page said had no Korean', missingKeys().length === 0, missingKeys().join(' | '));
     click('langBtn');
     check('and back: the button turns the page English again', getLang() === 'en' && document.documentElement.lang === 'en' && navLab() === 'Practice range' && $<HTMLElement>('langBtn').textContent === LANG_NAMES.ko && localStorage.getItem('gtp.lang') === 'en', navLab());

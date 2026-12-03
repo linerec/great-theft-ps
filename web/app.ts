@@ -3,7 +3,8 @@
 // The shell: three places and the way between them.
 //   PS5             the main page (console, route, picture)
 //   Practice range  the test games that show what a keyboard and mouse do to a pad
-//   Settings        input mapping, consoles, advanced
+//   Settings        general, keys, mouse, profiles, consoles, advanced: one pane at a time, or what a search found in all
+// The address says where the page is (#ps5, #lab, #settings/keys), so that a place can be linked to and opened again.
 // The picture area (#stageBox) is one element that is moved between PS5 and the practice range, because the input engine and
 // the video player both draw on the same canvas.
 
@@ -15,17 +16,27 @@ import './dev-reload.ts';
 import { setMode, type Mode } from './tester.ts';
 import './ps5.ts';
 import './player-ui.ts';
+import { DEFAULT_PANE, hashOf, isPane, parseHash, type PaneId, type View } from './settings-logic.ts';
+import { mountSettingsSearch } from './settings-search.ts';
 import { applyTheme, currentTheme, setTheme, THEME_TEXT, type Theme } from './ui.ts';
 
-type View = 'ps5' | 'lab' | 'settings';
 const VIEWS: Record<View, string> = { ps5: 'consolePanel', lab: 'viewLab', settings: 'viewSettings' };
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const params = new URLSearchParams(location.search);
 const gameParam = params.get('mode');
 let labGame: Exclude<Mode, 'console'> = gameParam === 'tps' ? 'tps' : 'fps';
+let view: View = 'ps5';
+/** The pane of Settings that is open, or will be when Settings is. */
+let openPane: PaneId = DEFAULT_PANE;
+
+/** Written over the entry in the history, not after it: going about the page does not fill the Back button. */
+const writeAddress = (): void => history.replaceState(null, '', `${location.pathname}${location.search}${hashOf(view, openPane)}`);
 
 function setView(next: View, push = true): void {
+  // A search is left behind with the view: the Settings button opens a pane, the one the address names.
+  if (next !== 'settings') search.clear();
+  view = next;
   for (const [v, id] of Object.entries(VIEWS)) $<HTMLElement>(id).hidden = v !== next;
   for (const b of document.querySelectorAll<HTMLButtonElement>('.nav button')) {
     if (b.dataset.view === next) b.setAttribute('aria-current', 'page');
@@ -38,7 +49,7 @@ function setView(next: View, push = true): void {
     $<HTMLElement>('labStage').append($<HTMLElement>('stageBox'));
     setMode(labGame, false);
   }
-  if (push) history.replaceState(null, '', `${location.pathname}${location.search}#${next}`);
+  if (push) writeAddress();
   window.scrollTo({ top: 0 });
   document.dispatchEvent(new CustomEvent('gtp:view', { detail: next }));
 }
@@ -49,12 +60,25 @@ $<HTMLSelectElement>('gameMode').addEventListener('change', (e) => {
 });
 
 // Settings: one pane at a time.
-function setPane(id: string): void {
-  for (const p of document.querySelectorAll<HTMLElement>('.pane')) p.hidden = p.id !== id;
-  for (const b of document.querySelectorAll<HTMLButtonElement>('.subnav button')) b.setAttribute('aria-pressed', String(b.dataset.pane === id));
+function showOpenPane(): void {
+  for (const p of document.querySelectorAll<HTMLElement>('.pane')) p.hidden = p.id !== openPane;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.subnav button')) b.setAttribute('aria-pressed', String(b.dataset.pane === openPane));
 }
-for (const b of document.querySelectorAll<HTMLButtonElement>('.subnav button')) b.addEventListener('click', () => setPane(b.dataset.pane!));
-setPane('paneGeneral');
+// While something is typed into the search, the panes are its to show; it gives them back through showOpenPane.
+const search = mountSettingsSearch(showOpenPane);
+/** Opens a pane (and ends a search: choosing a pane is asking for all of it). `push` writes it into the address. */
+function setPane(id: PaneId, push = true): void {
+  openPane = id;
+  search.clear();
+  showOpenPane();
+  if (push && view === 'settings') writeAddress();
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>('.subnav button')) {
+  b.addEventListener('click', () => {
+    if (isPane(b.dataset.pane)) setPane(b.dataset.pane);
+  });
+}
+showOpenPane();
 
 // Light, dark, or whatever the device says: the button in the header goes round them, the settings pick one.
 const THEME_ICON: Record<Theme, string> = { auto: '#i-auto', light: '#i-sun', dark: '#i-moon' };
@@ -93,8 +117,21 @@ $<HTMLButtonElement>('setRoutes').addEventListener('click', () => {
   document.dispatchEvent(new CustomEvent('gtp:open-routes'));
 });
 
-const hash = location.hash.slice(1);
-setView(hash === 'lab' || hash === 'settings' ? hash : gameParam === 'fps' || gameParam === 'tps' ? 'lab' : 'ps5', false);
+// Where the address says, when the page opens and whenever the address changes under it (a link in the page such as
+// "Settings → Keys" in the key layout panel, the Back button, an address typed by hand). What is not a place is left alone.
+// The first view is set up whatever it is; after that, an address that names the view the page is on changes nothing there.
+function goTo(hash: string, first = false): boolean {
+  const place = parseHash(hash);
+  if (!place) return false;
+  if (place.pane) setPane(place.pane, false);
+  if (first || place.view !== view) setView(place.view, false);
+  return true;
+}
+// As before there were panes in the address: ?mode= (a test game) opens the practice range unless the address names another view.
+const named = parseHash(location.hash);
+if (named && named.view !== 'ps5') goTo(location.hash, true);
+else setView(gameParam === 'fps' || gameParam === 'tps' ? 'lab' : 'ps5', false);
+window.addEventListener('hashchange', () => void goTo(location.hash));
 $<HTMLSelectElement>('gameMode').value = labGame;
 
 // What is running, in small print at the bottom: after a push, this is how to see that the server has it.

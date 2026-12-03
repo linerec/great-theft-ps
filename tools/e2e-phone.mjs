@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Does the page fit a phone? Headless Chrome at a phone's size (touch, a finger for a pointer), against the bridge with a
+// pretend console, driven over the DevTools protocol: `npm run e2e` cannot be given a size or a finger from inside the page.
+// It walks the PS5 view (before connecting, connected with the bar and "More" and a panel open, the touch pad) and every
+// pane of Settings and its search, and on each screen measures what a person would trip over: the page scrolling sideways,
+// something sticking out of the screen or of its card, a word cut off, a thing to press smaller than a finger, buttons of
+// the touch pad lying on one another. Needs Chrome or Edge; run with `node tools/e2e-phone.mjs` (about a minute).
+//
+// Only what can be measured is checked: that it also looks right was seen by eye in pictures (docs/player.md).
+
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { FakeLink } from '../test/support/fake-link.ts';
+import { startBridge } from '../src/bridge/server.ts';
+import { ConsoleStore } from '../src/console/store.ts';
+import { SettingsStore } from '../src/bridge/settings-store.ts';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const chrome = [
+  process.env.CHROME,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].filter(Boolean).find((p) => existsSync(p));
+if (!chrome) {
+  console.error('No Chrome/Edge found. Set CHROME to its path.');
+  process.exit(2);
+}
+
+// The smallest a thing to press may be. The aim is 40 px; eight buttons share the bar over a 326 px picture at 39 each.
+const FINGER = 38;
+// Two phones: a current iPhone's width in English, a narrow Android's in Korean (the words differ in length).
+const PHONES = [
+  { width: 390, height: 844, lang: 'en' },
+  { width: 360, height: 740, lang: 'ko' },
+];
+
+const dir = mkdtempSync(path.join(tmpdir(), 'gtp-e2e-phone-'));
+const store = new ConsoleStore(path.join(dir, 'consoles.json'));
+store.merge({
+  version: 1,
+  consoles: [
+    { mac: '0123456789ab', nickname: 'Living room PS5', target: 'ps5-1', host: '192.168.1.20', registeredAt: new Date().toISOString(), rpKey: '00112233445566778899aabbccddeeff', registKey: '61626364656667680000000000000000', accountId: 'AgEAAAAAAAA=', accountLabel: 'Dad' },
+    // A second account with no name: its place in the list ("Account ending in …") is the longest thing in the card.
+    { mac: '0123456789ab', nickname: 'Living room PS5', target: 'ps5-1', host: '192.168.1.20', registeredAt: new Date().toISOString(), rpKey: '00112233445566778899aabbccddeeff', registKey: '62626262626262620000000000000000', accountId: 'Fc1bBwAAAAA=' },
+  ],
+});
+const bridge = await startBridge({
+  host: '127.0.0.1',
+  port: 0,
+  root,
+  store,
+  settings: new SettingsStore(path.join(dir, 'settings')),
+  api: { discover: async () => ({ hosts: [{ address: '192.168.1.20', state: 'ready', statusCode: 200, hostId: '0123456789AB', hostName: 'Living room PS5', hostType: 'PS5', isPs5: true, target: 'ps5-1' }] }) },
+  createLink: () => new FakeLink(),
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const profileDir = mkdtempSync(path.join(tmpdir(), 'gtp-e2e-phone-chrome-'));
+// Port 0: Chrome picks a free one and writes it into its profile.
+const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', `--user-data-dir=${profileDir}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
+
+// What is wrong on the screen as it is now, measured in the page.
+const AUDIT = `(() => {
+  const vw = innerWidth;
+  const seen = (el) => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; for (let p = el; p; p = p.parentElement) { const s = getComputedStyle(p); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false; } return true; };
+  const name = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).join('.') : '') + ' "' + (el.textContent || el.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 24) + '"';
+  // Inside something that scrolls sideways on purpose (a table in a dialog), being past its edge is not being cut off.
+  const scrolls = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if ((o === 'auto' || o === 'scroll') && p.scrollWidth > p.clientWidth) return true; } return false; };
+  const out = { sideways: document.documentElement.scrollWidth - vw, outside: [], small: [], cut: [], overlap: [] };
+  for (const el of document.querySelectorAll('main *, header *, nav *')) {
+    if (!seen(el)) continue;
+    const r = el.getBoundingClientRect();
+    if ((r.right > vw + 1 || r.left < -1) && !scrolls(el)) out.outside.push(name(el) + ' is past the edge of the screen');
+    const box = el.parentElement && el.parentElement.closest('.card, .settings-body, .panel, .hud-more, .hud-bar, .tc-panel');
+    if (box && !scrolls(el)) { const b = box.getBoundingClientRect(); if (r.right > b.right + 1 || r.left < b.left - 1) out.outside.push(name(el) + ' sticks out of its box'); }
+    // A link inside a sentence is as high as its line; a check box or a switch is pressed through its label.
+    const pressed = el.matches('button, a[href], input, select, textarea, summary, [role=tab], .tc') && !(el.matches('a') && el.parentElement.matches('p, span, li'));
+    if (pressed) { const t = (el.matches('input[type=checkbox], input[type=radio]') ? el.closest('label') || el : el).getBoundingClientRect(); if (t.height < ${FINGER + 1.5} || t.width < ${FINGER}) out.small.push(name(el) + ' ' + Math.round(t.width) + 'x' + Math.round(t.height)); }
+    const s = getComputedStyle(el);
+    if ((s.overflowX === 'hidden' || s.textOverflow === 'ellipsis') && el.scrollWidth > el.clientWidth + 1 && el.children.length === 0) out.cut.push(name(el));
+  }
+  const pad = [...document.querySelectorAll('.touch-layer :is(.tc, .tc-menu)')].filter(seen);
+  for (let i = 0; i < pad.length; i++) for (let j = i + 1; j < pad.length; j++) { const a = pad[i].getBoundingClientRect(), b = pad[j].getBoundingClientRect(); if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.overlap.push(name(pad[i]) + ' on ' + name(pad[j])); }
+  return out;
+})()`;
+
+let failed = false;
+const say = (ok, name, detail = '') => {
+  if (!ok) failed = true;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`);
+};
+
+try {
+  let port = 0;
+  for (let i = 0; i < 80 && !port; i++) {
+    await sleep(250);
+    try {
+      port = Number(readFileSync(path.join(profileDir, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
+    } catch {
+      /* not written yet */
+    }
+  }
+  if (!port) throw new Error('Chrome did not say where its DevTools are');
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+  const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  let id = 0;
+  const waiting = new Map();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id) waiting.get(m.id)?.(m);
+  };
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      waiting.set(++id, (m) => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  const page = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const until = async (expression, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await page(expression)) return true;
+    return false;
+  };
+  await send('Page.enable');
+
+  for (const phone of PHONES) {
+    const at = `${phone.width}x${phone.height} ${phone.lang}`;
+    const open = async (touchPad) => {
+      await send('Page.navigate', { url: `${bridge.url}?lang=${phone.lang}` });
+      await until(`document.readyState === 'complete' && !!document.querySelector('#ps5Consoles .console')`, 8000);
+      // A phone gets the touch pad over the picture by default; with it off (a controller is paired) it gets the bar.
+      await page(`localStorage.setItem('gtp.touch', '${touchPad ? 1 : 0}')`);
+      await send('Page.navigate', { url: `${bridge.url}?lang=${phone.lang}` });
+      await until(`document.readyState === 'complete' && !!document.querySelector('#ps5Consoles .console')`, 8000);
+      await sleep(300);
+    };
+    const fits = async (screen) => {
+      const a = await page(AUDIT);
+      const wrong = [a.sideways > 0 ? `the page scrolls sideways by ${a.sideways} px` : '', ...a.outside, ...a.cut.map((c) => `${c} is cut off`), ...a.small.map((s) => `${s} is too small to press`), ...a.overlap].filter(Boolean);
+      say(wrong.length === 0, `${at}: ${screen}`, [...new Set(wrong)].slice(0, 6).join('; '));
+    };
+    const click = (elementId) => page(`document.getElementById('${elementId}').click()`);
+    const poke = () => page(`document.getElementById('ps5Stage').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 60, clientY: 120 }))`);
+    // Is every one of these on the picture, whole? (What is over the picture is cut at its edges.)
+    const onPicture = (selector) =>
+      page(`(() => { const h = document.getElementById('hud').getBoundingClientRect(); const all = [...document.querySelectorAll('${selector}')]; return all.length > 0 && all.every((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.left >= h.left - 1 && r.right <= h.right + 1 && r.top >= h.top - 1 && r.bottom <= h.bottom + 1; }); })()`);
+
+    await send('Emulation.setDeviceMetricsOverride', { width: phone.width, height: phone.height, deviceScaleFactor: 2, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await open(false);
+    say(await page(`matchMedia('(pointer: coarse)').matches && innerWidth === ${phone.width}`), `${at}: the browser is a phone (a finger, this width)`);
+    await fits('the PS5 view before connecting');
+    for (const tab of ['sideTabOpts', 'sideTabRoute', 'sideTabConsole']) {
+      await page(`document.querySelector('[role=tab][aria-controls=${tab}]').click()`);
+      await fits(`the PS5 card, ${tab}`);
+    }
+
+    await click('ps5Cta2');
+    say(await until(`!document.getElementById('hud').hidden`, 10000), `${at}: connected, the bar is up`);
+    await poke();
+    await fits('connected, with the bar over the picture');
+    say(await onPicture('#hudBar .hb'), `${at}: all eight buttons of the bar are on the picture`);
+    await click('hudMore');
+    await fits('"More" open');
+    say(await onPicture('#hudMoreMenu .hm'), `${at}: all four items of "More" are on the picture`);
+    await click('hudMore');
+    await click('hudStats');
+    await sleep(300); // the panel fades in
+    await fits('the status panel open');
+    const panel = await page(`(() => { const p = document.getElementById('statsPanel').getBoundingClientRect(), h = document.getElementById('hud').getBoundingClientRect(); return { height: Math.round(p.height), inside: p.top >= h.top - 1 && p.bottom <= h.bottom + 1 && p.left >= h.left - 1 && p.right <= h.right + 1, close: !!document.elementFromPoint(p.right - 30, p.top + 28)?.closest('[data-close="statsPanel"]') }; })()`);
+    say(panel.inside && panel.height >= 150 && panel.close, `${at}: an open panel has the picture's height to show itself in, and its close button can be reached`, JSON.stringify(panel));
+    await click('hudStats');
+    await click('hudDisconnect');
+
+    for (const slug of ['general', 'keys', 'mouse', 'profiles', 'consoles', 'advanced']) {
+      await page(`location.hash = '#settings/${slug}'`);
+      await until(`!document.getElementById('viewSettings').hidden && [...document.querySelectorAll('.pane')].filter((p) => !p.hidden).length === 1`, 2000);
+      await fits(`Settings, ${slug}`);
+    }
+    say(await page(`[...document.querySelectorAll('.subnav button')].every((b) => { const r = b.getBoundingClientRect(); return r.height > 0 && r.left >= 0 && r.right <= innerWidth; })`), `${at}: all six panes are in sight in the menu of Settings`);
+    // "ms" is on sliders of two panes (Keys and Mouse) in both languages.
+    await page(`(() => { const f = document.getElementById('setSearch'); f.value = 'ms'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    say((await page(`[...document.querySelectorAll('.pane')].filter((p) => !p.hidden).length`)) > 1, `${at}: a search shows results from several panes`);
+    await fits('Settings, search results');
+
+    await open(true);
+    await click('ps5Cta2');
+    say(await until(`document.body.classList.contains('touch-live') && !document.getElementById('touchLayer').hidden`, 10000), `${at}: connected, the touch pad is up`);
+    await fits('the touch pad, held upright');
+    await page(`document.querySelector('.tc-menu').click()`);
+    await fits('the menu of the touch pad');
+    await send('Emulation.setDeviceMetricsOverride', { width: phone.height, height: phone.width, deviceScaleFactor: 2, mobile: true });
+    await sleep(300);
+    await page(`document.querySelector('.tc-menu').click()`);
+    await fits('the touch pad, lying down');
+  }
+  ws.close();
+  console.log(failed ? '\nE2E PHONE FAIL' : '\nE2E PHONE PASS');
+} catch (e) {
+  failed = true;
+  console.error(String(e?.message ?? e));
+} finally {
+  child.kill();
+  await bridge.close();
+  setTimeout(() => {
+    try {
+      rmSync(profileDir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* the browser may still hold files for a moment */
+    }
+    process.exit(failed ? 1 : 0);
+  }, 800);
+}

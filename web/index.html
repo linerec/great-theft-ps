@@ -135,7 +135,7 @@
               <div class="panel-head"><h3><span data-i18n>Key layout</span> <span id="keysName" class="muted small"></span></h3><button class="icon-btn small" type="button" data-close="keysPanel" data-i18n-attr="aria-label" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button></div>
               <div id="keysList" class="padmap"></div>
               <button id="keysGuideToggle" class="btn small" type="button" aria-pressed="true" data-i18n>Show the key guide beside the picture</button>
-              <p class="muted small" data-i18n>To change it, go to <b>Settings → Keys</b></p>
+              <p class="muted small" data-i18n>To change it, go to <a href="#settings/keys">Settings → Keys</a></p>
             </div>
 
             <div id="feelPanel" class="panel panel-left feel" hidden>
@@ -435,7 +435,15 @@
 
     <!-- ============================================================ Settings -->
     <section id="viewSettings" class="view" hidden data-i18n-attr="aria-label" aria-label="Settings">
-      <div class="view-head"><h2 data-i18n>Settings</h2></div>
+      <div class="view-head">
+        <h2 data-i18n>Settings</h2>
+        <!-- Finds a setting in any pane by the words on it (settings-search.ts). -->
+        <div class="set-search" role="search">
+          <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="setSearch" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false" data-i18n-attr="placeholder aria-label" placeholder="Search settings" aria-label="Search settings">
+          <button id="setSearchClear" class="icon-btn" type="button" hidden data-i18n-attr="aria-label title" aria-label="Clear the search" title="Clear the search"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+      </div>
       <div class="settings-layout">
         <nav class="subnav" data-i18n-attr="aria-label" aria-label="Settings sections">
           <button type="button" data-pane="paneGeneral" aria-pressed="true" data-i18n>General</button>
@@ -446,7 +454,9 @@
           <button type="button" data-pane="paneAdvanced" aria-pressed="false" data-i18n>Advanced</button>
         </nav>
         <div class="settings-body">
+          <p id="setSearchEmpty" class="muted" role="status" hidden data-i18n>Nothing found</p>
           <div id="paneGeneral" class="pane">
+            <h3 class="pane-title" data-i18n>General</h3>
             <h3 data-i18n>Language</h3>
             <div id="langSeg" class="seg" role="group" data-i18n-attr="aria-label" aria-label="Language">
               <button type="button" data-lang-choice="en"></button>
@@ -480,6 +490,7 @@
           </div>
 
           <div id="paneKeys" class="pane" hidden>
+            <h3 class="pane-title" data-i18n>Keys</h3>
             <p class="muted small pane-profile"><span data-i18n>Changes go into the profile in use:</span> <b class="profile-now"></b></p>
             <h3 data-i18n>Key layout</h3>
             <p class="muted small" data-i18n>Choose which key presses each button of the pad. Press <b>+ Key</b>, then press the key or mouse button you want. By default everything is <b>while pressed</b> (exactly like a pad, with no delay); change the mode only when a game uses a short press and a long press of one button for different actions: one key as <b>short tap</b>, another as <b>long hold</b>. If you give one key separate <b>long press / double press</b> actions, that key's plain press is sent when the key is released, so it comes a little later.</p>
@@ -500,6 +511,7 @@
             </label>
           </div>
           <div id="paneMouse" class="pane" hidden>
+            <h3 class="pane-title" data-i18n>Mouse</h3>
             <p class="muted small pane-profile"><span data-i18n>Changes go into the profile in use:</span> <b class="profile-now"></b></p>
             <h3 data-i18n>Mouse mapping</h3>
             <p class="muted small" data-i18n>For a good mouse feel, set the <b>in-game settings</b> too: look (camera) sensitivity to maximum, deadzone to minimum, and turn off acceleration or smoothing options if there are any. That widens the speed range the mouse can produce through the stick, and your hand and the screen move in the same proportion. Then tune it with the sensitivity below.</p>
@@ -573,6 +585,7 @@
             <div id="consoleCalibratePlot"></div>
           </div>
           <div id="paneProfiles" class="pane" hidden>
+            <h3 class="pane-title" data-i18n>Profiles</h3>
             <h3 data-i18n>Profile <span class="muted small">(saved separately for each game; pick one to use)</span></h3>
             <div class="row profile-row">
               <label class="inline"><span data-i18n>Load</span>
@@ -595,6 +608,7 @@
           
           </div>
           <div id="paneConsoles" class="pane" hidden>
+            <h3 class="pane-title" data-i18n>Consoles</h3>
             <h3 data-i18n>Registered consoles</h3>
             <p class="muted small" data-i18n>They are stored on this computer. The key used to wake and connect a console is never sent to the screen. Removing one from the list leaves the PS5's own device list as it is.</p>
             <ul id="regList"></ul>
@@ -606,6 +620,7 @@
           </div>
 
           <div id="paneAdvanced" class="pane" hidden>
+            <h3 class="pane-title" data-i18n>Advanced</h3>
             <h3 data-i18n>Bridge</h3>
             <label><span data-i18n>Bridge address (WebSocket)</span>
               <input id="bridgeUrl" type="text" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="Bridge WebSocket address">
@@ -752,6 +767,7 @@
     <symbol id="i-wide" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="2.5"/></symbol>
     <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8M6.7 6.7a7.5 7.5 0 1 0 10.6 0"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 11A7.5 7.5 0 1 0 17.3 16.3M19.5 4.5V11H13"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>

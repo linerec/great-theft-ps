@@ -89,7 +89,8 @@ label.check { display: flex; gap: 8px; align-items: center; }
 label.inline { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
 input[type="text"], input[type="password"], input[type="number"], select, textarea {
   font: inherit; color: var(--ink); background: var(--surface2); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; width: 100%; margin-top: 4px; }
-label.inline select { width: auto; margin: 0; }
+label.inline { max-width: 100%; min-width: 0; }
+label.inline select { width: auto; margin: 0; min-width: 0; flex: 0 1 auto; } /* may be narrower than its longest choice: it stuck out of the page on a phone */
 input[type="range"] { width: 100%; accent-color: var(--accent); }
 textarea { font-family: var(--mono); font-size: .8rem; resize: vertical; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -119,13 +120,15 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; min-width: 0; box-shadow: var(--shadow-s); }
 .card > .btn.primary, .card > .btn.quiet { margin-top: 4px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.consoles { display: grid; gap: 8px; }
+.consoles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* as wide as the card: see .tab-pane */
 /* Tabs in a card: the PS5 card (console, options, route) and the mouse feel (presets, fine-tune). */
 .ctabs { display: flex; gap: 2px; padding: 3px; margin-bottom: 12px; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; }
 .ctabs [role="tab"] { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; font-size: .8rem; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 9px; padding: 7px 4px; cursor: pointer; white-space: nowrap; }
 .ctabs [role="tab"][aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-s); }
 .ctabs [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.tab-pane { display: grid; gap: 8px; }
+/* On the narrowest phones three names do not fit on a line: they fold onto two instead of ending in "…". */
+@media (max-width: 400px) { .ctabs [role="tab"] { white-space: normal; line-height: 1.2; } }
+.tab-pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* minmax(0, …): the column is the card's width, not that of the longest thing in it (a list of accounts pushed the card's content out of it on a phone) */
 .tab-pane[hidden], .feel [role="tabpanel"][hidden] { display: none; }
 .tab-tools { display: flex; justify-content: flex-end; margin-bottom: -4px; }
 /* While it plays, the card is only what is of use then, so that the mouse feel under it is higher up beside the picture:
@@ -299,11 +302,28 @@ dialog::backdrop { background: rgba(3, 6, 10, .66); }
 .settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; }
 @media (max-width: 760px) { .settings-layout { grid-template-columns: minmax(0, 1fr); } }
 .subnav { display: flex; flex-direction: column; gap: 4px; }
-@media (max-width: 760px) { .subnav { flex-direction: row; overflow-x: auto; } }
+@media (max-width: 760px) { .subnav { flex-direction: row; flex-wrap: wrap; } } /* folds: a row that scrolled hid "Advanced" past the edge with nothing to say so */
 .subnav button { font: inherit; text-align: left; color: var(--muted); background: none; border: 0; border-radius: 9px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
 .subnav button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
 .settings-body { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; min-width: 0; }
 .pane { max-width: 640px; }
+/* The search of Settings, in the head of the view (settings-search.ts). */
+.set-search { position: relative; max-width: 420px; min-width: 0; display: flex; align-items: center; }
+/* The head is laid out like the panes under it (their menu, then the pane), so the field stands over the pane it filters. */
+#viewSettings .view-head { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px 20px; align-items: center; }
+@media (max-width: 760px) { #viewSettings .view-head { grid-template-columns: minmax(0, 1fr); } .set-search { max-width: none; } }
+.set-search > .ic { position: absolute; left: 12px; width: 17px; height: 17px; color: var(--muted); pointer-events: none; }
+.set-search input { -webkit-appearance: none; appearance: none; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; width: 100%; height: 40px; margin: 0; padding: 0 42px 0 38px; }
+.set-search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; } /* the page's own × is beside it, the same in every browser */
+.set-search .icon-btn { position: absolute; right: 2px; }
+/* What a search found: the panes that have something, one under another, each under its name; a part that did not match is
+   hidden where it stands (nothing is moved, so every control keeps its place for the code that holds it). */
+.pane-title { display: none; margin: 0 0 12px; font-size: 1rem; color: var(--ink); }
+.pane > .pane-title + h3 { margin-top: 0; } /* the name is not drawn outside a search: the heading after it is the first thing in the pane */
+.settings-layout[data-searching] .pane-title { display: block; }
+.settings-layout[data-searching] .pane h3:not(.pane-title) { margin-top: 14px; }
+.settings-layout[data-searching] .pane:not([hidden]) ~ .pane:not([hidden]) { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.search-miss { display: none !important; }
 #paneInput { max-width: none; }
 #paneInput > label, #paneInput > p, #paneInput > textarea { max-width: 640px; }
 details { margin: 12px 0; background: var(--surface2); border-radius: 10px; padding: 8px 12px; }
@@ -329,6 +349,11 @@ summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
 .keymap-other { margin: 0; padding-left: 18px; font-size: .88rem; }
 .profile-row { align-items: end; flex-wrap: wrap; }
 .profile-row input[type="text"] { width: 14em; }
+/* On a phone each of the two fields takes a line of its own, as wide as the pane. */
+@media (max-width: 640px) {
+  .profile-row label.inline { display: flex; flex: 1 1 100%; }
+  .profile-row label.inline :is(select, input[type="text"]) { flex: 1 1 auto; width: auto; min-width: 0; margin: 0; }
+}
 /* The key layout drawn as a pad (keymap.ts renderPadMap): every button where it is on the controller, its keys next to it.
    Three wings side by side: L2 L1 over the D-pad, the system buttons over the two sticks, R2 R1 over the face buttons. Used under the player, in the guide beside the picture and in the panel over it, so it takes its colours from
    where it is. */
@@ -381,7 +406,8 @@ body.touch-live #stageBox .hint, body.touch-live #ps5Overlay { display: none; }
   --b: clamp(44px, 14vh, 76px); --g: calc(var(--b) * .16);
   --l: max(14px, env(safe-area-inset-left, 0px)); --r: max(14px, env(safe-area-inset-right, 0px));
   --t: max(10px, env(safe-area-inset-top, 0px)); --btm: max(14px, env(safe-area-inset-bottom, 0px));
-  --dy: calc(var(--t) + var(--b) * .8 + var(--g) * 2); --d: calc(var(--b) * .82); }
+  --dy: calc(var(--t) + var(--b) * .8 + var(--g) * 2); --d: calc(var(--b) * .82);
+  --ph: max(40px, calc(var(--b) * .55)); } /* the small buttons of the middle: never lower than a finger needs (they were 30 px on a phone lying down) */
 .touch-layer[hidden] { display: none; }
 .tc { position: absolute; display: grid; place-items: center; color: #fff; font: 700 1rem/1 system-ui, sans-serif; text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
   background: rgba(255, 255, 255, .13); border: 1.5px solid rgba(255, 255, 255, .42); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
@@ -401,16 +427,16 @@ body.touch-live #stageBox .hint, body.touch-live #ps5Overlay { display: none; }
 .tc-fu { right: calc(var(--r) + var(--b)); bottom: calc(var(--btm) + var(--b) * 2); }
 .tc-small { bottom: var(--btm); width: calc(var(--b) * .8); height: calc(var(--b) * .8); border-radius: 50%; font-size: .75rem; }
 .tc-l3 { left: calc(var(--l) + var(--b) * 3.2); } .tc-r3 { right: calc(var(--r) + var(--b) * 3.3); }
-.tc-pill { top: var(--t); height: calc(var(--b) * .55); padding: 0 10px; border-radius: 999px; font-size: .68rem; letter-spacing: .03em; }
+.tc-pill { top: var(--t); height: var(--ph); min-width: 40px; padding: 0 10px; border-radius: 999px; font-size: .68rem; letter-spacing: .03em; }
 .tc-create { left: calc(50% - var(--b) * 2.7); } .tc-touchpad { left: calc(50% - var(--b) * 1.15); width: calc(var(--b) * 1.1); }
 .tc-options { left: calc(50% + var(--b) * .15); } .tc-ps { left: calc(50% + var(--b) * 1.85); }
-.tc-menu { position: absolute; top: var(--t); left: calc(50% + var(--b) * 2.75); width: calc(var(--b) * .7); height: calc(var(--b) * .55); border-radius: 999px;
+.tc-menu { position: absolute; top: var(--t); left: calc(50% + var(--b) * 2.75); width: max(40px, calc(var(--b) * .7)); height: var(--ph); border-radius: 999px;
   color: #fff; font-weight: 700; background: rgba(16, 20, 28, .6); border: 1.5px solid rgba(255, 255, 255, .42); }
 .tc-stick-base { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; pointer-events: none;
   background: rgba(255, 255, 255, .07); border: 1.5px solid rgba(255, 255, 255, .35); }
 .tc-stick-base[hidden] { display: none; }
 .tc-stick-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(255, 255, 255, .45); }
-.tc-panel { position: absolute; top: calc(var(--t) + var(--b) * .7); left: 50%; transform: translateX(-50%); width: min(92vw, 430px); padding: 12px 14px; border-radius: 14px;
+.tc-panel { position: absolute; top: calc(var(--t) + var(--ph) + var(--g)); left: 50%; transform: translateX(-50%); width: min(92vw, 430px); padding: 12px 14px; border-radius: 14px;
   color: #e8edf5; background: rgba(16, 20, 28, .94); border: 1px solid rgba(255, 255, 255, .2); user-select: none; -webkit-user-select: none; }
 .tc-panel[hidden] { display: none; }
 .tc-status, .tc-tip { margin: 0 0 8px; font-size: .82rem; line-height: 1.4; }
@@ -510,7 +536,8 @@ label.slider .range { grid-column: 1 / -1; width: 100%; }
 /* ------------------------------------------------------------ over the picture (player-ui.ts) */
 /* Always dark: these sit on a video, whatever the page's theme is. */
 .hud { --ink: #eaf1f8; --muted: #a3b4c5; --surface: #131b27; --surface2: #1b2636; --line: #2c3d52; --accent: #5b9bff; --accent-ink: #06101f; color: var(--ink);
-  position: absolute; inset: var(--kg-top, 0px) 0 var(--kg-bottom, 0px) 0; z-index: 5; pointer-events: none; container: player-hud / inline-size; }
+  /* Its size comes from the picture (the insets), never from what is in it, so its height can be asked about too (below). */
+  position: absolute; inset: var(--kg-top, 0px) 0 var(--kg-bottom, 0px) 0; z-index: 5; pointer-events: none; container: player-hud / size; }
 .hud::before, .hud::after { content: ""; position: absolute; left: 0; right: 0; pointer-events: none; transition: opacity .25s; z-index: -1; }
 .hud::before { top: 0; height: 110px; background: linear-gradient(rgba(0, 0, 0, .55), transparent); }
 .hud::after { bottom: 0; height: 130px; background: linear-gradient(transparent, rgba(0, 0, 0, .6)); }
@@ -551,9 +578,31 @@ button.hud-pill { cursor: pointer; }
   .hud-bar .hb-label { display: none; }
   .hud-bar .hb, .hud-bar .hb.danger { padding: 0; width: 40px; }
 }
-/* A very small picture: the menu's rows get shorter so that all four fit above the bar. */
+/* A narrow picture (a phone held upright, a small window): eight buttons of 40 px are wider than it, and the last one ("More")
+   was cut off. The bar takes the whole width and the buttons share it; the lines between the groups go. The menu of "More"
+   becomes two by two, so that all four fit above the bar at a height a finger can hit (they were 32 px, and the fourth was
+   out of sight). The keys are not named there: the tooltips keep them. */
 @container player-hud (max-width: 480px) {
-  .hm { height: 32px; }
+  .hud-bar { width: calc(100% - 8px); max-width: none; bottom: 6px; padding: 4px; gap: 0; }
+  .hud-bar .grow { display: none; }
+  .hud-bar .hb, .hud-bar .hb.danger { flex: 1 1 0; width: auto; min-width: 0; }
+  .hud-more { left: 4px; right: 4px; bottom: 60px; min-width: 0; max-height: calc(100% - 64px); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hm { padding: 0 8px; gap: 8px; }
+  .hm kbd { display: none; }
+  .hm span { white-space: normal; line-height: 1.15; }
+  .hud-tip { top: 54px; max-width: calc(100% - 16px); width: max-content; white-space: normal; text-align: center; border-radius: 14px; padding: 5px 12px; font-size: .8rem; line-height: 1.3; }
+  .hud-top { top: 8px; left: 8px; right: 8px; }
+}
+/* Narrow and short at once (that phone, not in full screen): the menu takes all there is above the bar, so that it does not
+   lie half over the name and the signal at the top. */
+@container player-hud (max-width: 480px) and (max-height: 300px) {
+  .hud-more { top: 4px; max-height: none; grid-auto-rows: 1fr; }
+  .hm { height: auto; min-height: 40px; }
+}
+/* A short picture (the same phone: 200 px of picture): above the bar there is no room for a panel, which showed its heading
+   and a line. An open panel takes the whole picture instead, the bar included; its own × (or Esc) closes it. */
+@container player-hud (max-height: 340px) {
+  .hud .panel, #keysPanel { left: 4px; right: 4px; top: 4px; bottom: 4px; width: auto; max-height: none; z-index: 2; padding: 10px 12px; } /* ".hud .panel": the panel's own rule comes later in this file */
 }
 .hud-top, .hud-tip, .hud-bar, .panel { transition: opacity .22s, transform .22s; }
 .hud[data-visible="false"] :is(.hud-bar, .panel, .hud-more, .hud-tip, #hudConn, #hudQuality) { opacity: 0; pointer-events: none; }
@@ -699,3 +748,46 @@ body.touch-live .player { max-width: none; width: 100vw; height: 100dvh; border:
 html[data-lang-pending] body { visibility: hidden; }
 .lang-line { margin: 12px 0 0; text-align: center; }
 .lang-btn { white-space: nowrap; }
+
+/* ------------------------------------------------------------ a finger, not a mouse (phones and tablets) */
+/* What is pressed is at least 40 px high: the small buttons, the tabs, the choices and the fields were 30 to 36. */
+@media (pointer: coarse) {
+  button, select, [role="tab"], input[type="text"], input[type="search"], input[type="password"], input[type="number"] { min-height: 40px; }
+  .icon-btn, .icon-btn.small, .keymap-binding .btn, .kg-icon { min-width: 40px; }
+  .switch, label.check { min-height: 40px; }
+  .subnav button { min-width: 44px; } /* a name of one letter (Korean "Keys") is still a place to press */
+  .kg-icon { border-color: transparent; } /* grown to 40 px, its ring would cross the outline of the pad it sits beside */
+  summary { padding-block: 9px; } /* room around the words, not a height: a long one folds onto two lines */
+  /* A slider is taken by its knob, wherever on its 40 px the finger lands. The plain ones grow around their track... */
+  input[type="range"] { min-height: 40px; }
+  /* ...and the drawn ones (.range) were their own track, 5 px high: the track moves into the slider, which grows around it. */
+  .range { height: 40px; background: none; }
+  .range::-webkit-slider-runnable-track { height: 5px; border-radius: 99px; background: var(--line); }
+  .range::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -8.5px; }
+  .range::-moz-range-track { height: 5px; border-radius: 99px; background: var(--line); }
+  .range::-moz-range-thumb { width: 20px; height: 20px; }
+  /* An iPhone zooms the page into a field whose letters are under 16 px, and does not zoom back. */
+  select, input[type="text"], input[type="search"], input[type="password"], input[type="number"] { font-size: 16px; }
+}
+
+/* The touch pad with the phone held upright. Its sizes come from the height of the screen, which is right lying down; upright
+   that made every button its largest, and they lay on one another (CREATE on L2, L3 on the cross button). Upright the width
+   is what is scarce: the sizes come from it, and the small buttons of the middle get a row of their own under the shoulders. */
+@media (orientation: portrait) {
+  .touch-layer { --b: clamp(40px, 11.5vw, 76px); --sh: max(40px, calc(var(--b) * .8)); --row2: calc(var(--t) + var(--sh) + var(--g)); --dy: calc(var(--row2) + var(--ph) + var(--g) * 2); --d: max(40px, calc(var(--b) * .82)); }
+  .tc-shoulder { height: var(--sh); }
+  .tc-pill, .tc-menu { top: var(--row2); }
+  /* Lying down they stand around the middle, a button's width apart; upright that is less than their words are wide, so
+     two start from the left edge and three from the right, each as wide as its word needs. */
+  .tc-create { left: var(--l); width: 72px; }
+  .tc-touchpad { left: calc(var(--l) + 78px); width: 46px; }
+  .tc-options { left: auto; right: calc(var(--r) + 92px); width: 80px; }
+  .tc-ps { left: auto; right: calc(var(--r) + 46px); width: 40px; }
+  .tc-menu { left: auto; right: var(--r); width: 40px; }
+  .tc-small { width: var(--sh); height: var(--sh); }
+  .tc-l3 { left: calc(var(--l) + var(--b) * 1.6); } /* further from R3, which it met in the middle of a narrow screen */
+  .tc-panel { top: calc(var(--row2) + var(--ph) + var(--g)); } /* under the row of its button, as it is lying down */
+}
+/* The menu of the touch pad is dark whatever the theme of the page: a button with no ground of its own took the page's ink
+   (dark on dark in the light theme). */
+.tc-panel .btn.ghost { color: #e8edf5; border-color: rgba(255, 255, 255, .3); }

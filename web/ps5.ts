@@ -5,6 +5,7 @@
 
 import { getBridgeToken, setConsoleMac, whyNoApi } from './tester.ts';
 import { describeClosed, sessionActive, setupDone, setupSteps, type SetupStep, type StepState } from './player-logic.ts';
+import { parseHash } from './settings-logic.ts';
 import { save, saved } from './ui.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
 import { detectRoute, PATHS, pathById, STEPS, VERDICTS, type PathId, type RoutePath, type StepId, type Zone } from './routes.ts';
@@ -105,8 +106,9 @@ function autoConnect(): void {
   if (autoTried) return;
   autoTried = true;
   if (saved('gtp.autoconnect') !== '1') return;
-  const hash = location.hash.slice(1);
-  if (hash === 'lab' || hash === 'settings' || new URLSearchParams(location.search).has('mode')) return;
+  // The address names the view (#settings/keys too, not only #settings): parseHash knows them all.
+  const place = parseHash(location.hash);
+  if ((place && place.view !== 'ps5') || new URLSearchParams(location.search).has('mode')) return;
   if (S.link.state !== 'idle') return;
   const c = cta();
   if (c.disabled || !c.kind || c.kind !== 'primary') return;
