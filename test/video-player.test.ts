@@ -121,3 +121,20 @@ describe('a burst of frames that are all due at once', () => {
     assert.equal(seen.skipped, 3);
   });
 });
+
+describe('a PNG picture (what a pretend console sends)', () => {
+  it('gives the canvas its size with fitCanvas and is counted as shown', async (t) => {
+    const g = globalThis as Record<string, unknown>;
+    const saved = g.createImageBitmap;
+    t.after(() => (g.createImageBitmap = saved));
+    g.createImageBitmap = async () => ({ width: 640, height: 360, close() {} });
+    const c = { width: 300, height: 150, getContext: () => ({ drawImage() {} }) } as unknown as HTMLCanvasElement;
+    const p = new VideoPlayer(c);
+    p.fitCanvas = true;
+    p.push({ codec: CODEC.PNG, key: true, frameId: 1, inputSeq: 0, ptsMs: 0 }, new Uint8Array([0x89, 0x50]));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(p.decoded, 1);
+    assert.deepEqual([c.width, c.height], [640, 360]);
+    assert.equal(p.meter.take().shown, 1);
+  });
+});

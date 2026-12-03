@@ -159,8 +159,17 @@ export class VideoPlayer {
     this.#busy = true;
     try {
       const bitmap = await createImageBitmap(new Blob([data], { type: 'image/png' }));
+      // The same as a decoded frame (see #show): the canvas takes the picture's size, and what went on the screen is
+      // counted. A pretend console sends these, and the readout and the browser checks showed nothing for them.
+      if (this.fitCanvas && (this.#canvas.width !== bitmap.width || this.#canvas.height !== bitmap.height)) {
+        this.#canvas.width = bitmap.width;
+        this.#canvas.height = bitmap.height;
+      }
       this.#ctx.drawImage(bitmap, 0, 0, this.#canvas.width, this.#canvas.height);
       bitmap.close();
+      const now = performance.now();
+      this.#lastDrawAt = now;
+      this.meter.shown(now, this.playout.intervalMs);
       this.#drawn(header);
     } catch (e) {
       this.error = String(e);
