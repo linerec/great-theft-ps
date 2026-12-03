@@ -426,28 +426,30 @@ real console.
 good, which also counted a member's minutes with nobody playing; and the E2E check "mouse as right stick" looked at the pad
 seconds after the mouse had stopped (it passed only when the steps before it were quick).
 
-**Seen in the code, not yet changed** (small):
+**Done since** (2026-12-03, each with tests; Chrome against the test double where a browser matters, never a console):
 
-1. The picture's time stamp is the arrival time in whole ms (`#frame` in `src/bridge/ps5-link.ts`) and the page keeps what it
-   knows about a frame under that number (`#pending` in `web/video-player.ts`): two frames of a burst in the same ms share
-   one, the second loses its header and is paced as frame 0. Bursts are what follows a stall, which is when pacing matters.
-2. A key held on the picture when it has the keyboard without the mouse lock stays held when the focus moves to a button of
-   the page: `keyup` is ignored unless the picture is active (`web/tester.ts`). The window's own blur is handled.
-3. The decoder is set up without asking whether the device decodes this in hardware, the canvas without `desynchronized` and
-   `alpha: false`, a decoder that throws is not made again, and a sound decoder that fails stays silent until the next connect.
-4. Nothing catches an error nobody expected (`uncaughtException`, `unhandledRejection`): any one ends the bridge and the game
-   with it. The supervisor starts it again, but the session is gone.
+- A time stamp of its own for every frame given to the decoder (two frames of a burst in one ms shared one, and the second
+  was paced as frame 0).
+- A key held on the picture is let go when the focus moves on inside the page.
+- A picture decoder that throws is made again from the next key frame; a sound decoder that reports an error is made again
+  (three times at most); the canvas says it has no transparency. **Not done:** asking whether the device decodes in hardware,
+  and a `desynchronized` canvas (it can tear on some systems: wants the owner's eyes).
+- An error nothing caught is written down and the bridge carries on, unless there are five within a minute
+  (`src/bridge/guard.ts`).
+- Ten seconds of nothing at all from the console end the link with a sentence that says so (`CONSOLE_SILENCE_MS`).
+- The sound's 16 bit packet number wrapping around is no longer reported to the console as a loss (not as in the reference,
+  on purpose: `src/console/packetstats.ts`).
+- Sound on the data channel waits up to 20 ms for a frame that comes late, and a lost frame's silence stays in its place
+  (Chrome's decoder stamps its output one after another whatever went in, so the places are kept on this side).
+- On the data channel a complete key frame goes out at once, the wait for a piece is the sender's 400 ms plus 50, and what is
+  held is bounded.
+- While it plays, the console card shows only the console in use, who plays and Disconnect.
 
-**Larger, in the order they seem worth doing:**
+**Still open:**
 
 5. What the bridge leaves out on the way to the page costs a key frame (0.9 s). The console protocol has a cheaper answer that
    the console-to-bridge leg already uses: a corrupt-frame report, after which the console builds the next frame on an older
    one. Untried idea: use it for the page's leg too. Needs the real console to know.
-6. On the data channel a complete key frame waits up to 600 ms behind an incomplete older picture (`PartAssembler`), although
-   the bridge gives a piece up after 400 ms (Codex reproduced the wait).
-7. Sound: a frame that arrives one late is thrown away at once (`SoundOrder`), so reordering alone makes gaps; and the place of
-   a lost frame is marked when it comes in while good frames are placed when they leave the decoder, so the silence can land
-   in the wrong place (Codex reproduced both without a console).
 8. The page's connection ending for a moment ends the console session (`cleanup` stops the link; the page has no reconnect of
    its own). A grace time in which the same person's page can take the running session back would turn a Wi-Fi blip from
    "connect again, wait for in use to pass" into a short freeze.
@@ -457,10 +459,8 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
 10. No congestion control on the data channel and no way to tell the console to send less while it runs: a line that gets
     narrower keeps getting the same bitrate. Large and risky (the transport's own policy); stepping the quality down by
     reconnecting is the simpler first step.
-11. Said by Codex, not checked here: no receive timeout when the console goes silent without closing; FEC waits for the
-    global packet order before using parity that already suffices; the update's last "is anybody playing" and the swap are not
-    one step; overlapping `rtc-offer`s can leave a UDP peer behind; the 16-bit sound counter wrapping reports a false 5 % loss
-    to the console about every eleven minutes (the reference has the same).
+11. Said by Codex, not checked here: FEC waits for the global packet order before using parity that already suffices;
+    overlapping `rtc-offer`s can leave a UDP peer behind. Looked at and left: the update's last "is anybody playing" and the
+    swap are not one step (a fraction of a second per push, and it would cost a connection that had only just begun).
 12. Decoding and drawing in a worker (`OffscreenCanvas`), so that the page's own work cannot hold the picture or the 4 ms input
     step back. Large.
-
