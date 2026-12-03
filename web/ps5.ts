@@ -4,7 +4,7 @@
 // Talks to the bridge's /api/ only. Never sees a key: the bridge keeps them.
 
 import { getBridgeToken, setConsoleMac, whyNoApi } from './tester.ts';
-import { describeClosed, setupDone, setupSteps, type SetupStep, type StepState } from './player-logic.ts';
+import { describeClosed, sessionActive, setupDone, setupSteps, type SetupStep, type StepState } from './player-logic.ts';
 import { save, saved } from './ui.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
 import { detectRoute, PATHS, pathById, STEPS, VERDICTS, type PathId, type RoutePath, type StepId, type Zone } from './routes.ts';
@@ -122,8 +122,8 @@ function cta(): Cta {
   if (!S.apiOk) return { label: t('Cannot reach the bridge'), note: whyNoApi(S.lastApi), disabled: true, run: () => {} };
   if (!c) return { label: t('Register a console'), note: t('You only do this once. You need the "Link Device" screen on the console and its 8-digit code.'), run: () => $<HTMLDialogElement>('addDialog').showModal() };
   const p = S.presence[c.mac] ?? 'checking';
-  if (S.link.state === 'ready' || S.link.state === 'connecting') {
-    return { label: t('Disconnect'), note: S.link.state === 'connecting' ? t('Connecting…') : t('Connected'), kind: 'quiet', run: () => $<HTMLButtonElement>('bridgeDisconnect').click() };
+  if (sessionActive(S.link.state) || S.link.state === 'connecting') {
+    return { label: t('Disconnect'), note: S.link.state === 'resuming' ? t('Reconnecting…') : S.link.state === 'connecting' ? t('Connecting…') : t('Connected'), kind: 'quiet', run: () => $<HTMLButtonElement>('bridgeDisconnect').click() };
   }
   if (p === 'checking') return { label: t('Looking for the console…'), note: '', disabled: true, run: () => {} };
   if (p === 'absent') return { label: t('Search again'), note: t('The PS5 does not answer at that address. Check that it is on and on the same network.'), kind: 'quiet', run: () => probe(c) };
@@ -250,7 +250,7 @@ function profileRow(c: ConsoleInfo): HTMLElement | null {
     select.append(o);
   }
   // The account is fixed when a connection starts, so it is not offered while one is running.
-  select.disabled = S.link.state === 'ready' || S.link.state === 'connecting';
+  select.disabled = sessionActive(S.link.state) || S.link.state === 'connecting';
   select.addEventListener('change', async () => {
     const wanted = profiles.find((p) => p.id === select.value);
     if (!wanted) return;
@@ -319,7 +319,7 @@ function renderCta(): void {
   big.className = `btn ${c.kind ?? 'primary'} big`;
   big.onclick = () => void c.run();
   // Before the stream the big button in the picture is the one to press; this one is for ending it.
-  const streaming = S.link.state === 'ready' || connecting;
+  const streaming = sessionActive(S.link.state) || connecting;
   b.hidden = !streaming;
   $<HTMLElement>('ps5CtaNote').hidden = !streaming;
   $<HTMLElement>('ps5CtaNote').textContent = c.note;
@@ -365,7 +365,7 @@ function renderRouteCard(): void {
 
 /** What the middle of the picture says before the stream, while it starts, and after it ends. */
 function renderStage(): void {
-  const live = S.link.state === 'ready';
+  const live = sessionActive(S.link.state);
   const overlay = $<HTMLElement>('ps5Overlay');
   overlay.hidden = live;
   const c = selectedConsole();

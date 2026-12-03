@@ -25,6 +25,7 @@ import { mountConsoleCalibration } from './calibrate-console.ts';
 import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
 import { VideoPlayer } from './video-player.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
+import { pictureFallback, sessionActive } from './player-logic.ts';
 import { toast } from './ui.ts';
 
 const TICK = 0.004;
@@ -681,7 +682,7 @@ const touch = mountTouch($<HTMLElement>('touchLayer'), {
 }
 /** The touch controls are up exactly while they are wanted and there is a console's picture to play on. */
 function applyTouch(): void {
-  touch.show(touchToggle.checked && mode === 'console' && client.state === 'ready');
+  touch.show(touchToggle.checked && mode === 'console' && sessionActive(client.state));
 }
 touchToggle.addEventListener('change', () => {
   try {
@@ -720,6 +721,11 @@ setInterval(() => {
   });
 }, 1000);
 $<HTMLButtonElement>('bridgeDisconnect').addEventListener('click', () => client.disconnect());
+// The page is going away (closed, loaded again, another address): that is a goodbye, so the bridge lets the console go at
+// once instead of keeping the session for a page that will not come back. A phone that only switches apps does not get here.
+window.addEventListener('pagehide', () => {
+  if (client.state !== 'idle' && client.state !== 'closed') client.disconnect();
+});
 
 // ---------------------------------------------------------------- profiles: one per game, kept in this browser
 //
@@ -1004,7 +1010,7 @@ const paintLatency = (): void => {
 };
 onLang(paintLatency);
 client.onChange = () => {
-  $<HTMLElement>('cStatus').textContent = `${client.state}${client.detail ? ` · ${client.detail}` : ''}`;
+  $<HTMLElement>('cStatus').textContent = client.state === 'resuming' ? t('Reconnecting…') : `${client.state}${client.detail ? ` · ${client.detail}` : ''}`;
   $<HTMLElement>('cRate').textContent = client.state === 'ready' ? `${client.fpsIn} fps / ${client.kbpsIn} kbps` : '-';
   $<HTMLElement>('cRtt').textContent = client.rttMs > 0 ? `${client.rttMs.toFixed(1)} ms` : '-';
   paintPath();
@@ -1326,14 +1332,16 @@ function updateReadout(): void {
 function renderView(): void {
   if (mode === 'fps') renderGame(viewCtx, fps, view.width, view.height);
   else if (mode === 'tps') renderTps(viewCtx, tps, view.width, view.height);
-  else if (client.state !== 'ready' || performance.now() - player.lastFrameAt > 1500) {
-    // Nothing to show yet: a placeholder instead of the last test game frame.
+  else {
+    const fallback = pictureFallback(client.state, performance.now() - player.lastFrameAt);
+    if (!fallback) return;
     viewCtx.fillStyle = '#10141c';
-    viewCtx.fillRect(0, 0, view.width, view.height);
+    if (fallback.keepPicture) viewCtx.fillRect(view.width / 2 - 120, view.height / 2 - 24, 240, 40);
+    else viewCtx.fillRect(0, 0, view.width, view.height);
     viewCtx.fillStyle = '#9aa5b8';
     viewCtx.font = '16px system-ui, sans-serif';
     viewCtx.textAlign = 'center';
-    viewCtx.fillText(client.state === 'ready' ? t('Waiting for video…') : '', view.width / 2, view.height / 2);
+    viewCtx.fillText(fallback.text, view.width / 2, view.height / 2);
   }
   // In console mode the video player draws each frame as it arrives.
 }
@@ -1344,7 +1352,7 @@ let last = performance.now();
 let acc = 0;
 
 // Live reload (dev-reload.ts) must not end a game in progress.
-(window as { gtpBusy?: () => boolean }).gtpBusy = () => client.state === 'ready' || client.state === 'connecting';
+(window as { gtpBusy?: () => boolean }).gtpBusy = () => sessionActive(client.state) || client.state === 'connecting';
 
 // A real controller (DualSense and the like) joins the keyboard and mouse; see gamepad.ts.
 const gamepads = new GamepadInput();

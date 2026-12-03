@@ -15,14 +15,14 @@
 //    UDP socket answers only checks made with the password given in that answer, and only the certificate named in
 //    the page's offer. The WebSocket stays for everything else, and carries the picture again if the channel goes.
 
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 
-import { emptyPadState, type VirtualPadState } from '../engine/types.ts';
+import { emptyPadState } from '../engine/types.ts';
 import { langOf, translate } from '../i18n/index.ts';
-import type { ConsoleLink } from './console-link.ts';
+import type { ConsoleLink, LinkAudioHeader } from './console-link.ts';
 import { decodePad, decodePing, encodeAudio, encodeParts, encodePong, encodeSound, encodeVideo, isNeutral, MSG, RTC_VIDEO_LIFETIME_MS, type ClientControl } from './protocol.ts';
 import { RtcPeer } from './rtc/peer.ts';
 import { rtcPlace } from './rtc/addresses.ts';
@@ -49,6 +49,11 @@ const SILENCE_MS = 2000;
 const BACKPRESSURE_BYTES = 1_500_000;
 const MAX_PADS_PER_SECOND = 2000;
 const USAGE_FLUSH_SECONDS = 5;
+/**
+ * How long a running session is kept when the page's connection ends without a goodbye (a Wi-Fi blip, a phone that
+ * changed networks), for the same person's page to take it back. The console stays occupied meanwhile, so it is short.
+ */
+const RESUME_GRACE_MS = 8000;
 // Sound is played in turn and a late frame is concealed anyway, so it gets a shorter lifetime than video.
 const RTC_SOUND_LIFETIME_MS = 40;
 
@@ -146,6 +151,38 @@ interface Face {
   bound: number;
 }
 
+interface ClientOrigin {
+  remote?: string | undefined;
+  local?: string | undefined;
+  userAgent?: string | undefined;
+  user?: PublicUser | null;
+}
+
+/** Only the attached socket can receive media or send input; the session survives its absence. */
+interface AttachedClient {
+  conn: WsConnection;
+  from: ClientOrigin;
+  sendJson(value: unknown): void;
+  sendBinary(bytes: Uint8Array): void;
+  readonly bufferedBytes: number;
+  readonly rtc: RtcPeer | null;
+  readonly rtcLive: boolean;
+}
+
+interface Session {
+  client: AttachedClient | null;
+  player: PublicUser | null;
+  secret: string;
+  streaming: boolean;
+  link: ConsoleLink;
+  quality: QualityRequest;
+  start(): Promise<void>;
+  attach(client: AttachedClient): void;
+  detach(client: AttachedClient): void;
+  input(data: Uint8Array): void;
+  stop(code?: number, reason?: string): Promise<void>;
+}
+
 function makeFace(l: { host: string; port: number; token?: string | undefined; trustedHosts?: string[] | undefined; tls?: { cert: string | Buffer; key: string | Buffer } | undefined }, accounts = false): Face {
   const loopbackOnly = l.host === '127.0.0.1' || l.host === 'localhost' || l.host === '::1';
   if (!loopbackOnly && !l.token && !accounts) throw new Error(`listening on ${l.host} (beyond this computer) requires a token: pass --token or leave --host out`);
@@ -166,7 +203,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       return makeFace(l, !!accounts);
     }),
   ];
-  let active: { conn: WsConnection; stop(): Promise<void> } | null = null;
+  let active: Session | null = null;
+  let closing = false;
   const connections = new Set<WsConnection>();
 
   /** One HTTP(S) server for one address: the same page, API and WebSocket, with that address's own rules. */
@@ -190,6 +228,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     // Both kinds of server emit 'upgrade' for the WebSocket handshake, so everything below works for either.
     const server: http.Server = face.tls ? https.createServer({ cert: face.tls.cert, key: face.tls.key }, handle) : http.createServer(handle);
     server.on('upgrade', (req, socket, head) => {
+      if (closing) return void socket.destroy();
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (url.pathname !== '/ws') return void socket.destroy();
       if (!hostOk(req.headers.host)) return void socket.end('HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\n\r\n');
@@ -205,180 +244,187 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     return server;
   };
 
-  function handleClient(conn: WsConnection, from: { remote?: string | undefined; local?: string | undefined; userAgent?: string | undefined; user?: PublicUser | null }, face: Face): void {
-    let authed = false;
+  function createSession(first: AttachedClient, player: PublicUser | null, msg: Extract<ClientControl, { type: 'hello' }>): Session {
+    const lang = langOf(msg.lang);
+    const link = opts.createLink();
     let unsaved = 0;
     let quotaTick = 0;
-    let player: PublicUser | null = null;
-    let link: ConsoleLink | null = null;
     let lastSeq = 0;
-    let lastPad: VirtualPadState = emptyPadState();
+    let lastClientSeq = 0;
+    let lastPad = emptyPadState();
     let lastInputAt = Date.now();
     let padWindowStart = Date.now();
     let padWindowCount = 0;
-    let padsLastSecond = 0;
+    const lastPadWire = { buttons: 0, l2: 0, r2: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
     const counters = { frames: 0, bytes: 0, dropped: 0 };
     let dropStreak = false;
-    /** The data channel, once the page asked for one; `rtcLive` once something came through it. */
-    let rtc: RtcPeer | null = null;
-    let rtcLive = false;
     let partNo = 0;
     let soundNo = 0;
-    /** The newest pad sequence from the page: a pad may come over both ways around a switch, and an older one is stale. */
-    let lastClientSeq = 0;
+    let audioHeader: LinkAudioHeader | null = null;
+    let lastFrom = first.from;
     const timers: ReturnType<typeof setInterval>[] = [];
-    let closed = false;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
+    let stopping: Promise<void> | null = null;
+    const sendJson = (value: unknown): void => session.client?.sendJson(value);
+    const sendReady = (resumed = false): void => sendJson({ type: 'ready', link: link.name, quality: session.quality, resume: session.secret, ...(resumed ? { resumed: true } : {}) });
 
-    const sendJson = (o: unknown): void => conn.sendText(JSON.stringify(o));
-    // With a simulated link, video and pongs go out through it and whatever the page sends comes in through it.
-    const down = opts.linkSim ? new DelayLine<Uint8Array>(opts.linkSim.down, (bytes) => void (closed || conn.sendBinary(bytes))) : null;
-    const up = opts.linkSim ? new DelayLine<string | Uint8Array>(opts.linkSim.up, (data) => received(data)) : null;
-    const sendBinary = (bytes: Uint8Array): void => (down ? down.push(bytes, bytes.length) : conn.sendBinary(bytes));
-    const authTimer = setTimeout(() => {
-      if (!authed) conn.close(4401, 'auth timeout');
-    }, AUTH_TIMEOUT_MS);
-
-    /** Write the played seconds not yet kept (see USAGE_FLUSH_SECONDS). */
     const flushUsage = (): void => {
       if (player && accounts && unsaved > 0) accounts.addUsage(player.name, unsaved);
       unsaved = 0;
     };
-
     const release = (): void => {
-      if (link && !isNeutral(lastPad)) {
+      if (!isNeutral(lastPad)) {
         lastPad = emptyPadState();
+        for (const key of Object.keys(lastPadWire) as Array<keyof typeof lastPadWire>) lastPadWire[key] = 0;
         link.sendPad(++lastSeq, lastPad);
       }
     };
-
-    /** Ask how the way to this client looks, if it is on the tailnet and a probe is there; give up after `ms`. */
     const notePath = async (ms: number): Promise<void> => {
-      if (!opts.pathProbe || !opts.research || !from.remote || classifyClient(from.remote, from.local) !== 'tailnet') return;
-      const found = await probeWithin(opts.pathProbe, from.remote, ms);
+      if (!opts.pathProbe || !opts.research || !lastFrom.remote || classifyClient(lastFrom.remote, lastFrom.local) !== 'tailnet') return;
+      const found = await probeWithin(opts.pathProbe, lastFrom.remote, ms);
       if (found) opts.research.notePath(found);
     };
 
-    const cleanup = async (): Promise<void> => {
-      if (closed) return;
-      closed = true;
-      connections.delete(conn);
-      down?.close();
-      up?.close();
-      rtc?.close();
-      clearTimeout(authTimer);
-      timers.forEach(clearInterval);
-      flushUsage();
-      release();
-      if (active?.conn === conn) active = null;
-      await notePath(1500); // the way to a phone is worth knowing at the end too: it can change from relay to direct
-      await link?.stop();
-      log('client disconnected');
-    };
-
-    conn.onClose = () => void cleanup();
-
-    async function authenticate(msg: ClientControl): Promise<void> {
-      // One bridge serves many people at once, each reading their own language: the page says which in its first message.
-      // It is not trusted: whatever is not a known language is English.
-      const lang = langOf((msg as { lang?: unknown }).lang);
-      const tokenGiven = face.token !== undefined && typeof msg.token === 'string' && timingSafeEqual(sha(msg.token), sha(face.token));
-      // With accounts a login (or the token) is needed everywhere; without them only an address with a token asks for it.
-      const allowed = accounts ? !!from.user || tokenGiven : face.token === undefined || tokenGiven;
-      if (msg.type !== 'hello' || !allowed) {
-        sendJson({ type: 'error', code: 'unauthorized', message: accounts ? 'log in first' : 'bad token' });
-        return conn.close(4401, 'unauthorized');
-      }
-      // Whoever logged in has minutes per day. The token is the owner's (a tool, no limit), so it is not counted.
-      player = accounts && from.user && !tokenGiven ? from.user : null;
-      if (player && accounts && accounts.remainingSeconds(player.name) === 0) {
-        sendJson({ type: 'error', code: 'quota-exhausted', message: translate(lang, 'You have used all your time for today') });
-        return conn.close(4403, 'no time left today');
-      }
-      if (active) {
-        sendJson({ type: 'error', code: 'busy', message: 'another client is connected' });
-        return conn.close(4409, 'busy');
-      }
-      authed = true;
-      clearTimeout(authTimer);
-      active = { conn, stop: cleanup };
-      // What the page asked to start with. A console fixes resolution and frame rate when its stream starts.
-      const quality: QualityRequest = (msg.quality !== undefined ? parseQuality(msg.quality) : null) ?? DEFAULT_QUALITY;
-      link = opts.createLink();
-      try {
-        await link.start(
-          {
+    const session: Session = {
+      client: first,
+      player,
+      secret: randomBytes(16).toString('hex'),
+      streaming: false,
+      link,
+      quality: (msg.quality !== undefined ? parseQuality(msg.quality) : null) ?? DEFAULT_QUALITY,
+      attach(client) {
+        if (graceTimer) clearTimeout(graceTimer);
+        graceTimer = null;
+        session.client = client;
+        lastFrom = client.from;
+        dropStreak = true;
+        sendReady(true);
+        if (audioHeader) sendJson({ type: 'audio', ...audioHeader });
+        link.requestKeyframe();
+      },
+      detach(client) {
+        if (session.client !== client || stopped) return;
+        session.client = null;
+        release();
+        flushUsage(); // what was played is written down now, not at the end of the grace time
+        // Missing media is discarded, and the next attachment needs a key frame to decode what follows.
+        dropStreak = true;
+        if (!session.streaming || closing) return void session.stop();
+        graceTimer = setTimeout(() => void session.stop(), RESUME_GRACE_MS);
+      },
+      stop(code = 1000, reason = 'session ended') {
+        if (stopping) return stopping;
+        stopped = true;
+        session.streaming = false;
+        if (graceTimer) clearTimeout(graceTimer);
+        graceTimer = null;
+        timers.forEach(clearInterval);
+        flushUsage();
+        release();
+        const client = session.client;
+        session.client = null;
+        client?.conn.close(code, reason);
+        // Keep the slot reserved until the old link has stopped, including when another hello arrives during shutdown.
+        stopping = (async () => {
+          try {
+            await Promise.all([link.stop(), notePath(1500)]);
+          } catch (e) {
+            log(String(e));
+          } finally {
+            if (active === session) active = null;
+            log('client disconnected');
+          }
+        })();
+        return stopping;
+      },
+      input(data) {
+        if (stopped) return;
+        lastInputAt = Date.now();
+        if (data[0] !== MSG.PAD) return;
+        const now = Date.now();
+        if (now - padWindowStart >= 1000) {
+          padWindowStart = now;
+          padWindowCount = 0;
+        }
+        if (++padWindowCount > MAX_PADS_PER_SECOND) return;
+        const pad = decodePad(data);
+        if (!pad || pad.seq <= lastClientSeq) return;
+        lastClientSeq = pad.seq;
+        lastSeq = pad.seq;
+        lastPad = pad.state;
+        lastPadWire.buttons = pad.state.buttons;
+        lastPadWire.l2 = pad.state.l2;
+        lastPadWire.r2 = pad.state.r2;
+        lastPadWire.lx = Math.round(pad.state.leftX * 32767);
+        lastPadWire.ly = Math.round(pad.state.leftY * 32767);
+        lastPadWire.rx = Math.round(pad.state.rightX * 32767);
+        lastPadWire.ry = Math.round(pad.state.rightY * 32767);
+        link.sendPad(pad.seq, pad.state);
+      },
+      async start() {
+        try {
+          await link.start({
             onVideo: (f) => {
-              if (closed) return;
-              // The page is not taking frames as fast as they come. A frame that is left out breaks every frame after
-              // it up to the next key frame (each one builds on the one before), so once one is dropped they all are,
-              // and a key frame is asked for. Sending the later ones anyway would show a broken picture.
-              const backlog = rtcLive && rtc ? rtc.bufferedBytes : conn.bufferedBytes + (down?.queuedBytes ?? 0);
-              if (!f.header.key && (dropStreak || backlog > BACKPRESSURE_BYTES)) {
+              const client = session.client;
+              if (stopped || !client) return;
+              // Dropping a frame breaks every dependent one, so wait for a key frame before sending again.
+              if (!f.header.key && (dropStreak || client.bufferedBytes > BACKPRESSURE_BYTES)) {
                 counters.dropped++;
-                if (!dropStreak) link?.requestKeyframe();
+                if (!dropStreak) link.requestKeyframe();
                 dropStreak = true;
                 return;
               }
               dropStreak = false;
               const bytes = encodeVideo(f.header, f.data);
-              if (rtcLive && rtc) {
-                // Piece by piece: a lost one is sent again alone, and the rest are not held up behind it.
-                const parts = encodeParts(bytes, partNo++);
+              if (client.rtcLive && client.rtc) {
                 let ok = true;
-                for (const part of parts) ok = rtc.send(part, RTC_VIDEO_LIFETIME_MS) && ok;
+                for (const part of encodeParts(bytes, partNo++)) ok = client.rtc.send(part, RTC_VIDEO_LIFETIME_MS) && ok;
                 if (!ok) {
-                  // The browser's window is full: the frame cannot be whole, so wait for a key frame as above.
                   counters.dropped++;
-                  link?.requestKeyframe();
+                  link.requestKeyframe();
                   dropStreak = true;
                   return;
                 }
-              } else sendBinary(bytes);
+              } else client.sendBinary(bytes);
               counters.frames++;
               counters.bytes += bytes.length;
             },
-            // The sound: Opus, one small message per frame (about 10 ms of sound). The page is told the format once.
             onAudioHeader: (h) => {
-              if (!closed) sendJson({ type: 'audio', channels: h.channels, bits: h.bits, rate: h.rate, frameSize: h.frameSize });
+              if (stopped) return;
+              audioHeader = h;
+              sendJson({ type: 'audio', ...h });
             },
             onAudio: (frame) => {
-              if (closed) return;
-              // A gap in the sound is heard at once and a late frame of the picture is not, so the sound goes out unless
-              // the page is far behind (then it could not play it in time anyway).
-              if (rtcLive && rtc) {
-                if (rtc.bufferedBytes <= BACKPRESSURE_BYTES) rtc.send(encodeSound(soundNo++, encodeAudio(frame)), RTC_SOUND_LIFETIME_MS);
-                return;
-              }
-              if (conn.bufferedBytes + (down?.queuedBytes ?? 0) > BACKPRESSURE_BYTES) return;
-              sendBinary(encodeAudio(frame));
+              const client = session.client;
+              if (stopped || !client || client.bufferedBytes > BACKPRESSURE_BYTES) return;
+              if (client.rtcLive && client.rtc) client.rtc.send(encodeSound(soundNo++, encodeAudio(frame)), RTC_SOUND_LIFETIME_MS);
+              else client.sendBinary(encodeAudio(frame));
             },
             onStatus: (s) => {
+              if (stopped) return;
               if (s.state !== 'closed') return sendJson({ type: 'status', state: s.state, detail: s.detail });
-              // The link ended by itself (the console closed it, or this client let go for another one). The page is
-              // told why, and the connection ends with it: an open connection without a picture helps nobody.
               sendJson({ type: 'error', code: 'link-closed', message: s.detail ?? 'the connection to the console ended' });
-              conn.close(1000, 'link closed');
+              void session.stop(1000, 'link closed');
             },
-          },
-          quality,
-          { ...(typeof msg.console === 'string' && /^[0-9a-f]{12}$/i.test(msg.console) ? { mac: msg.console.toLowerCase() } : {}), locked: msg.lock === true, lang, user: accounts ? (player?.name ?? 'owner') : 'local' },
-        );
-      } catch (e) {
-        sendJson({ type: 'error', code: 'link', message: String((e as Error).message ?? e) });
-        return conn.close(1011, 'link failed');
-      }
-      // The page left while the console was still being reached (cleanup has stopped the link): nothing is started for
-      // it. The timers below would otherwise run for good, and count a member's minutes with nobody playing.
-      if (closed) return void link.stop().catch(() => {});
-      sendJson({ type: 'ready', link: link.name, quality });
-      log(`client connected, link=${link.name}`);
-      opts.research?.setClient({ kind: classifyClient(from.remote, from.local), device: coarseDevice(from.userAgent) });
-      timers.push(setTimeout(() => void notePath(4000), 10_000));
-
-      timers.push(
-        setInterval(() => {
+          }, session.quality, {
+            ...(typeof msg.console === 'string' && /^[0-9a-f]{12}$/i.test(msg.console) ? { mac: msg.console.toLowerCase() } : {}),
+            locked: msg.lock === true, lang, user: accounts ? (player?.name ?? 'owner') : 'local',
+          });
+        } catch (e) {
+          sendJson({ type: 'error', code: 'link', message: String((e as Error).message ?? e) });
+          return session.stop(1011, 'link failed');
+        }
+        // A page that left before streaming never gets a grace period or any once-a-second work.
+        if (stopped) return void await link.stop().catch(() => {});
+        session.streaming = true;
+        sendReady();
+        log(`client connected, link=${link.name}`);
+        opts.research?.setClient({ kind: classifyClient(first.from.remote, first.from.local), device: coarseDevice(first.from.userAgent) });
+        timers.push(setTimeout(() => void notePath(4000), 10_000));
+        timers.push(setInterval(() => {
           if (player && accounts) {
-            // Play time: each second of a running stream counts, and what is not yet written is written every few seconds.
+            // The console stays occupied during grace, so its seconds keep counting on the same quota timer.
             unsaved++;
             if (unsaved >= USAGE_FLUSH_SECONDS) flushUsage();
             const left = accounts.remainingSeconds(player.name);
@@ -386,44 +432,130 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
             quotaTick++;
             if (quotaTick % 5 === 1 || (remaining !== null && remaining <= 60)) sendJson({ type: 'quota', remainingSeconds: remaining, dailyMinutes: accounts.get(player.name)?.dailyMinutes ?? null });
             if (remaining === 0) {
-              flushUsage();
               sendJson({ type: 'error', code: 'quota-ended', message: translate(lang, 'Your time for today has ended') });
-              return conn.close(4403, 'no time left today');
+              return void session.stop(4403, 'no time left today');
             }
           }
-          padsLastSecond = padWindowCount;
+          const client = session.client;
           sendJson({
-            type: 'stats',
-            link: link?.name,
-            fps: counters.frames,
-            kbps: Math.round((counters.bytes * 8) / 1000),
-            dropped: counters.dropped,
-            transport: rtcLive ? 'udp' : 'tcp',
-            ...(rtc ? { rtc: rtc.stats } : {}),
-            padsPerSecond: padsLastSecond,
-            lastPad: { buttons: lastPadWire.buttons, l2: lastPadWire.l2, r2: lastPadWire.r2, lx: lastPadWire.lx, ly: lastPadWire.ly, rx: lastPadWire.rx, ry: lastPadWire.ry },
+            type: 'stats', link: link.name, fps: counters.frames,
+            kbps: Math.round((counters.bytes * 8) / 1000), dropped: counters.dropped,
+            transport: client?.rtcLive ? 'udp' : 'tcp',
+            ...(client?.rtc ? { rtc: client.rtc.stats } : {}),
+            padsPerSecond: padWindowCount, lastPad: { ...lastPadWire },
           });
           opts.research?.addLeg({ frames: counters.frames, kbps: Math.round((counters.bytes * 8) / 1000), dropped: counters.dropped });
           counters.frames = 0;
           counters.bytes = 0;
           counters.dropped = 0;
           padWindowCount = 0;
-        }, 1000),
-        // If the client goes quiet while something is held, let go of everything.
-        setInterval(() => {
+        }, 1000), setInterval(() => {
           if (Date.now() - lastInputAt > SILENCE_MS) release();
-        }, 500),
-      );
+        }, 500));
+      },
+    };
+    return session;
+  }
+
+  function handleClient(conn: WsConnection, from: ClientOrigin, face: Face): void {
+    let authed = false;
+    let authenticating = false;
+    let session: Session | null = null;
+    let closed = false;
+    let rtc: RtcPeer | null = null;
+    let rtcLive = false;
+    const sendJson = (o: unknown): void => conn.sendText(JSON.stringify(o));
+    // Delayed media belongs to this socket, so closing it also discards every queued byte.
+    const down = opts.linkSim ? new DelayLine<Uint8Array>(opts.linkSim.down, (bytes) => void (closed || conn.sendBinary(bytes))) : null;
+    const up = opts.linkSim ? new DelayLine<string | Uint8Array>(opts.linkSim.up, (data) => received(data)) : null;
+    const sendBinary = (bytes: Uint8Array): void => (down ? down.push(bytes, bytes.length) : conn.sendBinary(bytes));
+    const client: AttachedClient = {
+      conn, from, sendJson, sendBinary,
+      get bufferedBytes() { return rtcLive && rtc ? rtc.bufferedBytes : conn.bufferedBytes + (down?.queuedBytes ?? 0); },
+      get rtc() { return rtc; },
+      get rtcLive() { return rtcLive; },
+    };
+    const authTimer = setTimeout(() => {
+      if (!authed) conn.close(4401, 'auth timeout');
+    }, AUTH_TIMEOUT_MS);
+
+    conn.onClose = () => {
+      if (closed) return;
+      closed = true;
+      connections.delete(conn);
+      clearTimeout(authTimer);
+      down?.close();
+      up?.close();
+      const peer = rtc;
+      rtc = null;
+      rtcLive = false;
+      peer?.close();
+      session?.detach(client);
+    };
+
+    async function authenticate(msg: ClientControl): Promise<void> {
+      const lang = langOf((msg as { lang?: unknown }).lang);
+      const tokenGiven = face.token !== undefined && typeof msg.token === 'string' && timingSafeEqual(sha(msg.token), sha(face.token));
+      // A resume secret never replaces the address's usual authentication or a person's daily limit.
+      const allowed = accounts ? !!from.user || tokenGiven : face.token === undefined || tokenGiven;
+      if (msg.type !== 'hello' || !allowed) {
+        sendJson({ type: 'error', code: 'unauthorized', message: accounts ? 'log in first' : 'bad token' });
+        return conn.close(4401, 'unauthorized');
+      }
+      const player = accounts && from.user && !tokenGiven ? from.user : null;
+      if (player && accounts && accounts.remainingSeconds(player.name) === 0) {
+        sendJson({ type: 'error', code: 'quota-exhausted', message: translate(lang, 'You have used all your time for today') });
+        return conn.close(4403, 'no time left today');
+      }
+      if (active) {
+        const held = active;
+        const samePlayer = held.player?.name === player?.name;
+        const secretMatches = typeof msg.resume === 'string' && timingSafeEqual(sha(msg.resume), sha(held.secret));
+        if (!held.client && held.streaming && samePlayer && secretMatches && !closing) {
+          authed = true;
+          clearTimeout(authTimer);
+          session = held;
+          held.attach(client);
+          return;
+        }
+        // In its grace time, for the same person: the page was loaded again (no secret) and starts afresh, what is held
+        // being theirs to end; or it asks for a session back with a secret that is not this one's, which is refused
+        // (see below). Without logins everybody who got this far is the one holder of the token. Anybody else, and
+        // anybody at all while a page is attached, finds the console taken.
+        const inGrace = !held.client && held.streaming;
+        if (inGrace && samePlayer && typeof msg.resume !== 'string') await held.stop();
+        else if (inGrace && samePlayer) {
+          sendJson({ type: 'error', code: 'resume-gone', message: 'the session cannot be taken back' });
+          return conn.close(4410, 'no session to resume');
+        } else {
+          sendJson({ type: 'error', code: 'busy', message: 'another client is connected' });
+          return conn.close(4409, 'busy');
+        }
+      }
+      if (closed || closing) return conn.close(1001, 'bridge closing');
+      if (typeof msg.resume === 'string') {
+        // Asked to take back a session that is gone (the grace time passed, or the bridge started again): refused, and
+        // nothing is started in its place. A fresh session behind the page's back would be a session request the page
+        // may not wait for, and a console that accepted one that is then abandoned says "in use" for half a minute.
+        sendJson({ type: 'error', code: 'resume-gone', message: 'the session cannot be taken back' });
+        return conn.close(4410, 'no session to resume');
+      }
+      if (active) {
+        sendJson({ type: 'error', code: 'busy', message: 'another client is connected' });
+        return conn.close(4409, 'busy');
+      }
+      authed = true;
+      clearTimeout(authTimer);
+      session = createSession(client, player, msg);
+      active = session;
+      await session.start();
     }
 
-    const lastPadWire = { buttons: 0, l2: 0, r2: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
-
     conn.onMessage = (data) => {
-      // A message that waits in the simulated link must not share memory with the socket's buffer.
       if (up) up.push(typeof data === 'string' ? data : Uint8Array.from(data), data.length);
       else received(data);
     };
-    /** The page offers a data channel: answer it, and move the picture there once something has come through it. */
+
     async function startRtc(sdp: string): Promise<void> {
       if (opts.rtc?.enabled === false) return sendJson({ type: 'rtc-answer', error: 'off' });
       rtc?.close();
@@ -447,9 +579,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         if (rtc !== peer) return;
         rtc = null;
         if (rtcLive) {
-          // Back to the WebSocket. What was in flight is lost, so the picture starts again from a key frame.
           rtcLive = false;
-          link?.requestKeyframe();
+          session?.link.requestKeyframe();
           opts.research?.noteTransport('tcp');
           if (!closed) sendJson({ type: 'status', state: 'rtc', detail: `closed: ${reason}` });
         }
@@ -466,8 +597,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         } catch {
           return;
         }
-        // Anything that parses is not yet a message: `null`, a number or a list would throw on the first field read, and
-        // an error thrown in here ends the whole bridge, for whoever is playing too. Before the login it is a refusal.
+        // Valid JSON need not be an object; rejecting it here prevents a field read from ending the bridge.
         if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) {
           if (!authed) {
             sendJson({ type: 'error', code: 'unauthorized', message: 'not a message' });
@@ -476,56 +606,32 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
           return;
         }
         if (!authed) {
+          if (authenticating) return;
+          authenticating = true;
           return void authenticate(msg).catch((e: unknown) => {
             log(`client: the hello failed (${String((e as Error)?.message ?? e)})`);
             conn.close(1011, 'error');
           });
         }
+        if (!session || session.client !== client) return;
         if (msg.type === 'quality') {
           const q = parseQuality(msg);
           if (!q) return sendJson({ type: 'error', code: 'bad-quality', message: 'invalid quality request' });
-          link?.setQuality(q);
+          session.link.setQuality(q);
+          session.quality = q;
           sendJson({ type: 'status', state: 'quality', detail: JSON.stringify(q) });
-        } else if (msg.type === 'keyframe') {
-          link?.requestKeyframe();
-        } else if (msg.type === 'lock') {
-          link?.setLocked?.(msg.locked === true);
-        } else if (msg.type === 'display') {
-          opts.research?.addDisplay(msg);
-        } else if (msg.type === 'rtc-offer') {
-          // A failure here leaves the picture on the WebSocket, where it already is.
+        } else if (msg.type === 'keyframe') session.link.requestKeyframe();
+        else if (msg.type === 'lock') session.link.setLocked?.(msg.locked === true);
+        else if (msg.type === 'display') opts.research?.addDisplay(msg);
+        else if (msg.type === 'rtc-offer') {
           void startRtc(typeof msg.sdp === 'string' ? msg.sdp : '').catch((e: unknown) => log(`rtc: could not answer (${String((e as Error)?.message ?? e)})`));
-        } else if (msg.type === 'bye') {
-          conn.close(1000, 'bye');
-        } else if ((msg as { type?: string }).type === 'e2e' && opts.onE2eReport) {
-          opts.onE2eReport(msg);
-        }
+        } else if (msg.type === 'bye') void session.stop(1000, 'bye');
+        else if ((msg as { type?: string }).type === 'e2e' && opts.onE2eReport) opts.onE2eReport(msg);
         return;
       }
-      if (!authed || !link) return;
-      lastInputAt = Date.now();
-      if (data[0] === MSG.PAD) {
-        const now = Date.now();
-        if (now - padWindowStart >= 1000) {
-          padWindowStart = now;
-          padWindowCount = 0;
-        }
-        if (++padWindowCount > MAX_PADS_PER_SECOND) return;
-        const pad = decodePad(data);
-        if (!pad) return;
-        if (pad.seq <= lastClientSeq) return; // older than one already applied (it came the other way round)
-        lastClientSeq = pad.seq;
-        lastSeq = pad.seq;
-        lastPad = pad.state;
-        lastPadWire.buttons = pad.state.buttons;
-        lastPadWire.l2 = pad.state.l2;
-        lastPadWire.r2 = pad.state.r2;
-        lastPadWire.lx = Math.round(pad.state.leftX * 32767);
-        lastPadWire.ly = Math.round(pad.state.leftY * 32767);
-        lastPadWire.rx = Math.round(pad.state.rightX * 32767);
-        lastPadWire.ry = Math.round(pad.state.rightY * 32767);
-        link.sendPad(pad.seq, pad.state);
-      } else if (data[0] === MSG.PING) {
+      if (!authed || !session || session.client !== client) return;
+      session.input(data);
+      if (data[0] === MSG.PING) {
         const t = decodePing(data);
         if (t === null) return;
         if (viaRtc && rtc) rtc.send(encodePong(t, Date.now()), 0);
@@ -563,6 +669,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     url: urlOf(faces[0]!),
     also: faces.slice(1).map((f) => ({ port: f.bound, url: urlOf(f) })),
     close: async () => {
+      closing = true;
       opts.devReload?.close();
       // Upgraded sockets are not tracked by http.Server, so close every WebSocket ourselves.
       for (const c of [...connections]) c.close(1001, 'bridge closing');

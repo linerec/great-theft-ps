@@ -8,14 +8,18 @@ import { afterEach, describe, it, type TestContext } from 'node:test';
 
 import { encodeAudio, encodeSound, SOUND_REORDER_WAIT_MS as WAIT } from '../src/bridge/protocol.ts';
 import { setLang } from '../src/i18n/index.ts';
+import { emptyPadState } from '../src/engine/types.ts';
+import { CODEC, decodePad, encodeVideo } from '../src/bridge/protocol.ts';
 import { BridgeClient } from '../web/bridge-client.ts';
 
 class FakeSocket {
   static last: FakeSocket;
+  static sockets: FakeSocket[] = [];
   static OPEN = 1;
   readyState = 0;
   binaryType = '';
   sent: string[] = [];
+  binary: Uint8Array[] = [];
   onopen: () => void = () => {};
   onmessage: (e: { data: string | ArrayBuffer }) => void = () => {};
   onclose: (e: { code: number }) => void = () => {};
@@ -24,11 +28,22 @@ class FakeSocket {
   constructor(url: string) {
     this.url = url;
     FakeSocket.last = this;
+    FakeSocket.sockets.push(this);
   }
-  send(data: string): void {
-    this.sent.push(data);
+  send(data: string | Uint8Array): void {
+    if (typeof data === 'string') this.sent.push(data);
+    else this.binary.push(data);
   }
-  close(): void {}
+  close(): void { this.drop(1000); }
+  open(): void {
+    this.readyState = 1;
+    this.onopen();
+  }
+  drop(code = 1006): void {
+    this.readyState = 3;
+    this.onclose({ code });
+  }
+  message(value: unknown): void { this.onmessage({ data: JSON.stringify(value) }); }
 }
 (globalThis as { WebSocket: unknown }).WebSocket = FakeSocket;
 
@@ -49,6 +64,203 @@ describe('the page tells the bridge which language it reads', () => {
     assert.equal(hello.lang, 'ko');
     assert.equal(hello.token, 'secret', 'the rest of the message is as it was');
     assert.equal(hello.console, 'aabbccddeeff');
+  });
+});
+
+describe('resuming after a lost page connection', () => {
+  const secret = '0123456789abcdef0123456789abcdef';
+  const start = (): { client: BridgeClient; ws: FakeSocket } => {
+    const client = new BridgeClient();
+    client.connect('ws://bridge/ws', 'token', 'aabbccddeeff', { preset: 'saver' }, true);
+    const ws = FakeSocket.last;
+    ws.open();
+    ws.message({ type: 'ready', link: 'mock', resume: secret });
+    return { client, ws };
+  };
+
+  it('keeps the player callbacks, authenticates again, resumes, and offers a data channel again', async (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const oldPeer = globalThis.RTCPeerConnection;
+    let offers = 0;
+    const channels: Array<{ onmessage?: (e: { data: ArrayBuffer }) => void }> = [];
+    class FakePeer {
+      localDescription = { sdp: 'offer' };
+      createDataChannel(): unknown {
+        const channel = {};
+        channels.push(channel);
+        return channel;
+      }
+      async createOffer(): Promise<unknown> { offers++; return {}; }
+      async setLocalDescription(): Promise<void> {}
+      close(): void {}
+    }
+    (globalThis as { RTCPeerConnection: unknown }).RTCPeerConnection = FakePeer;
+    ctx.after(() => { globalThis.RTCPeerConnection = oldPeer; });
+    const { client, ws } = start();
+    ctx.after(() => client.disconnect());
+    let frames = 0;
+    client.onVideo = () => frames++;
+    const video = client.onVideo;
+    client.sendPad(emptyPadState(), false, 0);
+    assert.equal(decodePad(ws.binary[0]!)!.seq, 1);
+    const picture = encodeVideo({ codec: CODEC.PNG, key: true, frameId: 1, inputSeq: 0, ptsMs: 1 }, Uint8Array.of(1)).buffer as ArrayBuffer;
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(offers, 1);
+    ws.onerror();
+    ws.drop();
+    assert.equal(client.state, 'resuming', 'a socket error before close must not prevent resuming');
+    assert.equal(client.detail, 'Reconnecting…');
+    channels[0]!.onmessage?.({ data: picture });
+    assert.equal(frames, 0, 'media from the abandoned data channel cannot reach the player');
+    ctx.mock.timers.tick(1000);
+    const next = FakeSocket.last;
+    assert.notEqual(next, ws);
+    next.open();
+    const hello = JSON.parse(next.sent[0]!);
+    assert.equal(hello.type, 'hello');
+    assert.equal(hello.resume, secret);
+    assert.equal(hello.token, 'token');
+    assert.equal(hello.console, 'aabbccddeeff');
+    assert.deepEqual(hello.quality, { preset: 'saver' });
+    assert.equal(hello.lock, true);
+    next.message({ type: 'ready', link: 'mock', resume: secret, resumed: true });
+    assert.equal(client.state, 'ready');
+    assert.equal(client.onVideo, video, 'the existing player stays attached');
+    client.sendPad(emptyPadState(), false, 1000);
+    assert.equal(decodePad(next.binary[0]!)!.seq, 2, 'input sequences continue across the new socket');
+    next.onmessage({ data: picture });
+    assert.equal(frames, 1, 'the existing player receives the resumed picture');
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(offers, 2);
+    const count = FakeSocket.sockets.length;
+    ctx.mock.timers.tick(7000);
+    assert.equal(FakeSocket.sockets.length, count, 'ready cancels all resume attempts');
+    assert.equal(client.state, 'ready');
+  });
+
+  it('retries about once a second and gives up within the bridge grace period even if a socket never opens', (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const { client, ws } = start();
+    ctx.after(() => client.disconnect());
+    const before = FakeSocket.sockets.length;
+    ws.drop();
+    ctx.mock.timers.tick(999);
+    assert.equal(FakeSocket.sockets.length, before);
+    ctx.mock.timers.tick(1);
+    assert.equal(FakeSocket.sockets.length, before + 1);
+    FakeSocket.last.drop();
+    for (let i = 0; i < 7; i++) ctx.mock.timers.tick(1000);
+    assert.equal(client.state, 'closed');
+    const attempts = FakeSocket.sockets.length - before;
+    assert.ok(attempts >= 3 && attempts <= 6, `${attempts} attempts`);
+    ctx.mock.timers.tick(30_000);
+    assert.equal(FakeSocket.sockets.length, before + attempts, 'no retry timer is left behind');
+  });
+
+  it('sends bye on purpose and cancels a pending resume when disconnected', (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const first = start();
+    first.client.disconnect();
+    assert.deepEqual(JSON.parse(first.ws.sent.at(-1)!), { type: 'bye' });
+    assert.equal(first.ws.readyState, 3);
+    const second = start();
+    second.ws.drop();
+    assert.equal(second.client.state, 'resuming');
+    second.client.disconnect();
+    const count = FakeSocket.sockets.length;
+    ctx.mock.timers.tick(10_000);
+    assert.equal(FakeSocket.sockets.length, count);
+    assert.equal(second.client.state, 'closed');
+  });
+
+  it('does not retry a deliberate server end or a connection that was never ready', (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    for (const code of [1001, 4401, 4403, 4409]) {
+      const { client, ws } = start();
+      ws.drop(code);
+      assert.equal(client.state, 'closed', `close ${code}`);
+      client.disconnect();
+    }
+    const ended = start();
+    ended.ws.message({ type: 'error', code: 'link-closed', message: 'link ended' });
+    ended.ws.drop(1000);
+    assert.equal(ended.client.state, 'closed');
+    const early = new BridgeClient();
+    early.connect('ws://bridge/ws');
+    FakeSocket.last.drop();
+    assert.equal(early.state, 'closed');
+    const count = FakeSocket.sockets.length;
+    ctx.mock.timers.tick(10_000);
+    assert.equal(FakeSocket.sockets.length, count);
+  });
+
+  it('ignores a superseded socket and falls back to closed when resume is refused', (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const { client, ws } = start();
+    ctx.after(() => client.disconnect());
+    ws.drop();
+    ctx.mock.timers.tick(1000);
+    const next = FakeSocket.last;
+    next.open();
+    ws.message({ type: 'ready', resume: secret });
+    assert.equal(client.state, 'resuming', 'an old socket cannot change the new connection');
+    next.message({ type: 'error', code: 'busy', message: 'another client is connected' });
+    next.drop(4409);
+    assert.equal(client.state, 'closed');
+    const count = FakeSocket.sockets.length;
+    ctx.mock.timers.tick(10_000);
+    assert.equal(FakeSocket.sockets.length, count);
+  });
+
+  it('refuses to treat a fresh session as a resume and releases it with bye', (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const { client, ws } = start();
+    ws.drop();
+    ctx.mock.timers.tick(1000);
+    const next = FakeSocket.last;
+    next.open();
+    next.message({ type: 'ready', resume: 'a-fresh-secret' });
+    assert.equal(client.state, 'closed');
+    assert.deepEqual(JSON.parse(next.sent.at(-1)!), { type: 'bye' });
+  });
+
+  it('ignores old data channel negotiations that fail after resume', async (ctx) => {
+    ctx.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const oldPeer = globalThis.RTCPeerConnection;
+    ctx.after(() => { globalThis.RTCPeerConnection = oldPeer; });
+    for (const pending of ['offer', 'answer']) {
+      const peers: FakePeer[] = [];
+      let fail = (): void => {};
+      const wait = (): Promise<never> => new Promise((_resolve, reject) => (fail = () => reject(new Error('old negotiation failed'))));
+      class FakePeer {
+        closed = false;
+        localDescription = { sdp: 'offer' };
+        constructor() { peers.push(this); }
+        createDataChannel(): unknown { return {}; }
+        createOffer(): Promise<unknown> { return peers[0] === this && pending === 'offer' ? wait() : Promise.resolve({}); }
+        async setLocalDescription(): Promise<void> {}
+        setRemoteDescription(): Promise<void> { return wait(); }
+        close(): void { this.closed = true; }
+      }
+      (globalThis as { RTCPeerConnection: unknown }).RTCPeerConnection = FakePeer;
+      const { client, ws } = start();
+      ctx.after(() => client.disconnect());
+      if (pending === 'answer') ws.message({ type: 'rtc-answer', sdp: 'old answer' });
+      ws.drop();
+      ctx.mock.timers.tick(1000);
+      FakeSocket.last.open();
+      FakeSocket.last.message({ type: 'ready', resume: secret, resumed: true });
+      await Promise.resolve();
+      await Promise.resolve();
+      fail();
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.equal(peers.length, 2);
+      assert.equal(peers[1]!.closed, false, `an abandoned ${pending} cannot close the resumed data channel`);
+      client.disconnect();
+    }
   });
 });
 

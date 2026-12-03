@@ -106,6 +106,24 @@ describe('the owner', () => {
   });
 });
 
+it('keeps counting the held session during resume and pauses only when it ends', async (ctx) => {
+  const page = await open('resume-quota', { status: 200, data: { accounts: true, user: { name: 'Mia', role: 'member', dailyMinutes: 90, disabled: false }, remainingSeconds: null } });
+  ctx.mock.timers.enable({ apis: ['Date'], now: 0 });
+  say(page, 'gtp:quota', { remainingSeconds: 290 });
+  say(page, 'gtp:link', { state: 'ready' });
+  ctx.mock.timers.tick(1000);
+  say(page, 'gtp:link', { state: 'resuming' });
+  ctx.mock.timers.tick(2000);
+  setLang('ko');
+  setLang('en');
+  assert.equal(text(page, 'acctTime'), 'Time left 4:47');
+  say(page, 'gtp:link', { state: 'closed' });
+  ctx.mock.timers.tick(2000);
+  setLang('ko');
+  setLang('en');
+  assert.equal(text(page, 'acctTime'), 'Time left 4:47');
+});
+
 describe('the login window', () => {
   let page: Page;
   before(async () => {

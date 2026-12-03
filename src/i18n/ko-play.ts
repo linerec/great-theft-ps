@@ -3,6 +3,8 @@
 // Korean for the sentences of one part of the program (see index.ts): the English sentence as the key.
 
 export const KO_PLAY: Record<string, string> = {
+  'Reconnecting…': '다시 연결하는 중…',
+
   // web/gamepad.ts
   'Controller': '컨트롤러',
 

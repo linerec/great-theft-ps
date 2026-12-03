@@ -444,15 +444,20 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
 - On the data channel a complete key frame goes out at once, the wait for a piece is the sender's 400 ms plus 50, and what is
   held is bounded.
 - While it plays, the console card shows only the console in use, who plays and Disconnect.
+- A connection of the page that ends without a goodbye no longer ends the console session at once: it is kept for 8 s
+  (`RESUME_GRACE_MS`, the pad let go, picture and sound thrown away meanwhile), and the page connects again by itself, about
+  once a second, with the secret the bridge gave it in `ready`. Taking a session back needs the same login or token as
+  before, the same person, and that secret; the same person without it (the page loaded again) ends the held one and starts
+  afresh; a secret that fits no session is refused and nothing is started in its place (an abandoned session request blocks
+  the console for half a minute). The minutes go on counting during the grace time. A page that is closed says goodbye
+  (`pagehide`). Seen in Chrome against the pretend console: socket cut, "Reconnecting…", back on the same session and on UDP
+  about a second later. **Not seen:** a real Wi-Fi blip, a phone changing networks, a real console.
 
 **Still open:**
 
 5. What the bridge leaves out on the way to the page costs a key frame (0.9 s). The console protocol has a cheaper answer that
    the console-to-bridge leg already uses: a corrupt-frame report, after which the console builds the next frame on an older
    one. Untried idea: use it for the page's leg too. Needs the real console to know.
-8. The page's connection ending for a moment ends the console session (`cleanup` stops the link; the page has no reconnect of
-   its own). A grace time in which the same person's page can take the running session back would turn a Wi-Fi blip from
-   "connect again, wait for in use to pass" into a short freeze.
 9. The limit before frames are left out is a fixed 1.5 MB (three seconds at 4 Mbit/s), key frames are exempt, and the page
    never looks at how much of its own is waiting: a time budget from the measured rate, one key frame request at a time, and
    only the newest pad kept waiting.

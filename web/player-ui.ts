@@ -8,7 +8,7 @@
 import { QUALITY_PRESETS, type QualityPreset } from '../src/bridge/quality.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, pickClipFormat, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, type PictureLook,
+  captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, pickClipFormat, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, type PictureLook,
 } from './player-logic.ts';
 import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
 import { consoleName } from './ps5.ts';
@@ -690,7 +690,7 @@ document.addEventListener('visibilitychange', () => {
 
 document.addEventListener('gtp:link', (e) => {
   const state = (e as CustomEvent<{ state: string }>).detail.state;
-  const now = state === 'ready';
+  const now = sessionActive(state);
   if (now === live) return;
   live = now;
   hud.setLive(live, performance.now());

@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, describeClosed, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, pickClipFormat, QUALITY_TEXT, rateConnection, readLook, Series, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
+  captureName, DEFAULT_LOOK, describeClosed, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -18,6 +18,19 @@ function inKorean(body: () => void): void {
 }
 
 describe('the controls over the picture (HudVisibility)', () => {
+  it('keeps the controls and quota clock live while resuming, then ends them when retries fail', () => {
+    const h = new HudVisibility(1000);
+    h.setLive(sessionActive('ready'), 0);
+    h.setLive(sessionActive('resuming'), 500);
+    assert.equal(h.visible(999), true);
+    assert.equal(h.visible(1000), false, 'a resume does not restart the player activity clock');
+    assert.equal(timeLeft({ remaining: 60, heardAt: 0, now: 5000, streaming: sessionActive('resuming') }), 55);
+    h.poke(5000);
+    h.setLive(sessionActive('closed'), 5000);
+    assert.equal(h.visible(5000), false);
+    assert.equal(sessionActive('connecting'), false);
+    assert.equal(sessionActive('idle'), false);
+  });
   it('are not there before there is a picture', () => {
     const h = new HudVisibility(1000);
     h.poke(0);
@@ -152,6 +165,13 @@ describe('pickClipFormat', () => {
 });
 
 describe('the picture look', () => {
+  it('retains a stalled picture while resuming, with a short status, and clears it once the session ends', () => {
+    assert.deepEqual(pictureFallback('resuming', 5000), { keepPicture: true, text: 'Reconnecting…' });
+    assert.equal(pictureFallback('ready', 100), null);
+    assert.deepEqual(pictureFallback('ready', 5000), { keepPicture: false, text: 'Waiting for video…' });
+    assert.deepEqual(pictureFallback('closed', 5000), { keepPicture: false, text: '' });
+  });
+
   it('changes nothing by default, and says "none" so the browser does no work', () => {
     assert.equal(lookFilter(DEFAULT_LOOK), 'none');
   });
@@ -246,6 +266,7 @@ describe('the setup steps', () => {
   it('is done, and only then folds into one line, when the stream runs on a console that answers', () => {
     const streaming = setupSteps({ apiOk: true, hasConsole: true, presence: 'ready', linkState: 'ready' });
     assert.equal(setupDone(streaming), true);
+    assert.equal(setupDone(setupSteps({ apiOk: true, hasConsole: true, presence: 'ready', linkState: 'resuming' })), true, 'a brief interruption does not unfold setup again');
     assert.equal(setupDone(setupSteps({ apiOk: true, hasConsole: true, presence: 'ready', linkState: 'connecting' })), false);
     assert.equal(setupDone(setupSteps({ apiOk: false, hasConsole: true, presence: 'ready', linkState: 'ready' })), false, 'the bridge going away brings the dots back');
   });

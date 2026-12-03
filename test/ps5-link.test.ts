@@ -557,9 +557,11 @@ describe('through the bridge', () => {
     ws.send(encodePad(1, pad, false));
     await sleep(80);
     assert.ok(rigs[0]!.stream.history.length >= 1, 'the page\'s button press reached the console side');
-    ws.close();
+    // A goodbye ends it at once (a connection that only breaks is kept for a moment, for the page to come back).
+    ws.send(JSON.stringify({ type: 'bye' }));
     await sleep(60);
-    assert.equal(rigs[0]!.stream.closed, 1, 'closing the page closes the stream');
+    assert.equal(rigs[0]!.stream.closed, 1, 'the page saying goodbye closes the stream');
+    ws.close();
   });
 });
 

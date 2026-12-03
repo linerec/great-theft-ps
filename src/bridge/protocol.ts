@@ -404,7 +404,7 @@ export class SoundOrder {
 
 export type ClientControl =
   /** `lang` is the language the person reads (see src/i18n): what the bridge says to them is in it. Untrusted: anything that is not a known language means English. */
-  | { type: 'hello'; token?: string; console?: string; client: string; quality?: unknown; lock?: boolean; lang?: unknown }
+  | { type: 'hello'; token?: string; console?: string; client: string; quality?: unknown; lock?: boolean; lang?: unknown; resume?: unknown }
   /** Lock or unlock this connection: a locked one does not let go when another of this project's clients asks for the console. */
   | { type: 'lock'; locked: boolean }
   | { type: 'quality'; preset?: string; width?: number; height?: number; fps?: number; bitrateKbps?: number; codec?: string }
@@ -416,7 +416,7 @@ export type ClientControl =
   | { type: 'bye' };
 
 export type ServerControl =
-  | { type: 'ready'; link: string; quality: unknown }
+  | { type: 'ready'; link: string; quality: unknown; resume: string; resumed?: boolean }
   | { type: 'status'; state: string; detail?: string }
   | { type: 'stats'; [key: string]: unknown }
   /** The answer to 'rtc-offer', or why there is none (then everything stays on the WebSocket). */

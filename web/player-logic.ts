@@ -6,6 +6,9 @@
 
 import { N_, t } from '../src/i18n/index.ts';
 
+/** A short socket interruption keeps the player, its controls and its quota clock running. */
+export const sessionActive = (state: string): boolean => state === 'ready' || state === 'resuming';
+
 // ------------------------------------------------------------------ the controls over the picture
 
 /**
@@ -139,6 +142,13 @@ export const MAX_CLIP_SECONDS = 300;
 
 // ------------------------------------------------------------------ the picture
 
+/** Keep the last picture during reconnect, with a status that is visible in full screen too. */
+export function pictureFallback(state: string, frameAgeMs: number): { keepPicture: boolean; text: string } | null {
+  if (state === 'resuming') return { keepPicture: true, text: t('Reconnecting…') };
+  if (state === 'ready' && frameAgeMs <= 1500) return null;
+  return { keepPicture: false, text: state === 'ready' ? t('Waiting for video…') : '' };
+}
+
 export type Fit = 'contain' | 'cover' | 'fill';
 export interface PictureLook {
   fit: Fit;
@@ -222,7 +232,7 @@ export type SetupStep = 'bridge' | 'discovery' | 'register' | 'connect' | 'pictu
  */
 export function setupSteps(o: { apiOk: boolean; hasConsole: boolean; presence?: string | undefined; linkState: string }): Array<[SetupStep, StepState]> {
   const reachable = o.presence === 'ready' || o.presence === 'standby';
-  const streaming = o.linkState === 'ready';
+  const streaming = sessionActive(o.linkState);
   return [
     ['bridge', o.apiOk ? 'done' : 'now'],
     ['discovery', !o.hasConsole ? 'todo' : reachable ? 'done' : o.presence === 'absent' ? 'now' : 'todo'],

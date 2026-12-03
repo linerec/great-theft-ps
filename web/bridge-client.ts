@@ -12,7 +12,7 @@ import { decodeAudio, decodePong, decodeVideo, encodePad, encodePing, MSG, PartA
 import { getLang, t } from '../src/i18n/index.ts';
 import type { VirtualPadState } from '../src/engine/types.ts';
 
-export type BridgeState = 'idle' | 'connecting' | 'ready' | 'closed';
+export type BridgeState = 'idle' | 'connecting' | 'ready' | 'resuming' | 'closed';
 
 const KEEPALIVE_MS = 100;
 const RTC_OPEN_MS = 5000;
@@ -21,6 +21,10 @@ const RTC_QUIET_MS = 2500;
 /** After the channel went, it is offered again this much later, a few times per connection. */
 const RTC_RETRY_MS = 3000;
 const RTC_TRIES = 4;
+// Leave time for authentication before the bridge's eight-second grace period expires.
+const RESUME_RETRY_MS = 1000;
+const RESUME_WINDOW_MS = 6500;
+const RESUME_TRIES = 5;
 
 /** Whether this page tries the data channel: on, unless `?rtc=0` or the setting says no. */
 export function rtcWanted(search = typeof location === 'undefined' ? '' : location.search): boolean {
@@ -80,6 +84,13 @@ export class BridgeClient {
   #lastFrameId: number | null = null;
   #lastChannelAt = 0;
   #rtcTries = 0;
+  #url = '';
+  #hello: Record<string, unknown> = {};
+  #resumeSecret = '';
+  #resumeTries = 0;
+  #resumeTimer: ReturnType<typeof setTimeout> | null = null;
+  #resumeDeadline: ReturnType<typeof setTimeout> | null = null;
+  #fatalClose = false;
 
   constructor() {
     this.#parts.onMessage = (m) => this.#binary(m);
@@ -95,25 +106,79 @@ export class BridgeClient {
     this.#set('connecting', url);
     // The bridge answers each person in the language they read: it is told at the time of connecting (a later change of language
     // applies to the next connection).
-    const lang = getLang();
-    const ws = new WebSocket(url);
+    this.#url = url;
+    this.#hello = { type: 'hello', ...(token ? { token } : {}), ...(consoleMac ? { console: consoleMac } : {}), ...(quality ? { quality } : {}), ...(lock ? { lock: true } : {}), lang: getLang(), client: 'gtp-web' };
+    this.#openSocket();
+  }
+
+  #openSocket(resuming = false): void {
+    const ws = new WebSocket(this.#url);
     ws.binaryType = 'arraybuffer';
     this.#ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', ...(token ? { token } : {}), ...(consoleMac ? { console: consoleMac } : {}), ...(quality ? { quality } : {}), ...(lock ? { lock: true } : {}), lang, client: 'gtp-web' }));
-    ws.onmessage = (e) => this.#message(e.data as string | ArrayBuffer);
+    ws.onopen = () => {
+      if (this.#ws === ws) ws.send(JSON.stringify({ ...this.#hello, ...(resuming ? { resume: this.#resumeSecret } : {}) }));
+    };
+    ws.onmessage = (e) => {
+      if (this.#ws === ws) this.#message(e.data as string | ArrayBuffer);
+    };
     ws.onclose = (e) => {
       if (this.#ws === ws) {
+        this.#ws = null;
         this.#stopTimer();
         this.#closeRtc();
-        this.#set('closed', e.code === 4401 ? t('You need to log in. Reloading the page opens the login window. (If the bridge needs a token, open the address the bridge printed)') : e.code === 4403 ? (this.detail.startsWith('error: ') ? this.detail.slice(7) : t('Your time for today has ended')) : e.code === 4409 ? 'another client is connected' : this.detail.startsWith('error: ') ? this.detail.slice(7) : `closed (${e.code})`);
+        if (this.#resumeSecret && !this.#fatalClose && ![1001, 4401, 4403, 4409, 4410].includes(e.code) && (this.state === 'ready' || this.state === 'resuming')) {
+          if (this.state === 'ready') this.#beginResume();
+          return;
+        }
+        this.#finishClosed(e.code === 4401 ? t('You need to log in. Reloading the page opens the login window. (If the bridge needs a token, open the address the bridge printed)') : e.code === 4403 ? (this.detail.startsWith('error: ') ? this.detail.slice(7) : t('Your time for today has ended')) : e.code === 4409 ? 'another client is connected' : this.detail.startsWith('error: ') ? this.detail.slice(7) : this.detail === 'connection failed' ? this.detail : `closed (${e.code})`);
       }
     };
-    ws.onerror = () => this.#set('closed', 'connection failed');
+    // Browsers report an error before close; changing state here would lose the fact that a stream can resume.
+    ws.onerror = () => {
+      if (this.#ws === ws && this.state === 'connecting') this.detail = 'connection failed';
+    };
+  }
+
+  #beginResume(): void {
+    this.#resumeTries = 0;
+    this.#sentAt.clear();
+    this.#frames = 0;
+    this.#bytes = 0;
+    this.#set('resuming', t('Reconnecting…'));
+    this.#resumeDeadline = setTimeout(() => this.#finishClosed('connection failed'), RESUME_WINDOW_MS);
+    this.#resumeTimer = setTimeout(() => this.#retryResume(), RESUME_RETRY_MS);
+  }
+
+  #retryResume(): void {
+    this.#resumeTimer = null;
+    if (this.state !== 'resuming') return;
+    if (this.#resumeTries >= RESUME_TRIES) return this.#finishClosed('connection failed');
+    // A stalled handshake must not consume the whole grace period; only the newest socket has handlers that can act.
+    const old = this.#ws;
+    this.#ws = null;
+    old?.close();
+    this.#resumeTries++;
+    this.#openSocket(true);
+    this.#resumeTimer = setTimeout(() => this.#retryResume(), RESUME_RETRY_MS);
+  }
+
+  #stopResume(): void {
+    if (this.#resumeTimer) clearTimeout(this.#resumeTimer);
+    if (this.#resumeDeadline) clearTimeout(this.#resumeDeadline);
+    this.#resumeTimer = null;
+    this.#resumeDeadline = null;
   }
 
   disconnect(): void {
+    this.#finishClosed('disconnected', this.state !== 'idle');
+  }
+
+  #finishClosed(detail: string, notify = true): void {
     const ws = this.#ws;
     this.#ws = null;
+    this.#stopResume();
+    this.#resumeSecret = '';
+    this.#fatalClose = false;
     this.#stopTimer();
     this.#closeRtc();
     if (ws && ws.readyState <= 1) {
@@ -124,7 +189,7 @@ export class BridgeClient {
       }
       ws.close();
     }
-    if (this.state !== 'idle') this.#set('closed', 'disconnected');
+    if (notify) this.#set('closed', detail);
   }
 
   sendJson(o: unknown): void {
@@ -169,8 +234,10 @@ export class BridgeClient {
     if (typeof RTCPeerConnection === 'undefined' || !rtcWanted() || this.#rtcTries >= RTC_TRIES) return;
     this.#rtcTries++;
     const ws = this.#ws;
+    let attempt: RTCPeerConnection | null = null;
     try {
       const pc = new RTCPeerConnection({ iceServers: [] });
+      attempt = pc;
       // Agreed in advance (no opening handshake), unordered and with no retransmits of the page's own: a pad is sent
       // again anyway every 100 ms with the whole state, and a stale one is worse than none.
       const dc = pc.createDataChannel('gtp', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
@@ -188,6 +255,7 @@ export class BridgeClient {
         this.onChange();
       };
       dc.onmessage = (e) => {
+        if (this.#pc !== pc) return;
         this.#lastChannelAt = performance.now();
         this.#fromChannel(new Uint8Array(e.data as ArrayBuffer));
       };
@@ -202,7 +270,7 @@ export class BridgeClient {
         if (this.#pc === pc && this.#dc === null) this.#closeRtc();
       }, RTC_OPEN_MS);
     } catch {
-      this.#closeRtc();
+      if (this.#ws === ws && this.#pc === attempt) this.#closeRtc();
     }
   }
 
@@ -213,7 +281,7 @@ export class BridgeClient {
     try {
       await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
     } catch {
-      this.#closeRtc();
+      if (this.#pc === pc) this.#closeRtc();
     }
   }
 
@@ -293,6 +361,11 @@ export class BridgeClient {
         return;
       }
       if (m.type === 'ready') {
+        if (this.state === 'resuming' && m.resumed !== true) return this.#finishClosed('connection failed');
+        this.#stopResume();
+        this.#stopTimer();
+        this.#resumeSecret = typeof m.resume === 'string' ? m.resume : '';
+        this.#fatalClose = false;
         this.link = String(m.link ?? '');
         this.#set('ready', `link: ${this.link}`);
         this.#timer = setInterval(() => {
@@ -323,6 +396,7 @@ export class BridgeClient {
       } else if (m.type === 'stats') {
         this.serverStats = m;
       } else if (m.type === 'status' || m.type === 'error') {
+        if (m.type === 'error' && ['unauthorized', 'quota-exhausted', 'quota-ended', 'link-closed', 'busy', 'link', 'resume-gone'].includes(String(m.code))) this.#fatalClose = true;
         this.detail = `${m.type === 'error' ? 'error' : String(m.state)}: ${String(m.detail ?? m.message ?? '')}`;
         this.onChange();
       }

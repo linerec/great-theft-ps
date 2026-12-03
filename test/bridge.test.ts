@@ -3,21 +3,24 @@
 // Bridge tests: wire protocol, WebSocket server, authentication and safety behaviour, the simulated console,
 // and the gtp-core contract through a fake core process.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { BUTTON, emptyPadState } from '../src/engine/types.ts';
 import { CoreLink, FrameReader, writeFrame } from '../src/bridge/core-link.ts';
-import type { ConsoleLink } from '../src/bridge/console-link.ts';
+import { AccountStore } from '../src/bridge/accounts.ts';
+import type { ConsoleLink, LinkHandlers, LinkStartOptions } from '../src/bridge/console-link.ts';
 import { findSpsCodec, hasIdr } from '../src/bridge/h264.ts';
 import { FakeLink } from './support/fake-link.ts';
 import {
   CODEC, decodePad, decodePing, decodePong, decodeVideo, encodePad, encodePing, encodePong, encodeVideo, isNeutral, MSG,
 } from '../src/bridge/protocol.ts';
-import { megabytesPerHour, parseQuality, QUALITY_PRESETS } from '../src/bridge/quality.ts';
+import { megabytesPerHour, parseQuality, QUALITY_PRESETS, type QualityRequest } from '../src/bridge/quality.ts';
 import { startBridge, type Bridge } from '../src/bridge/server.ts';
 import { acceptKey } from '../src/bridge/ws.ts';
 
@@ -33,9 +36,9 @@ class Client {
   closeCode: number | null = null;
   #wake: Array<() => void> = [];
 
-  static async open(port: number, authenticate = true): Promise<Client> {
+  static async open(port: number, authenticate = true, cookie?: string): Promise<Client> {
     const c = new Client();
-    c.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    c.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, cookie ? ({ headers: { Cookie: `gtp_session=${cookie}` } } as never) : undefined);
     c.ws.binaryType = 'arraybuffer';
     c.ws.onmessage = (e) => {
       c.queue.push(typeof e.data === 'string' ? e.data : new Uint8Array(e.data as ArrayBuffer));
@@ -86,6 +89,7 @@ class Client {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const bridges: Bridge[] = [];
+const dirs: string[] = [];
 
 async function bridgeWith(createLink: () => ConsoleLink): Promise<Bridge> {
   const b = await startBridge({ host: '127.0.0.1', port: 0, token: TOKEN, root, createLink });
@@ -104,7 +108,25 @@ function mockBridge(): Promise<{ bridge: Bridge; mocks: FakeLink[] }> {
 
 after(async () => {
   for (const b of bridges) await b.close();
+  dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
+
+class RecordingLink extends FakeLink {
+  stops = 0;
+  keyframes = 0;
+  options?: LinkStartOptions;
+  handlers!: LinkHandlers;
+  async start(handlers: LinkHandlers, quality: QualityRequest, options?: LinkStartOptions): Promise<void> {
+    this.handlers = handlers;
+    this.options = options;
+    await super.start(handlers, quality);
+  }
+  requestKeyframe(): void { this.keyframes++; }
+  async stop(): Promise<void> {
+    this.stops++;
+    await super.stop();
+  }
+}
 
 const padWith = (patch: (s: ReturnType<typeof emptyPadState>) => void): ReturnType<typeof emptyPadState> => {
   const s = emptyPadState();
@@ -382,6 +404,7 @@ describe('bridge with a simulated console', () => {
     const b = await Client.open(bridge.port);
     assert.equal((await b.json('error')).code, 'busy');
     assert.equal(await b.closed(), 4409);
+    a.ws.send(JSON.stringify({ type: 'bye' }));
     a.close();
     await sleep(200);
     const c = await Client.open(bridge.port);
@@ -463,6 +486,235 @@ describe('bridge with a simulated console', () => {
     assert.ok(mocks[0]!.padCount <= 2000, `${mocks[0]!.padCount} accepted`);
     assert.ok(mocks[0]!.padCount > 1000);
     c.close();
+  });
+});
+
+describe('resuming a console session', () => {
+  async function rig(accounts?: AccountStore): Promise<{ bridge: Bridge; links: RecordingLink[]; legs: () => number }> {
+    const links: RecordingLink[] = [];
+    let legs = 0;
+    const research = new Proxy({}, { get: (_t, key) => (key === 'addLeg' ? () => void legs++ : () => {}) }) as NonNullable<Parameters<typeof startBridge>[0]['research']>;
+    const bridge = await startBridge({ host: '127.0.0.1', port: 0, token: TOKEN, root, accounts, research, createLink: () => {
+      const link = new RecordingLink();
+      links.push(link);
+      return link;
+    } });
+    bridges.push(bridge);
+    return { bridge, links, legs: () => legs };
+  }
+
+  async function logins(): Promise<{ accounts: AccountStore; alice: string; bob: string }> {
+    const dir = mkdtempSync(path.join(tmpdir(), 'gtp-resume-'));
+    dirs.push(dir);
+    const accounts = new AccountStore({ dir, scryptCost: { n: 1024, r: 8, p: 1 } });
+    const alice = await accounts.acceptInvite(accounts.invite('alice', { dailyMinutes: 1 }).code, 'alice-password');
+    const bob = await accounts.acceptInvite(accounts.invite('bob', { dailyMinutes: 1 }).code, 'bob-password');
+    return { accounts, alice: alice.session, bob: bob.session };
+  }
+
+  it('keeps the link, releases the pad, and reattaches media and input with the old options', async () => {
+    const { bridge, links } = await rig();
+    const a = await Client.open(bridge.port, false);
+    a.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', quality: { preset: 'saver' }, console: 'aabbccddeeff', lock: true }));
+    const ready = await a.json('ready');
+    assert.match(String(ready.resume), /^[0-9a-f]{32}$/, 'a session gets a random 128-bit secret');
+    a.ws.send(encodePad(20, padWith((p) => (p.buttons = BUTTON.cross)), false));
+    await a.video();
+    const link = links[0]!;
+    link.audioHeader();
+    a.close();
+    await a.closed();
+    assert.equal(isNeutral(link.lastPad), true, 'let go immediately while keeping the console connected');
+    assert.equal(link.stops, 0);
+    link.audio(Uint8Array.of(99));
+    await sleep(100);
+
+    const b = await Client.open(bridge.port, false);
+    b.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', resume: ready.resume, quality: { preset: 'quality' }, console: '112233445566', lock: false }));
+    const resumed = await b.json('ready');
+    assert.equal(resumed.resumed, true);
+    assert.equal(resumed.resume, ready.resume);
+    assert.deepEqual(resumed.quality, ready.quality);
+    assert.equal(links.length, 1, 'resuming never creates another console link');
+    assert.equal(link.options?.mac, 'aabbccddeeff');
+    assert.equal(link.options?.locked, true);
+    assert.equal(link.keyframes, 1, 'the resumed picture starts from a key frame');
+    assert.equal((await b.json('audio')).rate, 48000, 'the sound format is sent again');
+    assert.equal(b.queue.some((m) => typeof m !== 'string' && m[0] === MSG.AUDIO), false, 'sound during the gap is discarded');
+    b.ws.send(encodePad(21, padWith((p) => (p.r2 = 255)), false));
+    await sleep(100);
+    assert.equal(link.lastPad.r2, 255, 'input is routed to the same link');
+    await b.video();
+    const intruder = await Client.open(bridge.port, false);
+    intruder.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', resume: ready.resume }));
+    assert.equal((await intruder.json('error')).code, 'busy', 'even the secret cannot take over an attached connection');
+    b.ws.send(JSON.stringify({ type: 'bye' }));
+    await b.closed();
+    assert.equal(link.stops, 1);
+  });
+
+  it('requires authentication again; a wrong secret is refused and starts nothing, and without one the same holder starts afresh', async () => {
+    const { bridge, links } = await rig();
+    const a = await Client.open(bridge.port);
+    const ready = await a.json('ready');
+    a.close();
+    await a.closed();
+    const badLogin = await Client.open(bridge.port, false);
+    badLogin.ws.send(JSON.stringify({ type: 'hello', token: 'wrong', client: 'test', resume: ready.resume }));
+    assert.equal((await badLogin.json('error')).code, 'unauthorized', 'the secret does not replace authentication');
+    const wrong = await Client.open(bridge.port, false);
+    wrong.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', resume: 'wrong' }));
+    assert.equal((await wrong.json('error')).code, 'resume-gone');
+    assert.equal(await wrong.closed(), 4410);
+    assert.equal(links.length, 1, 'no session is started in place of the one asked for');
+    assert.equal(links[0]!.stops, 0, 'and the held one is left alone');
+    // No secret, or something that is not one (the page was loaded again): the holder of the token starts afresh.
+    for (const resume of [undefined, 7, null, {}, []]) {
+      const b = await Client.open(bridge.port, false);
+      b.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', resume }));
+      const fresh = await b.json('ready');
+      assert.notEqual(fresh.resumed, true);
+      assert.equal(links.at(-2)!.stops, 1, 'the held link is stopped before its replacement starts');
+      b.close();
+      await b.closed();
+    }
+    assert.equal(links.length, 6);
+  });
+
+  it('matches the login name, rejects another person even with the secret, starts fresh without a secret and refuses a wrong one', async () => {
+    const { accounts, alice, bob } = await logins();
+    const { bridge, links } = await rig(accounts);
+    const open = async (cookie: string, resume?: unknown): Promise<Client> => {
+      const c = await Client.open(bridge.port, false, cookie);
+      c.ws.send(JSON.stringify({ type: 'hello', client: 'test', resume }));
+      return c;
+    };
+    const a = await open(alice);
+    const ready = await a.json('ready');
+    a.close();
+    await a.closed();
+    const other = await open(bob, ready.resume);
+    assert.equal((await other.json('error')).code, 'busy');
+    const noLogin = await open('forged', ready.resume);
+    assert.equal((await noLogin.json('error')).code, 'unauthorized');
+    const aliceAgain = (await accounts.login('alice', 'alice-password'))!.session;
+    const b = await open(aliceAgain, ready.resume);
+    assert.equal((await b.json('ready')).resumed, true, 'the name matches even with a new login cookie');
+    b.close();
+    await b.closed();
+    const wrong = await open(alice, 'wrong');
+    assert.equal((await wrong.json('error')).code, 'resume-gone', 'a wrong secret takes nothing back and starts nothing');
+    assert.equal(links.length, 1);
+    const c = await open(alice);
+    const fresh = await c.json('ready');
+    assert.notEqual(fresh.resumed, true, 'without a secret the same person starts afresh');
+    assert.notEqual(fresh.resume, ready.resume);
+    assert.equal(links[0]!.stops, 1, 'the held link is stopped before its replacement starts');
+    c.close();
+    await c.closed();
+    const stale = await open(alice, ready.resume);
+    assert.equal((await stale.json('error')).code, 'resume-gone', 'the secret of a session that ended is no secret of the new one');
+    assert.equal(links.length, 2);
+  });
+
+  it('expires the grace period and clears its timers', async () => {
+    const { bridge, links, legs } = await rig();
+    const a = await Client.open(bridge.port);
+    const ready = await a.json('ready');
+    a.close();
+    await a.closed();
+    await sleep(500);
+    assert.equal(links[0]!.stops, 0, 'a short interruption keeps the session');
+    await sleep(7800);
+    assert.equal(links[0]!.stops, 1, 'nobody returned within the grace period');
+    const done = legs();
+    await sleep(1200);
+    assert.equal(legs(), done, 'no once-a-second work survives expiry');
+    const b = await Client.open(bridge.port, false);
+    b.ws.send(JSON.stringify({ type: 'hello', token: TOKEN, client: 'test', resume: ready.resume }));
+    assert.equal((await b.json('error')).code, 'resume-gone', 'a dead session secret cannot bring it back');
+    assert.equal(await b.closed(), 4410);
+    assert.equal(links.length, 1, 'and nothing is started in its place: the page asks again by itself or not at all');
+  });
+
+  it('waits for a held link to stop before starting fresh and reserves the slot meanwhile', async () => {
+    const { accounts, alice, bob } = await logins();
+    const { bridge, links } = await rig(accounts);
+    const a = await Client.open(bridge.port, false, alice);
+    a.ws.send(JSON.stringify({ type: 'hello', client: 'test' }));
+    await a.json('ready');
+    a.close();
+    await a.closed();
+    let finish = (): void => {};
+    const stopped = new Promise<void>((resolve) => (finish = resolve));
+    const stop = links[0]!.stop.bind(links[0]);
+    links[0]!.stop = async () => { await stopped; await stop(); };
+    const fresh = await Client.open(bridge.port, false, alice);
+    fresh.ws.send(JSON.stringify({ type: 'hello', client: 'test' }));
+    await sleep(100);
+    assert.equal(links.length, 1, 'the replacement waits for shutdown to finish');
+    const other = await Client.open(bridge.port, false, bob);
+    other.ws.send(JSON.stringify({ type: 'hello', client: 'test' }));
+    assert.equal((await other.json('error')).code, 'busy');
+    finish();
+    await fresh.json('ready');
+    assert.equal(links[0]!.stops, 1);
+    assert.equal(links.length, 2);
+    fresh.ws.send(JSON.stringify({ type: 'bye' }));
+    await fresh.closed();
+  });
+
+  it('ends immediately on bye or link closure, including link closure during grace', async () => {
+    for (const end of ['bye', 'link', 'held-link']) {
+      const { bridge, links } = await rig();
+      const a = await Client.open(bridge.port);
+      await a.json('ready');
+      if (end === 'held-link') {
+        a.close();
+        await a.closed();
+      }
+      if (end === 'bye') a.ws.send(JSON.stringify({ type: 'bye' }));
+      else links[0]!.handlers.onStatus({ state: 'closed' });
+      await a.closed();
+      await sleep(30);
+      assert.equal(links[0]!.stops, 1, end);
+      const b = await Client.open(bridge.port);
+      await b.json('ready');
+      assert.equal(links.length, 2, 'the deliberate end leaves no held session');
+      b.ws.send(JSON.stringify({ type: 'bye' }));
+      await b.closed();
+    }
+  });
+
+  it('counts quota during grace and stops at the limit', async () => {
+    const { accounts, alice } = await logins();
+    const { bridge, links, legs } = await rig(accounts);
+    accounts.addUsage('alice', 58);
+    const a = await Client.open(bridge.port, false, alice);
+    a.ws.send(JSON.stringify({ type: 'hello', client: 'test' }));
+    await a.json('ready');
+    a.close();
+    await a.closed();
+    await sleep(2300);
+    assert.equal(accounts.remainingSeconds('alice'), 0);
+    assert.equal(links[0]!.stops, 1);
+    const done = legs();
+    await sleep(1100);
+    assert.equal(legs(), done, 'the quota timer ends even with no socket attached');
+  });
+
+  it('bridge.close stops a held session and leaves no session timers running', async () => {
+    const { bridge, links, legs } = await rig();
+    const a = await Client.open(bridge.port);
+    await a.json('ready');
+    a.close();
+    await a.closed();
+    assert.equal(links[0]!.stops, 0);
+    await bridge.close();
+    assert.equal(links[0]!.stops, 1);
+    const done = legs();
+    await sleep(1300);
+    assert.equal(legs(), done);
   });
 });
 

@@ -8,7 +8,7 @@
 // log out, and for the owner a window to invite people and set their minutes per day.
 
 import { N_, onLang, t, type Vars } from '../src/i18n/index.ts';
-import { formatClock, initialOf, timeLeft, warningsCrossed, warningText } from './player-logic.ts';
+import { formatClock, initialOf, sessionActive, timeLeft, warningsCrossed, warningText } from './player-logic.ts';
 import { dismissOnOutside, toast } from './ui.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -173,7 +173,7 @@ function paintTime(): void {
 
 // A stream starts or ends: take what has been counted so far as the new starting point, and count from here only while it runs.
 document.addEventListener('gtp:link', (e) => {
-  const on = (e as CustomEvent<{ state: string }>).detail.state === 'ready';
+  const on = sessionActive((e as CustomEvent<{ state: string }>).detail.state);
   if (on === streaming) return;
   const left = timeLeft({ remaining, heardAt: remainingAt, now: Date.now(), streaming });
   streaming = on;
