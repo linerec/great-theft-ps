@@ -10,6 +10,7 @@
 import { findSpsCodec } from '../src/bridge/h264.ts';
 import { DisplayMeter, Playout, type PlayoutOptions } from '../src/bridge/playout.ts';
 import { CODEC, type VideoHeader } from '../src/bridge/protocol.ts';
+import type { FrameOutput } from './enhance.ts';
 import { frameStampUs } from './player-logic.ts';
 import { globalShift, profiles, TurnPredictor, type TurnStats } from './turn-predict.ts';
 
@@ -95,6 +96,8 @@ export class VideoPlayer {
   /** The last time the right stick was off centre. */
   #stickAt = -Infinity;
   #visible = true;
+  /** Where frames go instead of the canvas while a picture enhancement is on (web/enhance.ts); null the rest of the time. */
+  #output: FrameOutput | null = null;
   /** The last time stamp given to the decoder: each frame gets one of its own (see frameStampUs). */
   #lastStampUs = -1;
 
@@ -127,6 +130,18 @@ export class VideoPlayer {
     this.#current = null;
     if (this.#warpRaf) cancelAnimationFrame(this.#warpRaf);
     this.#warpRaf = 0;
+  }
+
+  /**
+   * Send the frames to an enhancement's own element instead of this canvas (a test switch: web/enhance.ts), or back
+   * with null. The turn prediction does not move a picture drawn there.
+   */
+  setOutput(output: FrameOutput | null): void {
+    this.#output = output;
+  }
+
+  get output(): FrameOutput | null {
+    return this.#output;
   }
 
   /** What the prediction learned so far (null while it is off). */
@@ -219,8 +234,11 @@ export class VideoPlayer {
         this.#canvas.width = bitmap.width;
         this.#canvas.height = bitmap.height;
       }
-      this.#ctx.drawImage(bitmap, 0, 0, this.#canvas.width, this.#canvas.height);
-      bitmap.close();
+      if (this.#output) this.#output.draw(bitmap);
+      else {
+        this.#ctx.drawImage(bitmap, 0, 0, this.#canvas.width, this.#canvas.height);
+        bitmap.close();
+      }
       const now = performance.now();
       this.#lastDrawAt = now;
       this.meter.shown(now, this.playout.intervalMs);
@@ -245,7 +263,8 @@ export class VideoPlayer {
       this.#canvas.width = frame.displayWidth;
       this.#canvas.height = frame.displayHeight;
     }
-    if (this.#turn) this.#showTurned(frame, now);
+    if (this.#output) this.#output.draw(frame);
+    else if (this.#turn) this.#showTurned(frame, now);
     else {
       this.#ctx.drawImage(frame, 0, 0, this.#canvas.width, this.#canvas.height);
       frame.close();

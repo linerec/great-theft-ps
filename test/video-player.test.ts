@@ -266,3 +266,44 @@ describe('camera turn prediction reads the picture back only while the stick is 
     assert.equal(reads, 5, 'it rests again');
   });
 });
+
+describe('a picture enhancement takes the frames instead of the canvas', () => {
+  it('hands every shown frame to the output, draws nothing on the canvas, and goes back to the canvas without one', (t) => {
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    const g = globalThis as Record<string, unknown>;
+    const saved = { VideoDecoder: g.VideoDecoder, EncodedVideoChunk: g.EncodedVideoChunk, raf: g.requestAnimationFrame, caf: g.cancelAnimationFrame };
+    t.after(() => Object.assign(g, { VideoDecoder: saved.VideoDecoder, EncodedVideoChunk: saved.EncodedVideoChunk, requestAnimationFrame: saved.raf, cancelAnimationFrame: saved.caf }));
+    g.VideoDecoder = class {
+      decodeQueueSize = 0;
+      #output: (f: unknown) => void;
+      constructor(o: { output: (f: unknown) => void }) { this.#output = o.output; }
+      configure(): void {}
+      decode(chunk: { timestamp: number }): void { this.#output({ timestamp: chunk.timestamp, displayWidth: 100, displayHeight: 50, close() {} }); }
+      close(): void {}
+    };
+    g.EncodedVideoChunk = class { constructor(o: object) { Object.assign(this, o); } };
+    g.requestAnimationFrame = () => 1;
+    g.cancelAnimationFrame = () => {};
+    let canvasDraws = 0;
+    const p = new VideoPlayer({ width: 100, height: 50, getContext: () => ({ drawImage: () => canvasDraws++ }) } as unknown as HTMLCanvasElement);
+    p.setPlayout({ mode: 'immediate' });
+    p.setTurnPrediction(true); // the output wins over the turn prediction's drawing too
+    const got: unknown[] = [];
+    p.setOutput({ mode: 'fsr', element: {} as HTMLCanvasElement, note: null, draw: (f) => got.push(f), close() {} });
+    const sps = new Uint8Array([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x1f, 0, 0, 0, 1, 0x65, 0x88]);
+    const frame = (i: number): void => {
+      now += 17;
+      p.push({ codec: CODEC.H264, key: i === 0, frameId: i + 1, inputSeq: 0, ptsMs: i * 17 }, i === 0 ? sps : new Uint8Array([0, 0, 0, 1, 0x41, 0x9a]));
+    };
+    for (let i = 0; i < 4; i++) frame(i);
+    assert.equal(got.length, 4);
+    assert.equal(canvasDraws, 0);
+    assert.equal(p.decoded, 4, 'counted as shown all the same');
+    p.setOutput(null);
+    p.setTurnPrediction(false);
+    frame(4);
+    assert.equal(got.length, 4);
+    assert.equal(canvasDraws, 1);
+  });
+});

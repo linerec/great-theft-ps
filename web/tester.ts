@@ -25,6 +25,7 @@ import { mountConsoleCalibration } from './calibrate-console.ts';
 import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
 import { VideoPlayer } from './video-player.ts';
 import { WorkerVideoPlayer, workerPictureSupported } from './video-worker-client.ts';
+import { ENHANCE_MODES, ENHANCE_NAMES, GlUpscaler, outputSize, parseEnhance, VideoElementOutput, videoOutputSupported, type EnhanceMode, type FrameOutput } from './enhance.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
 import { fallbackTextBox, padBusy, pictureFallback, sessionActive } from './player-logic.ts';
 import { toast } from './ui.ts';
@@ -713,6 +714,84 @@ turnToggle.addEventListener('change', () => {
   }
 });
 setInterval(paintTurnNote, 1000);
+
+// ---------------------------------------------------------------- picture enhancement (a test switch)
+//
+// Off unless asked for (the list, or ?enhance=bilinear | sharpen | fsr | video). The picture then goes to an element of
+// its own laid over the stage (as the worker's canvas is: app.css `.picture-over`), where WebGL scales it up to the
+// screen's pixels, or a <video> lets the browser's own video upscaler at it (web/enhance.ts). The page's own player only.
+
+const enhanceSelect = $<HTMLSelectElement>('enhanceMode');
+for (const m of ENHANCE_MODES) {
+  const option = document.createElement('option');
+  option.value = m;
+  option.dataset.en = ENHANCE_NAMES[m];
+  enhanceSelect.append(option);
+}
+/** The stage's size on the screen in CSS pixels: the upscalers draw at that times the screen's pixel ratio. */
+let stageBox = { w: view.clientWidth, h: view.clientHeight };
+new ResizeObserver(() => (stageBox = { w: view.clientWidth, h: view.clientHeight })).observe(view);
+const enhanceTarget = (srcW: number, srcH: number): { width: number; height: number } => outputSize(stageBox.w, stageBox.h, devicePixelRatio, srcW, srcH);
+function applyEnhance(wanted: EnhanceMode): void {
+  const can = player instanceof VideoPlayer;
+  let mode: EnhanceMode = can ? wanted : 'off';
+  if (player instanceof VideoPlayer) {
+    const old = player.output;
+    player.setOutput(null);
+    old?.close();
+    old?.element.remove();
+    let out: FrameOutput | null = null;
+    try {
+      if (mode === 'video') {
+        if (!videoOutputSupported()) throw new Error(t('this browser cannot show frames made in the page in a video element (Chrome and Edge can)'));
+        out = new VideoElementOutput(document.createElement('video'));
+      } else if (mode !== 'off') out = new GlUpscaler(document.createElement('canvas'), mode, enhanceTarget);
+    } catch (e) {
+      toast(t('Picture enhancement could not start: {reason}', { reason: e instanceof Error ? e.message : String(e) }), 'warn');
+      mode = 'off';
+      out = null;
+    }
+    if (out) {
+      out.element.className = 'picture-over';
+      out.element.hidden = true; // renderView shows it while there is a picture
+      out.element.setAttribute('aria-hidden', 'true');
+      view.after(out.element);
+    }
+    player.setOutput(out);
+  }
+  enhanceSelect.value = mode;
+  enhanceSelect.disabled = !can;
+  paintEnhanceNote();
+}
+function paintEnhanceNote(): void {
+  for (const option of enhanceSelect.options) option.textContent = t(option.dataset.en ?? '');
+  const n = player instanceof VideoPlayer ? player.output?.note : null;
+  const mode = player instanceof VideoPlayer ? player.output?.mode : undefined;
+  $<HTMLElement>('enhanceNote').textContent = !n
+    ? ''
+    : mode === 'video'
+      ? t('{w}x{h} into a video element; any upscaling is the browser\'s and does not show here', { w: n.inW, h: n.inH })
+      : t('{w}x{h} to {ow}x{oh}, {ms} ms a frame on this thread', { w: n.inW, h: n.inH, ow: n.outW, oh: n.outH, ms: n.ms.toFixed(2) });
+}
+onLang(paintEnhanceNote);
+{
+  let saved = '';
+  try {
+    saved = localStorage.getItem('gtp.enhance') ?? '';
+  } catch {
+    /* storage may be unavailable */
+  }
+  applyEnhance(parseEnhance(params.get('enhance') ?? saved));
+}
+enhanceSelect.addEventListener('change', () => {
+  applyEnhance(parseEnhance(enhanceSelect.value));
+  try {
+    localStorage.setItem('gtp.enhance', enhanceSelect.value);
+  } catch {
+    /* not remembered, that is all */
+  }
+});
+setInterval(paintEnhanceNote, 1000);
 
 /** Hitches the viewer saw since connecting. */
 let hitchesSeen = 0;
@@ -1410,6 +1489,12 @@ function renderView(): void {
     }
     if (overlay.hidden === show) overlay.hidden = !show;
   }
+  // A picture enhancement's element, the same way (the last picture under "Reconnecting..." is whatever the stage has).
+  const enhanced = player instanceof VideoPlayer ? player.output?.element : undefined;
+  if (enhanced) {
+    const show = mode === 'console' && !fallback;
+    if (enhanced.hidden === show) enhanced.hidden = !show;
+  }
   if (mode === 'fps') renderGame(viewCtx, fps, view.width, view.height);
   else if (mode === 'tps') renderTps(viewCtx, tps, view.width, view.height);
   else {
@@ -1865,6 +1950,69 @@ async function codecChecks(check: (name: string, ok: boolean, detail?: string) =
       p.setTurnPrediction(false);
     } catch (e) {
       check('camera turn prediction learns the delay and the turn from a panning picture', false, String(e));
+    }
+
+    // Picture enhancement (a test switch): each WebGL upscaler takes a small picture with a black and white edge and a red
+    // corner to four times its size. The corner has to stay at the top left (the rows the right way up), the colours on
+    // both sides of the edge have to survive (no black holes from a division by zero), and the edge has to be no softer
+    // than plain scaling makes it.
+    try {
+      const src = new OffscreenCanvas(64, 36);
+      const so = src.getContext('2d') as OffscreenCanvasRenderingContext2D;
+      so.fillStyle = '#000';
+      so.fillRect(0, 0, 32, 36);
+      so.fillStyle = '#fff';
+      so.fillRect(32, 0, 32, 36);
+      so.fillStyle = '#f00';
+      so.fillRect(0, 0, 8, 8);
+      const read = document.createElement('canvas');
+      read.width = 256;
+      read.height = 144;
+      const rc = read.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+      const soft: Record<string, number> = {};
+      const notes: string[] = [];
+      let ok = true;
+      for (const mode of ['bilinear', 'sharpen', 'fsr'] as const) {
+        const up = new GlUpscaler(document.createElement('canvas'), mode, () => ({ width: 256, height: 144 }));
+        up.draw(await createImageBitmap(src));
+        rc.drawImage(up.element, 0, 0); // in the same task as the drawing: the canvas still has its picture
+        up.close();
+        const row = rc.getImageData(0, 100, 256, 1).data;
+        const corner = rc.getImageData(10, 10, 1, 1).data;
+        const grey = (x: number): number => row[x * 4 + 1]!;
+        soft[mode] = 0;
+        for (let x = 0; x < 256; x++) if (grey(x) > 25 && grey(x) < 230) soft[mode]!++;
+        const good = corner[0]! > 200 && corner[1]! < 60 && grey(40) < 15 && grey(220) > 240 && grey(100) < 15 && grey(160) > 240;
+        ok &&= good;
+        notes.push(`${mode}: corner rgb ${corner[0]},${corner[1]},${corner[2]}, dark ${grey(40)}, light ${grey(220)}, edge ${soft[mode]} px wide`);
+      }
+      ok &&= soft.fsr! <= soft.bilinear! && soft.sharpen! <= soft.bilinear!;
+      check('the WebGL upscalers keep the picture the right way up, keep its colours and sharpen its edges', ok, notes.join('; '));
+    } catch (e) {
+      check('the WebGL upscalers keep the picture the right way up, keep its colours and sharpen its edges', false, String(e));
+    }
+    // The <video> way: frames made in the page have to reach a <video> element, in the browsers that can do it.
+    if (videoOutputSupported()) {
+      try {
+        const video = document.createElement('video');
+        video.style.cssText = 'position:fixed;left:0;top:0;width:64px;height:36px;opacity:0;pointer-events:none';
+        document.body.append(video);
+        const out = new VideoElementOutput(video);
+        const src = new OffscreenCanvas(96, 54);
+        const so = src.getContext('2d') as OffscreenCanvasRenderingContext2D;
+        for (let i = 0; i < 40 && video.videoWidth === 0; i++) {
+          so.fillStyle = `rgb(${i * 6},80,160)`;
+          so.fillRect(0, 0, 96, 54);
+          out.draw(await createImageBitmap(src));
+          await sleep(20);
+        }
+        const size = `${video.videoWidth}x${video.videoHeight}`;
+        out.close();
+        video.remove();
+        check('frames made in the page reach a video element (for the browser\'s own upscaler)', size === '96x54', `video ${size}`);
+      } catch (e) {
+        check('frames made in the page reach a video element (for the browser\'s own upscaler)', false, String(e));
+      }
     }
   }
 

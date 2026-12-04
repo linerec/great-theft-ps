@@ -233,6 +233,11 @@
                     <label class="switch"><input id="turnToggle" type="checkbox"><span data-i18n>Predict camera turns (experiment)</span></label>
                     <span id="turnNote" class="muted small"></span>
                   </div>
+                  <div class="opt" data-i18n-attr="title" title="A test: how the picture is scaled up to your screen. FSR 1 and the sharpening are AMD's open methods, run by your graphics card in the page. Video element hands the frames to the browser's video player, where Chrome or Edge on Windows can apply NVIDIA RTX Video Super Resolution (turn it on in the NVIDIA settings) or Edge's own upscaling. DLSS itself runs only inside games. Pick a lower quality to see the upscaling at work. Not with the picture worker.">
+                    <label for="enhanceMode" data-i18n>Picture enhancement (test)</label>
+                    <select id="enhanceMode"></select>
+                    <span id="enhanceNote" class="muted small"></span>
+                  </div>
                   <div class="opt opt-sound" data-i18n-attr="title" title="Plays the PS5's sound (Opus) on this page. If the browser cannot decode it, the reason is shown below. iPhone needs iOS 26 or later; the sound is set to play even with the silent switch on, but if you hear nothing, check the switch and the volume.">
                     <label class="switch"><input id="soundToggle" type="checkbox" checked><span data-i18n>Sound</span></label>
                     <input id="volume" class="range" type="range" min="0" max="100" step="1" value="100" data-i18n-attr="aria-label" aria-label="Volume">

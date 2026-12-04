@@ -127,6 +127,11 @@ export class WorkerVideoPlayer {
     return null;
   }
   turnInput(_x: number, _y: number): void {}
+  /** Picture enhancement (web/enhance.ts) is not in the worker either: it draws on an element of the page. */
+  setOutput(_output: null): void {}
+  get output(): null {
+    return null;
+  }
 
   #activeSentAt = -Infinity;
   /**

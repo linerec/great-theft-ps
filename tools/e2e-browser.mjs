@@ -97,7 +97,7 @@ const bridge = await startBridge({
 
 const profileDir = mkdtempSync(path.join(tmpdir(), 'gtp-e2e-'));
 const url = e2ePageUrl(bridge.url, 'e2e=1'); // the PS5 page is the default view
-const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', `--user-data-dir=${profileDir}`, url], { stdio: 'ignore', windowsHide: true });
+const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', `--user-data-dir=${profileDir}`, url], { stdio: 'ignore', windowsHide: true });
 
 let exitCode = 1;
 try {

@@ -184,6 +184,41 @@ speed the turn up while the stick is held and slow it down near targets, which a
 then simply never switch itself on. The HUD moves with the picture, and the edges are stretched while it moves. The
 picture worker (`?worker=1`) does not have it.
 
+## Upscaling the picture (2026-12-04, a test switch)
+
+Settings, "Picture enhancement (test)", or `?enhance=bilinear | sharpen | fsr | video` (`web/enhance.ts`). The picture
+then goes to an element of its own over the stage instead of the stage's canvas:
+
+| Mode | What it is |
+| --- | --- |
+| `bilinear` | The graphics card's plain scaling, drawn with WebGL: the yardstick. |
+| `sharpen` | Plain scaling, then AMD's contrast-adaptive sharpening (RCAS from FSR 1). |
+| `fsr` | AMD FidelityFX Super Resolution 1: edge-adaptive upscaling (EASU) to the screen's own pixels, then RCAS. |
+| `video` | The frames go into a MediaStream shown by a `<video>`. Chrome and Edge on Windows run their video upscaler on a `<video>` and never on a canvas: NVIDIA RTX Video Super Resolution (NVIDIA App or Control Panel, "RTX Video Enhancement", super resolution on) or Edge's own. |
+
+The WebGL modes draw at the size the picture covers on the screen (CSS size × pixel ratio, at most 4K), so the
+browser does not scale their work again. To see them work, ask the console for a lower quality: the page then scales
+up 720p or 540p instead of showing 1080p as it came.
+
+Checked: `npm run e2e` (software WebGL) — the picture stays the right way up, the colours survive, and FSR's edge is
+2 px wide where plain scaling's is 4 at ×4; frames made in the page reach a `<video>`. In Chrome on a Mac with the
+pretend console (`npm run preview`, 960x540 to the window's 773x435): all modes draw, 0.7 to 1.2 ms a frame on the
+page's thread. **Not checked:** the real PS5 stream with these on, a real upscale (×1.5 or ×2) on a phone, and whether
+RTX Video Super Resolution takes a `<video>` whose frames are made in the page (it needs a Windows PC with an RTX card;
+NVIDIA's own pages speak of video sites). The turn prediction does not move a picture drawn there; the worker has none
+of it; a screenshot of the picture shows the stage under it, not the enhanced picture.
+
+**DLSS is not one of them, and cannot be.** DLSS 2 to 4.5 and DLSS 5 run inside a game, through NVIDIA's SDK, on the
+game's depth buffer and motion vectors; a page has only the finished picture, and no browser exposes it. What exists
+outside games, for anybody who wants to feel it with this page on Windows:
+
+- RTX Video Super Resolution, above (`video` mode): NVIDIA's own, free, from the same family of networks.
+- Lossless Scaling (a paid Steam app): its upscalers and frame generation work on any window, a browser too. Frame
+  generation adds about a frame of delay.
+- NeuralScreen (perseval-BLR/NeuralScreen on GitHub, and copies): lays DLSS 5's neural rendering over a window. It ships
+  an NVIDIA DLL its own README calls leaked, the program is unsigned, and the README gives 25 to 60 ms of added delay
+  (10 to 20 with Boost). Not part of this project, and not to be put in it.
+
 ## Not yet looked at
 
 - The official app on the same network, measured the same way (only a guess so far that it sees the same stalls).
