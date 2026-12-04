@@ -404,16 +404,18 @@ body.touch-live #stageBox { width: 100%; height: 100%; border-radius: 0; border:
 body.touch-live #game, body.touch-live .picture-over { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: #000; }
 body.touch-live #stageBox .hint, body.touch-live #ps5Overlay { display: none; }
 .touch-layer { position: fixed; inset: 0; z-index: 41; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
-  --b: clamp(44px, 14vh, 76px); --g: calc(var(--b) * .16);
+  /* From the height lying down, but never so large that the middle row meets R1 on a screen less wide than 16:9 (a tablet,
+     an older phone): the menu button lay on R1 at 667×375 and 1024×768. */
+  --b: clamp(40px, min(14vh, 6.6vw), 76px); --g: calc(var(--b) * .16);
   --l: max(14px, env(safe-area-inset-left, 0px)); --r: max(14px, env(safe-area-inset-right, 0px));
   --t: max(10px, env(safe-area-inset-top, 0px)); --btm: max(14px, env(safe-area-inset-bottom, 0px));
-  --dy: calc(var(--t) + var(--b) * .8 + var(--g) * 2); --d: calc(var(--b) * .82);
+  --sh: max(40px, calc(var(--b) * .8)); --dy: calc(var(--t) + var(--sh) + var(--g) * 2); --d: calc(var(--b) * .82);
   --ph: max(40px, calc(var(--b) * .55)); } /* the small buttons of the middle: never lower than a finger needs (they were 30 px on a phone lying down) */
 .touch-layer[hidden] { display: none; }
 .tc { position: absolute; display: grid; place-items: center; color: #fff; font: 700 1rem/1 system-ui, sans-serif; text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
   background: rgba(255, 255, 255, .13); border: 1.5px solid rgba(255, 255, 255, .42); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
 .tc.on { background: rgba(255, 255, 255, .5); border-color: #fff; }
-.tc-shoulder { top: var(--t); width: calc(var(--b) * 1.5); height: calc(var(--b) * .8); border-radius: 12px; }
+.tc-shoulder { top: var(--t); width: calc(var(--b) * 1.5); height: var(--sh); border-radius: 12px; }
 .tc-l2 { left: var(--l); } .tc-l1 { left: calc(var(--l) + var(--b) * 1.5 + var(--g)); }
 .tc-r2 { right: var(--r); } .tc-r1 { right: calc(var(--r) + var(--b) * 1.5 + var(--g)); }
 .tc-dpad { width: var(--d); height: var(--d); border-radius: 10px; font-size: .8rem; }
@@ -426,7 +428,7 @@ body.touch-live #stageBox .hint, body.touch-live #ps5Overlay { display: none; }
 .tc-fl { right: calc(var(--r) + var(--b) * 2); bottom: calc(var(--btm) + var(--b)); }
 .tc-fr { right: var(--r); bottom: calc(var(--btm) + var(--b)); }
 .tc-fu { right: calc(var(--r) + var(--b)); bottom: calc(var(--btm) + var(--b) * 2); }
-.tc-small { bottom: var(--btm); width: calc(var(--b) * .8); height: calc(var(--b) * .8); border-radius: 50%; font-size: .75rem; }
+.tc-small { bottom: var(--btm); width: var(--sh); height: var(--sh); border-radius: 50%; font-size: .75rem; }
 .tc-l3 { left: calc(var(--l) + var(--b) * 3.2); } .tc-r3 { right: calc(var(--r) + var(--b) * 3.3); }
 .tc-pill { top: var(--t); height: var(--ph); min-width: 40px; padding: 0 10px; border-radius: 999px; font-size: .68rem; letter-spacing: .03em; }
 .tc-create { left: calc(50% - var(--b) * 2.7); } .tc-touchpad { left: calc(50% - var(--b) * 1.15); width: calc(var(--b) * 1.1); }
@@ -602,6 +604,8 @@ button.hud-pill { cursor: pointer; }
 }
 /* A short picture (the same phone: 200 px of picture): above the bar there is no room for a panel, which showed its heading
    and a line. An open panel takes the whole picture instead, the bar included; its own × (or Esc) closes it. */
+/* Too low for the tip between the pills at the top and the bar at the bottom: it lay on the bar. */
+@container player-hud (max-height: 260px) { .hud-tip { display: none; } }
 @container player-hud (max-height: 340px) {
   .hud .panel, #keysPanel { left: 4px; right: 4px; top: 4px; bottom: 4px; width: auto; max-height: none; z-index: 2; padding: 10px 12px; } /* ".hud .panel": the panel's own rule comes later in this file */
 }
@@ -702,6 +706,8 @@ button.hud-pill { cursor: pointer; }
 .kg-icon .ic { width: 14px; height: 14px; }
 body.touch-live .key-guide { display: none; }
 .player[data-idle="true"] { cursor: none; }
+/* A double tap on the picture zoomed the page on a phone (see holdZoom in player-ui.ts). */
+.player[data-live="true"], body.stage-full .player { touch-action: manipulation; }
 .player[data-live="true"] #game { cursor: pointer; }
 .player[data-locked="true"] #game { cursor: none; }
 
@@ -717,6 +723,22 @@ body.stage-full .player { position: fixed; inset: 0; z-index: 60; width: 100vw; 
 body.stage-full .player .stagebox { width: 100%; flex: 1 1 0; min-height: 0; }
 body.stage-full .player #game, body.stage-full .player .picture-over { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: #000; }
 body.stage-full .player .key-guide { order: 0; border-top: 0; border-bottom: 1px solid #1c2a3b; background: rgba(8, 13, 20, .94); }
+/* A phone lying down: a game on covers the screen by itself, as full screen does. In the card the picture had what the
+   page's header and the key guide left of 360 to 430 px: a quarter of the screen, 254×143 on an iPhone. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
+  body:has(.player[data-live="true"]) { overflow: hidden; overscroll-behavior: none; }
+  .player[data-live="true"] { position: fixed; inset: 0; z-index: 60; width: 100vw; height: 100dvh; max-width: none !important; border: 0; border-radius: 0; background: #000; box-shadow: none; }
+  .player[data-live="true"] .stagebox { width: 100%; flex: 1 1 0; min-height: 0; border: 0; border-radius: 0; }
+  .player[data-live="true"] #game, .player[data-live="true"] .picture-over { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: #000; }
+}
+/* On a touch screen, or a screen this short, full screen is for the picture: the key guide (keys of a keyboard) took 145 px
+   of a phone's 360 to 430, and left the picture under two thirds of the height. B still shows it on a computer. */
+@media (pointer: coarse), (max-height: 560px) {
+  .player:fullscreen .key-guide, .player:-webkit-full-screen .key-guide, body.stage-full .player .key-guide { display: none; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
+  .player[data-live="true"] .key-guide { display: none; }
+}
 /* A wider picture on a computer: the cards beside it fold away. */
 body.theater main { max-width: none; padding-top: 12px; }
 body.theater .ps5grid { grid-template-columns: minmax(0, 1fr); }
@@ -788,6 +810,23 @@ html[data-lang-pending] body { visibility: hidden; }
   .tc-small { width: var(--sh); height: var(--sh); }
   .tc-l3 { left: calc(var(--l) + var(--b) * 1.6); } /* further from R3, which it met in the middle of a narrow screen */
   .tc-panel { top: calc(var(--row2) + var(--ph) + var(--g)); } /* under the row of its button, as it is lying down */
+}
+/* The narrowest phones (320 px upright, 568 lying down): the small buttons of the middle lay on one another and on R1.
+   Upright they get narrower; lying down they move to a row of their own under the shoulders, where the middle is empty. */
+@media (orientation: portrait) and (max-width: 340px) {
+  .tc-create { width: 62px; }
+  .tc-touchpad { left: calc(var(--l) + 68px); width: 42px; }
+  .tc-options { right: calc(var(--r) + 86px); width: 70px; padding: 0 4px; }
+  .tc-ps { right: calc(var(--r) + 44px); }
+}
+@media (orientation: landscape) and (max-width: 640px) {
+  .tc-pill, .tc-menu { top: calc(var(--t) + var(--sh) + var(--g)); }
+  /* Placed by their words' width, which does not shrink with the screen as the button size does. */
+  .tc-pill { padding: 0 4px; }
+  .tc-create { left: calc(50% - 150px); width: 66px; } .tc-touchpad { left: calc(50% - 78px); width: 46px; }
+  .tc-options { left: calc(50% - 26px); width: 74px; } .tc-ps { left: calc(50% + 54px); width: 40px; }
+  .tc-menu { left: calc(50% + 100px); width: 40px; }
+  .tc-panel { top: calc(var(--t) + var(--sh) + var(--g) * 2 + var(--ph)); }
 }
 /* The menu of the touch pad is dark whatever the theme of the page: a button with no ground of its own took the page's ink
    (dark on dark in the light theme). */

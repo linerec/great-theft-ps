@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, describeClosed, fallbackTextBox, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
+  captureName, DEFAULT_LOOK, describeClosed, fallbackTextBox, viewportContent, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -181,8 +181,8 @@ describe('the picture look', () => {
   it('makes a saved look safe: bad values go back, good ones stay, extremes are held in range', () => {
     assert.deepEqual(readLook(null), DEFAULT_LOOK);
     assert.deepEqual(readLook({ fit: 'nonsense', brightness: 'x', contrast: null, saturation: undefined }), DEFAULT_LOOK);
-    assert.deepEqual(readLook({ fit: 'cover', brightness: 120, contrast: 90, saturation: 0 }), { fit: 'cover', brightness: 120, contrast: 90, saturation: 0 });
-    assert.deepEqual(readLook({ brightness: 9999, contrast: -5, saturation: 500 }), { fit: 'contain', brightness: 150, contrast: 50, saturation: 200 });
+    assert.deepEqual(readLook({ fit: 'cover', brightness: 120, contrast: 90, saturation: 0 }), { brightness: 120, contrast: 90, saturation: 0 }, 'a "fit" saved by an older page is dropped: the picture is always shown whole');
+    assert.deepEqual(readLook({ brightness: 9999, contrast: -5, saturation: 500 }), { brightness: 150, contrast: 50, saturation: 200 });
   });
 });
 
@@ -353,5 +353,16 @@ describe('the words over the picture', () => {
     const box = fallbackTextBox(1920, 1080);
     assert.ok(box.boxW > 'Reconnecting…'.length * box.size * 0.5 && box.boxW <= 1920);
     assert.ok(box.boxH > box.size * 2);
+  });
+});
+
+describe('the viewport', () => {
+  it('cannot be zoomed while playing, and is the page\'s own otherwise', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+    assert.ok(html.includes(`<meta name="viewport" content="${viewportContent(false)}">`), 'outside a game it is what the page starts with');
+    assert.match(viewportContent(true), /maximum-scale=1/);
+    assert.match(viewportContent(true), /user-scalable=no/);
+    assert.match(viewportContent(true), /viewport-fit=cover/, 'the picture still reaches under a notch');
   });
 });

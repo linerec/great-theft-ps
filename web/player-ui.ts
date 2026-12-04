@@ -8,7 +8,7 @@
 import { QUALITY_PRESETS, type QualityPreset } from '../src/bridge/quality.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, type PictureLook,
+  captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, viewportContent, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, type PictureLook,
 } from './player-logic.ts';
 import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
 import { consoleName } from './ps5.ts';
@@ -109,6 +109,21 @@ function paintFull(): void {
   $('heroFullIcon').setAttribute('href', on ? '#i-shrink' : '#i-expand');
   $<HTMLButtonElement>('heroFull').setAttribute('aria-pressed', String(on));
   player.dataset.full = String(on);
+  holdZoom();
+}
+
+// While a game is on, or in full screen, the page is not zoomed (see viewportContent): what zoomed it was a pinch or a
+// double tap on the picture, and an iPhone gives no gesture back to undo it while the touch pad covers the page.
+const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+function holdZoom(): void {
+  const content = viewportContent(live || isFull());
+  if (viewportMeta && viewportMeta.content !== content) viewportMeta.content = content;
+}
+// An iPhone zooms on these whatever the page's viewport says; the touch pad stops them on itself, this on the picture.
+for (const type of ['gesturestart', 'gesturechange', 'dblclick'] as const) {
+  player.addEventListener(type, (e) => {
+    if (live || isFull()) e.preventDefault();
+  });
 }
 const onFullChange = (): void => {
   // Left by the browser itself (Esc held, F11): put away what was set up for it.
@@ -622,7 +637,6 @@ try {
   look = DEFAULT_LOOK;
 }
 const lookInputs = { brightness: $<HTMLInputElement>('lookBrightness'), contrast: $<HTMLInputElement>('lookContrast'), saturation: $<HTMLInputElement>('lookSaturation') };
-const fitSelect = $<HTMLSelectElement>('fitMode');
 
 function applyLook(): void {
   // Only the PS5 page: the lab's test games are drawn on the same canvas and are shown as they are.
@@ -631,11 +645,9 @@ function applyLook(): void {
   // picture are on the first, and must not look different from the picture they stand in for.
   for (const c of picture === canvas ? [canvas] : [canvas, picture]) {
     c.style.filter = on ? lookFilter(look) : '';
-    c.style.objectFit = on ? look.fit : '';
   }
 }
 function paintLook(): void {
-  fitSelect.value = look.fit;
   for (const key of ['brightness', 'contrast', 'saturation'] as const) {
     lookInputs[key].value = String(look[key]);
     $(`o_look${key[0]!.toUpperCase()}${key.slice(1)}`).textContent = `${look[key]}%`;
@@ -647,7 +659,6 @@ function changeLook(next: PictureLook): void {
   paintLook();
   applyLook();
 }
-fitSelect.addEventListener('change', () => changeLook(readLook({ ...look, fit: fitSelect.value })));
 for (const key of ['brightness', 'contrast', 'saturation'] as const) lookInputs[key].addEventListener('input', () => changeLook(readLook({ ...look, [key]: Number(lookInputs[key].value) })));
 $<HTMLButtonElement>('lookReset').addEventListener('click', () => changeLook(DEFAULT_LOOK));
 paintLook();
@@ -718,6 +729,7 @@ document.addEventListener('gtp:link', (e) => {
   hud.setLive(live, performance.now());
   hudEl.hidden = !live;
   player.dataset.live = String(live);
+  holdZoom();
   if (live) {
     playingSince = performance.now();
     advisor.restart(playingSince);

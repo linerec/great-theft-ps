@@ -197,21 +197,33 @@ export function pictureFallback(state: string, frameAgeMs: number): { keepPictur
   return { keepPicture: false, text: state === 'ready' ? t('Waiting for video…') : '' };
 }
 
+/**
+ * The page's viewport. While a game is on (and in full screen) the page cannot be zoomed: two fingers on the touch pad, or
+ * a double tap, zoomed the whole page in, and an iPhone does not zoom back by itself; setting the limit also takes back a
+ * zoom that was already there. Outside a game the page zooms as any page does.
+ */
+export function viewportContent(playing: boolean): string {
+  return playing ? 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' : 'width=device-width, initial-scale=1, viewport-fit=cover';
+}
+
 /** The size of the words drawn over the picture (and of the box behind them), for a canvas of this size: 1/30 of its height, never under 16. */
 export function fallbackTextBox(width: number, height: number): { size: number; boxW: number; boxH: number } {
   const size = Math.max(16, Math.round(height / 30));
   return { size, boxW: Math.min(width, size * 15), boxH: Math.round(size * 2.5) };
 }
 
-export type Fit = 'contain' | 'cover' | 'fill';
+/**
+ * How the picture is shown is not a choice any more: always whole, in its own proportions. "Fill (edges cropped)" made
+ * a phone's full screen look zoomed in (a 16:9 picture on a 19.5:9 screen loses a sixth of its height), and a "fit" saved
+ * by an older page is ignored.
+ */
 export interface PictureLook {
-  fit: Fit;
   /** Percent: 100 is the picture as it comes. */
   brightness: number;
   contrast: number;
   saturation: number;
 }
-export const DEFAULT_LOOK: PictureLook = { fit: 'contain', brightness: 100, contrast: 100, saturation: 100 };
+export const DEFAULT_LOOK: PictureLook = { brightness: 100, contrast: 100, saturation: 100 };
 
 /** A number held in range; anything that is not a number (null would count as 0) goes back to the default. */
 const clamp = (v: unknown, lo: number, hi: number, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
@@ -219,9 +231,7 @@ const clamp = (v: unknown, lo: number, hi: number, fallback: number): number => 
 /** What a saved look says, made safe: anything odd goes back to the default. */
 export function readLook(raw: unknown): PictureLook {
   const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const fit: Fit = o.fit === 'cover' || o.fit === 'fill' ? o.fit : 'contain';
   return {
-    fit,
     brightness: clamp(o.brightness, 50, 150, 100),
     contrast: clamp(o.contrast, 50, 150, 100),
     saturation: clamp(o.saturation, 0, 200, 100),

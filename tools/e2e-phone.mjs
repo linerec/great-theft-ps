@@ -209,6 +209,70 @@ try {
     await page(`document.querySelector('.tc-menu').click()`);
     await fits('the touch pad, lying down');
   }
+  // Lying down, and in full screen either way: the picture is whole and as large as the screen allows (one side of it is the
+  // screen's), the page is not zoomed, and nothing over the picture lies on something else. Three phones, three proportions.
+  const PICTURE = `(() => {
+    const seen = (el) => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; for (let p = el; p; p = p.parentElement) { const s = getComputedStyle(p); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false; } return true; };
+    const name = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+    const pic = document.getElementById('game'), R = pic.getBoundingClientRect(), fit = getComputedStyle(pic).objectFit;
+    const k = Math.min(R.width / pic.width, R.height / pic.height), w = pic.width * k, h = pic.height * k;
+    const c = { left: R.left + (R.width - w) / 2, top: R.top + (R.height - h) / 2 };
+    const inView = c.left >= -1 && c.top >= -1 && c.left + w <= innerWidth + 1 && c.top + h <= innerHeight + 1;
+    const fills = Math.max(w / innerWidth, h / innerHeight);
+    const ctrls = [...document.querySelectorAll('.hud button, .hud .hud-pill, .hud .panel, .hud-more, .hud-bar, .hud-tip, .key-guide, .touch-layer .tc, .touch-layer .tc-menu')].filter(seen);
+    const overlap = [];
+    for (let i = 0; i < ctrls.length; i++) for (let j = i + 1; j < ctrls.length; j++) { const a = ctrls[i], b = ctrls[j]; if (a.contains(b) || b.contains(a)) continue; const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) overlap.push(name(a) + ' on ' + name(b)); }
+    return { fit, inView, fills: Math.round(fills * 100), zoom: visualViewport.scale, viewport: document.querySelector('meta[name=viewport]').content, overlap: [...new Set(overlap)].slice(0, 4) };
+  })()`;
+  const pictureFits = async (where) => {
+    const p = await page(PICTURE);
+    say(p.fit === 'contain' && p.inView && p.fills >= 99 && p.zoom === 1 && p.overlap.length === 0, `${where}: the picture is whole, as large as the screen allows, and nothing over it lies on anything else`, `${p.fills}% of the screen, ${p.fit}, ${p.inView ? 'in view' : 'PAST THE EDGE'}${p.overlap.length ? ', ' + p.overlap.join('; ') : ''}`);
+    return p;
+  };
+  for (const phone of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 568, height: 320 }]) {
+    const at = `${phone.width}x${phone.height} lying down`;
+    for (const touchPad of [false, true]) {
+      await send('Emulation.setDeviceMetricsOverride', { width: phone.width, height: phone.height, deviceScaleFactor: 2, mobile: true, screenOrientation: { type: 'landscapePrimary', angle: 90 } });
+      await send('Page.navigate', { url: `${bridge.url}?lang=en` });
+      await until(`document.readyState === 'complete' && !!document.querySelector('#ps5Consoles .console')`, 8000);
+      await page(`localStorage.setItem('gtp.touch', '${touchPad ? 1 : 0}'); localStorage.removeItem('gtp.keyGuide'); localStorage.setItem('gtp.look', JSON.stringify({ fit: 'cover' }))`);
+      await send('Page.navigate', { url: `${bridge.url}?lang=en` });
+      await until(`document.readyState === 'complete' && !!document.querySelector('#ps5Consoles .console')`, 8000);
+      await page(`document.getElementById('ps5Cta2').click()`);
+      await until(`!document.getElementById('hud').hidden && document.getElementById('game').width > 640`, 10000);
+      await sleep(400);
+      await page(`document.getElementById('ps5Stage').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 60, clientY: 120 }))`);
+      const p = await pictureFits(`${at}, ${touchPad ? 'the touch pad' : 'connected, with the bar'} (an old "Fill" choice saved)`);
+      say(/maximum-scale=1/.test(p.viewport), `${at}: the page cannot be zoomed while a game is on`, p.viewport);
+      if (!touchPad) {
+        await page(`document.getElementById('hudFull').click()`);
+        await sleep(400);
+        await pictureFits(`${at}, full screen`);
+        await page(`document.getElementById('hudFull').click()`);
+      }
+      await page(`document.getElementById('hudDisconnect').click()`);
+      if (!touchPad) {
+        await sleep(300);
+        say(!/maximum-scale/.test(await page(`document.querySelector('meta[name=viewport]').content`)), `${at}: after the game the page zooms again`);
+      }
+    }
+  }
+  for (const phone of PHONES) {
+    await send('Emulation.setDeviceMetricsOverride', { width: phone.width, height: phone.height, deviceScaleFactor: 2, mobile: true });
+    await send('Page.navigate', { url: `${bridge.url}?lang=${phone.lang}` });
+    await until(`document.readyState === 'complete' && !!document.querySelector('#ps5Consoles .console')`, 8000);
+    await page(`localStorage.setItem('gtp.touch', '0')`);
+    await send('Page.navigate', { url: `${bridge.url}?lang=${phone.lang}` });
+    await until(`document.readyState === 'complete' && !!document.querySelector('#ps5Consoles .console')`, 8000);
+    await page(`document.getElementById('ps5Cta2').click()`);
+    await until(`!document.getElementById('hud').hidden && document.getElementById('game').width > 640`, 10000);
+    await page(`document.getElementById('hudFull').click()`);
+    await sleep(400);
+    await pictureFits(`${phone.width}x${phone.height} upright, full screen`);
+    await page(`document.getElementById('hudFull').click()`);
+    await page(`document.getElementById('hudDisconnect').click()`);
+  }
+
   ws.close();
   console.log(failed ? '\nE2E PHONE FAIL' : '\nE2E PHONE PASS');
 } catch (e) {

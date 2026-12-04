@@ -129,6 +129,16 @@ is now different:
 - the touch pad, held upright: the middle row (CREATE, touchpad, OPTIONS, PS, the menu) went under the shoulder buttons
   and each other; upright it is a second row under the shoulders, and L3 is clear of R3. Lying down it is as before, with
   the middle buttons 40 px tall.
+- (2026-12-03, after the owner found the picture "a little zoomed" on a phone) the picture is always shown whole, in its own
+  proportions: the "Fit" choice is gone ("Fill (edges cropped)" cut a sixth off a 16:9 picture on a 19.5:9 phone in full
+  screen, and a fit saved by an older page is ignored). While a game is on, and in full screen, the page cannot be zoomed
+  (the viewport gets `maximum-scale=1`, which also takes back a zoom that was there; pinch and double tap are stopped on
+  the picture), and it zooms again afterwards. A phone lying down covers the screen with the picture as soon as a game is
+  on (in the card it had 254 × 143 px of 844 × 390, under the page's header and the key guide). In full screen on a
+  touch screen or a screen under 560 px tall the key guide is not shown (it took 145 px and left the picture two thirds of
+  the height). The tip over the picture goes when the picture is under 260 px tall (it lay on the bar). The touch pad's
+  sizes follow the width too, lying down (its menu lay on R1 at 667 × 375 and 1024 × 768), and on the narrowest phones
+  (320 × 568) its middle row is laid out by the words' widths.
 
 ## Where it is
 
@@ -179,11 +189,14 @@ is now different:
   a panel), the six panes of Settings, a search and the touch pad (upright and lying down) at 390 × 844 in English and
   360 × 740 in Korean, with a finger for a pointer, and measures: nothing scrolls sideways, sticks out of its card or the
   screen, has its words cut, or is smaller than 38 px to press; the buttons of the touch pad do not lie on each other. It
-  passes now and fails in 40 places with the style sheet as it was. It is not part of `npm test` or `npm run e2e` (it
+  passes now and fails in 40 places with the style sheet as it was. Lying down at 844 × 390, 667 × 375 and 568 × 320, with the bar, in
+  full screen and with the touch pad, and upright in full screen, it also checks that the picture is whole and fills one
+  side of the screen, that the page cannot be zoomed while a game is on (and can afterwards), and that nothing over the
+  picture lies on anything else (with an old "Fill" saved: 27 failures with the page as it was before). It is not part of `npm test` or `npm run e2e` (it
   needs a Chrome, like `npm run e2e`, and takes about half a minute). The same screens were also looked at as pictures.
   **Not checked:** a real phone, Safari or Firefox (the 16 px rule against zooming and `pointer: coarse` were only seen in
   Chrome's emulation), the dialogs (add a console, the route, the shortcuts, the users) and the practice range at phone
-  size, the bar on a phone lying down outside full screen.
+  size. Whether an iPhone really takes the zoom back when the viewport changes was not seen.
 - **The browser's own full screen with the keyboard locked** was tried once in Chrome on a Mac (full screen, the bar, the
   panels, the toast about Esc). **Not** tried: holding Esc to leave, a real game under keyboard lock.
 - **Not tried:** an iPhone (the covering full screen, the bar, "Add to Home Screen" with the manifest), an Android phone
