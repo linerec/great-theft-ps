@@ -238,6 +238,21 @@
                     <select id="enhanceMode"></select>
                     <span id="enhanceNote" class="muted small"></span>
                   </div>
+                  <details id="nsGuide" class="look ns-guide">
+                    <summary data-i18n>Try DLSS 5 on this PC (NeuralScreen, Windows)</summary>
+                    <p id="nsFit" class="ns-fit small"></p>
+                    <p class="muted small" data-i18n>NeuralScreen is a free Windows program by someone else that lays NVIDIA DLSS 5's neural rendering over any window, this page too. It runs on the PC you play on, not on the server, which only sends the picture. It is not part of Great Theft P.S.</p>
+                    <ol class="small ns-steps">
+                      <li data-i18n>Download the latest release from <a href="https://github.com/perseval-BLR/NeuralScreen/releases" target="_blank" rel="noopener noreferrer">the original repository</a> only: copies with the same name exist. You can have the archive checked at <a href="https://www.virustotal.com" target="_blank" rel="noopener noreferrer">VirusTotal</a> first.</li>
+                      <li data-i18n>Unpack it into any folder and run <b>NeuralScreen.exe</b>. Windows warns about an unknown publisher, because it is not signed: "More info", then "Run anyway". It tests itself on three frames first.</li>
+                      <li data-i18n>Here: set Picture enhancement to Off, connect, and keep this browser in a window or in its own full screen (both work). Turn HDR off in Windows.</li>
+                      <li data-i18n>With Num Lock on, <b>Num2</b> opens its menu. Under Source choose <b>Window mode</b> and pick the window called "Great Theft P.S". Or point at this page and press <b>Num5</b>.</li>
+                      <li data-i18n>Keep <b>Boost</b> on (it is by default): it then adds 10 to 15 ms of delay instead of 25 to 30. <b>Num1</b> turns it on and off, to compare. <b>Num7</b> adds DLSS 4.5 frame generation (RTX 40 and 50), which adds delay again.</li>
+                      <li data-i18n><b>Ctrl+Alt+Q</b> quits it. To remove it, delete the folder (turn its autostart off first, if you turned it on).</li>
+                    </ol>
+                    <p class="muted small" data-i18n>Its own README says the DLSS file inside is a leaked NVIDIA build, and its licence allows personal, non-commercial use only: try it at your own risk, and not with games that have anti-cheat. The delay this page shows does not include what it adds: to measure that, film the pad and the screen in slow motion with it on and off.</p>
+                    <p class="muted small" data-i18n>Without Windows and an RTX card, the FSR 1 and sharpening modes above work in any browser. On Windows with an RTX card, "Video element" above can also get NVIDIA RTX Video Super Resolution: turn on Super resolution under RTX Video Enhancement in the NVIDIA App (System, Video).</p>
+                  </details>
                   <div class="opt opt-sound" data-i18n-attr="title" title="Plays the PS5's sound (Opus) on this page. If the browser cannot decode it, the reason is shown below. iPhone needs iOS 26 or later; the sound is set to play even with the silent switch on, but if you hear nothing, check the switch and the volume.">
                     <label class="switch"><input id="soundToggle" type="checkbox" checked><span data-i18n>Sound</span></label>
                     <input id="volume" class="range" type="range" min="0" max="100" step="1" value="100" data-i18n-attr="aria-label" aria-label="Volume">

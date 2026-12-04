@@ -820,3 +820,10 @@ html[data-lang-pending] body { visibility: hidden; }
 /* The menu of the touch pad is dark whatever the theme of the page: a button with no ground of its own took the page's ink
    (dark on dark in the light theme). */
 .tc-panel .btn.ghost { color: #e8edf5; border-color: rgba(255, 255, 255, .3); }
+/* The NeuralScreen guide under "Picture enhancement": whether this PC can run it, coloured by the answer. */
+.ns-guide ol { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+.ns-guide a { color: var(--accent); }
+.ns-fit { margin: 0; font-weight: 600; }
+.ns-fit[data-fit="yes"], .ns-fit[data-fit="likely"] { color: var(--ok, #4ade80); }
+.ns-fit[data-fit="doubtful"], .ns-fit[data-fit="unknown"] { color: var(--warn, #fbbf24); }
+.ns-fit[data-fit="no"] { color: var(--muted); }

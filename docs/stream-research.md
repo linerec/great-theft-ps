@@ -217,7 +217,10 @@ outside games, for anybody who wants to feel it with this page on Windows:
   generation adds about a frame of delay.
 - NeuralScreen (perseval-BLR/NeuralScreen on GitHub, and copies): lays DLSS 5's neural rendering over a window. It ships
   an NVIDIA DLL its own README calls leaked, the program is unsigned, and the README gives 25 to 60 ms of added delay
-  (10 to 20 with Boost). Not part of this project, and not to be put in it.
+  (10 to 20 with Boost). Not part of this project, and not to be put in it. The settings have a guide to it under
+  "Picture enhancement" ("Try DLSS 5 on this PC"): the steps from its README, the risks, and whether the PC the page is
+  open on can run it (Windows, and the RTX generation of the card WebGL names: `web/pc-check.ts`). Only the guide and
+  the check were tried (a Mac, in Chrome: "not a Windows PC"); NeuralScreen itself has not been run with this page.
 
 ## Not yet looked at
 

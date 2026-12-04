@@ -25,6 +25,7 @@ import { mountConsoleCalibration } from './calibrate-console.ts';
 import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
 import { VideoPlayer } from './video-player.ts';
 import { WorkerVideoPlayer, workerPictureSupported } from './video-worker-client.ts';
+import { neuralScreenCheck, platformOfThisDevice, rendererOfThisDevice, type PcCheck } from './pc-check.ts';
 import { ENHANCE_MODES, ENHANCE_NAMES, GlUpscaler, outputSize, parseEnhance, VideoElementOutput, videoOutputSupported, type EnhanceMode, type FrameOutput } from './enhance.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
 import { fallbackTextBox, padBusy, pictureFallback, sessionActive } from './player-logic.ts';
@@ -792,6 +793,22 @@ enhanceSelect.addEventListener('change', () => {
   }
 });
 setInterval(paintEnhanceNote, 1000);
+
+// The NeuralScreen guide says whether this PC can run it: looked at once, when the guide is first opened (it makes a
+// small WebGL context to ask the card's name).
+let pcCheck: PcCheck | null = null;
+function paintPcCheck(): void {
+  if (!pcCheck) return;
+  const el = $<HTMLElement>('nsFit');
+  el.textContent = t(pcCheck.say, { gpu: pcCheck.gpu });
+  el.dataset.fit = pcCheck.fit;
+}
+$<HTMLDetailsElement>('nsGuide').addEventListener('toggle', () => {
+  if (pcCheck || !$<HTMLDetailsElement>('nsGuide').open) return;
+  pcCheck = neuralScreenCheck(platformOfThisDevice(), rendererOfThisDevice());
+  paintPcCheck();
+});
+onLang(paintPcCheck);
 
 /** Hitches the viewer saw since connecting. */
 let hitchesSeen = 0;
