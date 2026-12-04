@@ -34,6 +34,7 @@ export const KO_PLAY: Record<string, string> = {
   // web/player-ui.ts
   'Full screen. Esc releases the mouse; hold it to leave full screen.': '전체 화면 중입니다. Esc는 마우스를 풀고, 길게 누르면 전체 화면이 꺼집니다.',
   'Exit full screen (F)': '전체 화면 끄기 (F)',
+  'Exit full screen': '전체 화면 끄기',
   'Full screen (F)': '전체 화면 (F)',
   'Turn off wide view (T)': '넓게 보기 끄기 (T)',
   'Wide view (T)': '넓게 보기 (T)',

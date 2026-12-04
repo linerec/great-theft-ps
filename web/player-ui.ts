@@ -46,6 +46,7 @@ let toldAboutEsc = false;
  * player covers the window instead, which is as far as such a browser lets a page go; "Add to Home Screen" is the rest.
  */
 async function enterFull(): Promise<void> {
+  autoCovered = false; // asked for: it stays when the phone is turned
   if (fullApi === 'none') {
     document.body.classList.add('stage-full');
   } else {
@@ -79,6 +80,7 @@ async function enterFull(): Promise<void> {
 }
 
 async function exitFull(): Promise<void> {
+  autoCovered = false; // put away on purpose: not covered again until the phone is turned or the next game
   document.body.classList.remove('stage-full');
   if (keyboardLocked) {
     keyboard()?.unlock?.();
@@ -110,7 +112,27 @@ function paintFull(): void {
   $<HTMLButtonElement>('heroFull').setAttribute('aria-pressed', String(on));
   player.dataset.full = String(on);
   holdZoom();
+  // The touch pad's menu says which way its button goes.
+  document.dispatchEvent(new CustomEvent('gtp:full', { detail: { on } }));
 }
+
+// A phone lying down: a game covers the screen by itself as soon as it is on (in the card the picture had what the page's
+// header and the key guide left: 254×143 of 844×390). It is the window-covering full screen, so the button of the bar
+// shows it as on and takes it back to the card; held upright again, the card comes back by itself.
+const phoneLyingDown = matchMedia('(pointer: coarse) and (orientation: landscape) and (max-height: 560px)');
+let autoCovered = false;
+function autoCover(): void {
+  if (live && phoneLyingDown.matches && !isFull() && !document.body.classList.contains('touch-live')) {
+    document.body.classList.add('stage-full');
+    autoCovered = true;
+    paintFull();
+  } else if (autoCovered && (!live || !phoneLyingDown.matches) && !fullElement()) {
+    document.body.classList.remove('stage-full');
+    autoCovered = false;
+    paintFull();
+  }
+}
+phoneLyingDown.addEventListener('change', autoCover);
 
 // While a game is on, or in full screen, the page is not zoomed (see viewportContent): what zoomed it was a pinch or a
 // double tap on the picture, and an iPhone gives no gesture back to undo it while the touch pad covers the page.
@@ -730,6 +752,8 @@ document.addEventListener('gtp:link', (e) => {
   hudEl.hidden = !live;
   player.dataset.live = String(live);
   holdZoom();
+  // After the touch pad has been put up or not for this game (on the same event): it covers the screen itself.
+  setTimeout(autoCover, 0);
   if (live) {
     playingSince = performance.now();
     advisor.restart(playingSince);

@@ -134,7 +134,9 @@ is now different:
   screen, and a fit saved by an older page is ignored). While a game is on, and in full screen, the page cannot be zoomed
   (the viewport gets `maximum-scale=1`, which also takes back a zoom that was there; pinch and double tap are stopped on
   the picture), and it zooms again afterwards. A phone lying down covers the screen with the picture as soon as a game is
-  on (in the card it had 254 × 143 px of 844 × 390, under the page's header and the key guide). In full screen on a
+  on (in the card it had 254 × 143 px of 844 × 390, under the page's header and the key guide); that is the window-covering
+  full screen, so the bar's full screen button shows it as on and takes the picture back to the card (held upright again,
+  it goes back by itself). The touch pad's menu says "Exit full screen" in full screen (it said "Full screen" either way). In full screen on a
   touch screen or a screen under 560 px tall the key guide is not shown (it took 145 px and left the picture two thirds of
   the height). The tip over the picture goes when the picture is under 260 px tall (it lay on the bar). The touch pad's
   sizes follow the width too, lying down (its menu lay on R1 at 667 × 375 and 1024 × 768), and on the narrowest phones

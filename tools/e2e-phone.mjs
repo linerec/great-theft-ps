@@ -245,10 +245,32 @@ try {
       const p = await pictureFits(`${at}, ${touchPad ? 'the touch pad' : 'connected, with the bar'} (an old "Fill" choice saved)`);
       say(/maximum-scale=1/.test(p.viewport), `${at}: the page cannot be zoomed while a game is on`, p.viewport);
       if (!touchPad) {
+        // Covered by itself, and the bar's button says so: pressed, it takes the picture back to the card...
+        const pressed = () => page(`document.getElementById('hudFull').getAttribute('aria-pressed')`);
+        const covers = () => page(`(() => { const r = document.getElementById('ps5Stage').getBoundingClientRect(); return r.top <= 0 && r.height >= innerHeight - 1; })()`);
+        say((await pressed()) === 'true' && (await covers()), `${at}: a game on covers the screen, and the full screen button shows it as on`);
         await page(`document.getElementById('hudFull').click()`);
         await sleep(400);
+        say((await pressed()) === 'false' && !(await covers()), `${at}: the same button takes the picture back to the page`);
+        // ...and again, to full screen.
+        await page(`document.getElementById('hudFull').click()`);
+        await sleep(400);
+        say((await pressed()) === 'true', `${at}: and once more to full screen`);
         await pictureFits(`${at}, full screen`);
         await page(`document.getElementById('hudFull').click()`);
+      } else {
+        // The touch pad's menu: its full screen button says which way it goes, and comes back.
+        const fullButton = `[...document.querySelectorAll('.tc-panel button')].find((b) => /Full screen|Exit full screen/.test(b.textContent))`;
+        await page(`document.querySelector('.tc-menu').click()`);
+        const before = await page(`${fullButton}?.textContent`);
+        await page(`${fullButton}.click()`);
+        await sleep(400);
+        await page(`document.querySelector('.tc-menu').click()`);
+        const during = await page(`${fullButton}?.textContent`);
+        await page(`${fullButton}.click()`);
+        await sleep(400);
+        const after = await page(`[document.fullscreenElement === null && !document.body.classList.contains('stage-full'), ${fullButton}?.textContent]`);
+        say(before === 'Full screen' && during === 'Exit full screen' && after[0] && after[1] === 'Full screen', `${at}: the touch pad's menu goes into full screen and back out, and says which`, `${before} → ${during} → ${after[1]}`);
       }
       await page(`document.getElementById('hudDisconnect').click()`);
       if (!touchPad) {

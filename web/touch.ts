@@ -180,6 +180,15 @@ export function mountTouch(layer: HTMLElement, host: TouchHost): TouchUi {
   };
   paintWords();
   onLang(paintWords);
+  // In full screen the same button takes the page back: it says so (it said "Full screen" either way, and there was no
+  // other way back from the touch pad).
+  let fullOn = false;
+  const paintFull = (): void => void (full.textContent = fullOn ? t('Exit full screen') : t('Full screen'));
+  onLang(paintFull);
+  document.addEventListener('gtp:full', (e) => {
+    fullOn = !!(e as CustomEvent<{ on?: boolean }>).detail?.on;
+    paintFull();
+  });
 
   const controlAt = (x: number, y: number): TouchControl | null => {
     const hit = document.elementFromPoint(x, y);

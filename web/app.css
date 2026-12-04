@@ -723,21 +723,10 @@ body.stage-full .player { position: fixed; inset: 0; z-index: 60; width: 100vw; 
 body.stage-full .player .stagebox { width: 100%; flex: 1 1 0; min-height: 0; }
 body.stage-full .player #game, body.stage-full .player .picture-over { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: #000; }
 body.stage-full .player .key-guide { order: 0; border-top: 0; border-bottom: 1px solid #1c2a3b; background: rgba(8, 13, 20, .94); }
-/* A phone lying down: a game on covers the screen by itself, as full screen does. In the card the picture had what the
-   page's header and the key guide left of 360 to 430 px: a quarter of the screen, 254×143 on an iPhone. */
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
-  body:has(.player[data-live="true"]) { overflow: hidden; overscroll-behavior: none; }
-  .player[data-live="true"] { position: fixed; inset: 0; z-index: 60; width: 100vw; height: 100dvh; max-width: none !important; border: 0; border-radius: 0; background: #000; box-shadow: none; }
-  .player[data-live="true"] .stagebox { width: 100%; flex: 1 1 0; min-height: 0; border: 0; border-radius: 0; }
-  .player[data-live="true"] #game, .player[data-live="true"] .picture-over { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: #000; }
-}
 /* On a touch screen, or a screen this short, full screen is for the picture: the key guide (keys of a keyboard) took 145 px
    of a phone's 360 to 430, and left the picture under two thirds of the height. B still shows it on a computer. */
 @media (pointer: coarse), (max-height: 560px) {
   .player:fullscreen .key-guide, .player:-webkit-full-screen .key-guide, body.stage-full .player .key-guide { display: none; }
-}
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
-  .player[data-live="true"] .key-guide { display: none; }
 }
 /* A wider picture on a computer: the cards beside it fold away. */
 body.theater main { max-width: none; padding-top: 12px; }
@@ -745,7 +734,7 @@ body.theater .ps5grid { grid-template-columns: minmax(0, 1fr); }
 body.theater .side { display: none; }
 body.theater .player { max-width: calc((100dvh - 56px - 28px) * 16 / 9); }
 body.theater .player[data-guide="true"] { max-width: calc((100dvh - 56px - 28px - 146px) * 16 / 9); }
-body.theater .player:fullscreen, body.theater .player:-webkit-full-screen { max-width: none; } /* the wide view must not narrow the full screen */
+body.theater .player:fullscreen, body.theater .player:-webkit-full-screen, body.theater.stage-full .player { max-width: none; } /* the wide view must not narrow the full screen */
 /* Playing by touch has its own controls: the bar over the picture would be in their way. */
 body.touch-live .hud { display: none; }
 @media (prefers-reduced-motion: reduce) {
