@@ -189,6 +189,67 @@ describe('playout: when to show each frame', () => {
   });
 });
 
+describe('playout while the player gives input', () => {
+  // Frames 16.68 ms apart with a millisecond of jitter, and one 50 ms late every 20 s: the Wi-Fi pattern measured.
+  const stalls: Record<number, number> = {};
+  for (let i = 300; i < 7200; i += 1200) stalls[i] = 50;
+  const list = arrivals({ frames: 7200, interval: 16.68, stalls });
+
+  /** The delay in use after every frame, with input held during [from, to) ms of arrival time. */
+  function delays(opts: PlayoutOptions, from: number, to: number): { delay: number[]; played: PlayoutDecision[]; p: Playout } {
+    const p = new Playout(opts);
+    const delay: number[] = [];
+    const played: PlayoutDecision[] = [];
+    for (const a of list) {
+      if (a.t >= from && a.t < to) p.active(a.t);
+      played.push(p.schedule(a.id, a.t));
+      delay.push(p.delayMs);
+    }
+    return { delay, played, p };
+  }
+
+  it('holds back only what the last seconds needed while input goes on, and covers the minute again after it', () => {
+    const at = (t: number): number => list.findIndex((a) => a.t >= t);
+    const { delay, p } = delays({}, 40000, 80000);
+    // Before: the 50 ms frame of the last minute is covered.
+    assert.ok(delay[at(39000)]! > 45, `before ${delay[at(39000)]}`);
+    // While aiming (two seconds in, well away from a late frame), only the jitter is: a few ms.
+    assert.ok(delay[at(45000)]! < 8, `while aiming ${delay[at(45000)]}`);
+    // After the input stopped, the delay goes back up slowly: not at once, and by about 20 ms a second.
+    const after = delay[at(81000)]!;
+    assert.ok(after < 30, `a second after ${after}`);
+    assert.ok(delay[at(84000)]! > after + 30 || delay[at(84000)]! > 45, `four seconds after ${delay[at(84000)]}`);
+  });
+
+  it('lets a late frame through as one hitch while aiming instead of delaying everything', () => {
+    const { played } = delays({}, 0, Infinity);
+    const steady = delays({ quickWhenActive: false }, 0, Infinity);
+    const mean = (d: PlayoutDecision[]): number => {
+      const xs = d.slice(1000).map((x, i) => x.dueAt - list[1000 + i]!.t);
+      return xs.reduce((a, b) => a + b, 0) / xs.length;
+    };
+    // The delay a frame waits, on average: the steady one carries the minute's late frame on every frame.
+    assert.ok(mean(played) < 8, `while aiming ${mean(played).toFixed(1)} ms`);
+    assert.ok(mean(steady.played) > 40, `steady ${mean(steady.played).toFixed(1)} ms`);
+    // What that costs: the late frames come after their slot (a few per stall), not many more.
+    const underruns = played.slice(1000).filter((d) => d.underrun).length;
+    assert.ok(underruns > 0 && underruns < 40, `${underruns} frames after their slot`);
+  });
+
+  it('changes nothing with a fixed delay, in immediate mode, or with no input', () => {
+    assert.deepEqual(delays({ fixedDelayMs: 30 }, 0, Infinity).delay.slice(100), new Array(7100).fill(30));
+    assert.ok(delays({ mode: 'immediate' }, 0, Infinity).delay.every((d) => d === 0));
+    const none = delays({}, 0, 0).played;
+    const plain = delays({ quickWhenActive: false }, 0, Infinity).played;
+    assert.deepEqual(none.map((d) => d.dueAt), plain.map((d) => d.dueAt));
+  });
+
+  it('never shows a frame before an earlier one when the delay drops', () => {
+    const { played } = delays({}, 40000, 80000);
+    for (let i = 1; i < played.length; i++) assert.ok(played[i]!.dueAt >= played[i - 1]!.dueAt);
+  });
+});
+
 describe('display meter: what the viewer saw', () => {
   it('counts frames, the longest standstill and the hitches, one window at a time', () => {
     const m = new DisplayMeter();

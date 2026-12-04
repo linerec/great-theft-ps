@@ -24,6 +24,12 @@
 //    did see.
 //  - If frames stay far behind the line (the console changed its frame rate, or stopped for a while), the pace is
 //    learned again instead of trusted.
+//  - While the player is giving input (active(), told by the page), the delay is only what the last two seconds needed
+//    (all but the latest 5 % of frames), not the latest frame of the whole minute. On Wi-Fi a frame 40 to 60 ms late
+//    comes about every 20 s, and covering it held every frame back by that much, also while aiming. Studies of aiming
+//    agree that the mean delay matters more than an uneven pace (docs/mouse-feel-research.md), so while a hand is on
+//    the controls a rare late frame is let through as a small hitch instead. The delay drops at once when input starts
+//    (a frame or two are skipped, once) and creeps back up after the input stops, too slowly to be seen.
 
 export type PlayoutMode = 'smooth' | 'immediate';
 
@@ -38,6 +44,8 @@ export interface PlayoutOptions {
   memoryMs?: number;
   /** Added on top of the latest frame seen, in ms. Default 3. */
   marginMs?: number;
+  /** Hold back only what the last seconds needed while the player gives input (see active()). Default true. */
+  quickWhenActive?: boolean;
 }
 
 export interface PlayoutDecision {
@@ -64,6 +72,14 @@ const LOST_FRAMES = 30;
 const LOST_MS = 150;
 /** Frame rates a console streams at. An estimate near one of them starts from it. */
 const KNOWN_INTERVALS = [1000 / 59.94, 1000 / 29.97];
+/** Input this recent makes the player active: about the time between two moves of a stick or two key presses. */
+export const ACTIVE_HOLD_MS = 1000;
+/** How many of the latest frames the delay while active is chosen from (about two seconds at 60 frames a second). */
+const RECENT_FRAMES = 120;
+/** The share of those frames the delay while active covers: the latest 5 % are let through late. */
+const RECENT_SHARE = 0.95;
+/** How fast the delay goes back up after the input stopped, in ms per ms: 20 ms per second, a third of a ms a frame. */
+const DELAY_RISE = 0.02;
 
 interface Lowest {
   r: number;
@@ -76,6 +92,10 @@ export class Playout {
   #fixed: number | undefined;
   #memory: number;
   #margin: number;
+  #quick: boolean;
+  #activeAt = -Infinity;
+  /** How late the latest RECENT_FRAMES frames were, oldest first. */
+  #recent: number[] = [];
 
   #lastId = -1;
   #n = 0;
@@ -100,6 +120,7 @@ export class Playout {
     this.#fixed = o.fixedDelayMs !== undefined ? Math.max(0, Math.min(o.fixedDelayMs, 500)) : undefined;
     this.#memory = o.memoryMs ?? 60000;
     this.#margin = o.marginMs ?? 3;
+    this.#quick = o.quickWhenActive ?? true;
     if (this.#fixed !== undefined) this.#delay = this.#fixed;
   }
 
@@ -116,6 +137,23 @@ export class Playout {
   /** The latest a frame was in the last minute, in ms: what a delay has to cover. */
   get worstLateMs(): number {
     return this.#late[0]?.late ?? 0;
+  }
+
+  /** The player gave input at `at` (same clock as the arrivals): for ACTIVE_HOLD_MS the delay is the short one. */
+  active(at: number): void {
+    if (at > this.#activeAt) this.#activeAt = at;
+  }
+
+  /** Whether the delay is the short one now (input within ACTIVE_HOLD_MS of `now`, and allowed). */
+  isActive(now: number): boolean {
+    return this.#quick && this.#fixed === undefined && now - this.#activeAt < ACTIVE_HOLD_MS;
+  }
+
+  /** What the latest frames needed: the delay while active, before the margin. */
+  #recentNeed(): number {
+    if (this.#recent.length === 0) return 0;
+    const sorted = [...this.#recent].sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * RECENT_SHARE))]!;
   }
 
   /**
@@ -177,13 +215,26 @@ export class Playout {
     while (this.#late.length && this.#late[0]!.t < now - this.#memory) this.#late.shift();
     while (this.#late.length && this.#late[this.#late.length - 1]!.late <= late) this.#late.pop();
     this.#late.push({ late, t: now });
+    this.#recent.push(late);
+    if (this.#recent.length > RECENT_FRAMES) this.#recent.shift();
 
     if (this.mode === 'immediate') return at(now, late, false);
 
     // The slot this frame had with the delay as it was: arriving after it is what the viewer sees.
     const underrun = late > this.#delay + 0.5;
-    const target = this.#fixed ?? Math.min(this.#maxDelay, this.worstLateMs + this.#margin);
-    this.#delay = target > this.#delay ? target : Math.max(target, this.#delay - DELAY_FALL * sinceLast);
+    if (this.#fixed !== undefined) this.#delay = this.#fixed;
+    else if (this.isActive(now)) {
+      // Only what the latest frames needed, at once: what this costs is the frames that are due together now, once.
+      this.#delay = Math.min(this.#maxDelay, this.#recentNeed() + this.#margin);
+    } else {
+      const target = Math.min(this.#maxDelay, this.worstLateMs + this.#margin);
+      if (target > this.#delay) {
+        // A frame later than the delay has already made the screen stand still: covering it at once costs nothing more.
+        // Anything above that (the input stopped, and the minute's latest frame is to be covered again) is added
+        // slowly: a jump would be a standstill of its own.
+        this.#delay = Math.min(target, Math.max(this.#delay + DELAY_RISE * sinceLast, late + this.#margin));
+      } else this.#delay = Math.max(target, this.#delay - DELAY_FALL * sinceLast);
+    }
     return underrun ? at(now, late, true) : at(now - late + this.#delay, late, false);
   }
 
@@ -216,6 +267,7 @@ export class Playout {
     // Start with a delay that covers what these frames already showed, instead of finding it out one frame at a time.
     const worst = Math.max(...f.map((x) => x.t - (line + interval * (x.n - last.n))));
     this.#late = [{ late: worst, t: last.t }];
+    this.#recent = f.map((x) => x.t - (line + interval * (x.n - last.n)));
     if (this.#fixed === undefined) this.#delay = Math.min(this.#maxDelay, worst + this.#margin);
     this.#learn = [];
     this.#farBehind = 0;
@@ -250,6 +302,7 @@ export class Playout {
     this.#interval = 0;
     this.#learn = [];
     this.#late = [];
+    this.#recent = [];
     this.#farBehind = 0;
     if (this.#fixed === undefined) this.#delay = 0;
   }

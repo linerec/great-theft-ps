@@ -25,6 +25,7 @@ export interface HostedPlayer {
   setPlayout(options: PlayoutOptions): void;
   setVisible(visible: boolean): void;
   lost(): void;
+  inputActive(): void;
   push(header: VideoHeader, data: Uint8Array): void;
   close(): void;
 }
@@ -59,6 +60,7 @@ export class WorkerHost<C extends { width: number; height: number }> {
     } else if (m.t === 'fit') p.fitCanvas = m.fitCanvas;
     else if (m.t === 'visible') p.setVisible(m.visible);
     else if (m.t === 'lost') p.lost();
+    else if (m.t === 'active') p.inputActive();
     else if (m.t === 'close') p.close();
   }
 

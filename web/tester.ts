@@ -26,7 +26,7 @@ import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
 import { VideoPlayer } from './video-player.ts';
 import { WorkerVideoPlayer, workerPictureSupported } from './video-worker-client.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
-import { fallbackTextBox, pictureFallback, sessionActive } from './player-logic.ts';
+import { fallbackTextBox, padBusy, pictureFallback, sessionActive } from './player-logic.ts';
 import { toast } from './ui.ts';
 
 const TICK = 0.004;
@@ -656,7 +656,8 @@ function applyPlayout(value: string): void {
   const choice = value === 'immediate' || value === 'balanced' ? value : 'smooth';
   if (fixed !== undefined) player.setPlayout({ mode: 'smooth', fixedDelayMs: fixed });
   else if (choice === 'immediate') player.setPlayout({ mode: 'immediate' });
-  else player.setPlayout({ mode: 'smooth', maxDelayMs: choice === 'balanced' ? 50 : 100 });
+  // ?quick=0 keeps the minute's delay while input goes on too: for measuring what the shorter one gains.
+  else player.setPlayout({ mode: 'smooth', maxDelayMs: choice === 'balanced' ? 50 : 100, ...(params.get('quick') === '0' ? { quickWhenActive: false } : {}) });
   playoutSelect.value = choice;
 }
 {
@@ -676,6 +677,42 @@ playoutSelect.addEventListener('change', () => {
     /* not remembered, that is all */
   }
 });
+
+// ---------------------------------------------------------------- camera turn prediction (an experiment)
+//
+// Off unless asked for (the switch, or ?turn=1). Only the page's own player has it: the worker's draws on another thread.
+
+const turnToggle = $<HTMLInputElement>('turnToggle');
+function applyTurn(on: boolean): void {
+  const can = player instanceof VideoPlayer;
+  if (can) player.setTurnPrediction(on);
+  turnToggle.checked = on && can;
+  turnToggle.disabled = !can;
+  paintTurnNote();
+}
+function paintTurnNote(): void {
+  const st = player instanceof VideoPlayer ? player.turnStats : null;
+  $<HTMLElement>('turnNote').textContent = !st ? '' : st.ready ? t('On: the picture follows the stick {ms} ms late', { ms: st.lagMs.toFixed(0) }) : t('Learning: turn the camera for a few seconds');
+}
+onLang(paintTurnNote);
+{
+  let saved = '';
+  try {
+    saved = localStorage.getItem('gtp.turn') ?? '';
+  } catch {
+    /* storage may be unavailable */
+  }
+  applyTurn((params.get('turn') ?? saved) === '1');
+}
+turnToggle.addEventListener('change', () => {
+  applyTurn(turnToggle.checked);
+  try {
+    localStorage.setItem('gtp.turn', turnToggle.checked ? '1' : '0');
+  } catch {
+    /* not remembered, that is all */
+  }
+});
+setInterval(paintTurnNote, 1000);
 
 /** Hitches the viewer saw since connecting. */
 let hitchesSeen = 0;
@@ -1478,6 +1515,10 @@ function pump(): void {
   } else if (mode === 'console') {
     client.sendPad(state, profile.mouse.target === 'gyro', now);
   }
+  // Someone is playing: the picture is held back less (Playout.active). The measurement's own stick does not count.
+  if (mode === 'console' && padBusy(state)) player.inputActive();
+  // The camera turn prediction learns from the right stick as it went out (it keeps only the changes).
+  if (mode === 'console' && player instanceof VideoPlayer) player.turnInput(state.rightX, state.rightY);
 }
 
 /** The drawing side: what is on the page, once per frame the browser shows. */
@@ -1746,6 +1787,85 @@ async function codecChecks(check: (name: string, ok: boolean, detail?: string) =
     );
   } catch (e) {
     check('H.264 from a real encoder decodes through the player', false, String(e));
+  }
+
+  if (!overlay) {
+    // Camera turn prediction (an experiment, the page's own player only): a scene that pans as a stick says, 100 ms
+    // after it says so, encoded by a real H.264 encoder and played at its pace while the stick is told to the player.
+    // The prediction has to find the delay and how far the picture moves per second of stick, from the picture alone,
+    // and then draw the frame moved ahead of what the stream shows.
+    try {
+      const w = 320;
+      const h = 180;
+      const fps = 60;
+      const count = 240;
+      const lag = 100;
+      const gain = -0.8; // picture widths per second at full stick: the content moves left when the stick goes right
+      const pattern = [0.9, 0, -0.7, 0.5, 0, -0.9, 0.6, -0.4, 0, 0.8, -0.6, 0];
+      const stick = (ms: number): number => pattern[Math.floor(ms / 250) % pattern.length]!;
+      const travel = (ms: number): number => {
+        let sum = 0;
+        for (let t = 0; t < ms; t += 1) sum += stick(t) / 1000;
+        return sum * gain * w;
+      };
+      const strip = new OffscreenCanvas(w * 6, h);
+      const so = strip.getContext('2d') as OffscreenCanvasRenderingContext2D;
+      let seed = 7;
+      for (let x = 0; x < strip.width; ) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        const bar = 3 + (seed % 14);
+        const v = 40 + (seed >> 8) % 200;
+        so.fillStyle = `rgb(${v},${(v * 3) % 256},${255 - v})`;
+        so.fillRect(x, 0, bar, h);
+        x += bar;
+      }
+      const chunks: { key: boolean; data: Uint8Array; ts: number }[] = [];
+      const enc = new VideoEncoder({
+        output: (c) => {
+          const d = new Uint8Array(c.byteLength);
+          c.copyTo(d);
+          chunks.push({ key: c.type === 'key', data: d, ts: c.timestamp });
+        },
+        error: () => {},
+      });
+      enc.configure({ codec: 'avc1.42001f', width: w, height: h, bitrate: 1_500_000, framerate: fps, avc: { format: 'annexb' }, latencyMode: 'realtime' });
+      const oc = new OffscreenCanvas(w, h);
+      const o = oc.getContext('2d') as OffscreenCanvasRenderingContext2D;
+      for (let i = 0; i < count; i++) {
+        const at = (i * 1000) / fps;
+        o.drawImage(strip, -w * 2.5 + travel(Math.max(0, at - lag)), 0);
+        const f = new VideoFrame(oc, { timestamp: Math.round(at * 1000) });
+        enc.encode(f, { keyFrame: i === 0 });
+        f.close();
+      }
+      await enc.flush();
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const p = new VideoPlayer(cv);
+      p.setPlayout({ mode: 'immediate' });
+      p.setTurnPrediction(true);
+      const start = performance.now();
+      for (const [i, c] of chunks.entries()) {
+        const at = (i * 1000) / fps;
+        while (performance.now() - start < at) await sleep(1);
+        p.turnInput(stick(at), 0);
+        p.push({ codec: CODEC.H264, key: c.key, frameId: i + 1, inputSeq: 0, ptsMs: c.ts / 1000 }, c.data);
+      }
+      await sleep(50);
+      const st = p.turnStats!;
+      // Ahead of the stream: with the stick held right the content is drawn further left than the frame shows it.
+      const lastStick = stick((chunks.length * 1000) / fps);
+      p.close();
+      check(
+        'camera turn prediction learns the delay and the turn from a panning picture',
+        st.ready && st.lagMs > 70 && st.lagMs < 260 && st.kx < 0 && Math.abs(st.kx - gain) < 0.35,
+        `${chunks.length} frames, ready ${st.ready}, delay ${st.lagMs.toFixed(0)} ms (made with ${lag} ms plus decoding), turn ${st.kx.toFixed(2)} widths/s (made with ${gain}), fit ${st.fit.toFixed(2)}, stick at the end ${lastStick}`,
+      );
+      p.setTurnPrediction(false);
+    } catch (e) {
+      check('camera turn prediction learns the delay and the turn from a panning picture', false, String(e));
+    }
   }
 
   try {
@@ -2421,6 +2541,7 @@ async function runSnap(): Promise<void> {
       };
       const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
       const times: number[] = [];
+      const delays: number[] = [];
       let missed = 0;
       for (let i = 0; i < tries; i++) {
         await sleep(700 + Math.random() * 300); // let the picture settle, and do not always start at the same moment of a frame
@@ -2435,20 +2556,35 @@ async function runSnap(): Promise<void> {
         engine.keyDown(code);
         setTimeout(() => engine.keyUp(code), 100);
         let t1 = 0;
+        let delayThen = 0;
         while (performance.now() - t0 < 2000) {
           await nextFrame();
           if (changed(base, grab()) > noise + 0.4) {
-            t1 = performance.now();
-            break;
+            const at = performance.now();
+            delayThen = player.playout.delayMs;
+            // A moved selection stays moved; a menu's own animation passing by does not. The first run on a real PS5
+            // counted changes 15 ms after the press, sooner than a console can answer at all.
+            let stays = true;
+            for (let k = 0; k < 3 && stays; k++) {
+              await nextFrame();
+              stays = changed(base, grab()) > noise + 0.4;
+            }
+            if (stays) {
+              t1 = at;
+              break;
+            }
           }
         }
-        if (t1 > 0) times.push(t1 - t0);
-        else missed++;
+        if (t1 > 0) {
+          times.push(t1 - t0);
+          delays.push(delayThen);
+        } else missed++;
       }
       times.sort((a, b) => a - b);
       const at = (p: number): string => (times.length ? times[Math.min(times.length - 1, Math.floor(p * times.length))]!.toFixed(0) : '-');
       lines.push(`input to picture, ${times.length} of ${tries} presses seen: median ${at(0.5)} ms, fastest ${at(0)} ms, 90% within ${at(0.9)} ms, slowest ${at(0.999)} ms${missed ? ` (${missed} presses changed nothing: is this a screen where the d-pad moves something?)` : ''}`);
-      lines.push(`  with playout '${player.playout.mode}', delay in use ${player.playout.delayMs.toFixed(0)} ms; the page's own round trip to the bridge ${client.rttMs.toFixed(0)} ms`);
+      const meanDelay = delays.length ? delays.reduce((a, b) => a + b, 0) / delays.length : 0;
+      lines.push(`  with playout '${player.playout.mode}'${params.get('quick') === '0' ? ' (the minute\'s delay kept while pressing)' : ''}: pacing delay when the change was seen ${meanDelay.toFixed(1)} ms on average, ${player.playout.delayMs.toFixed(0)} ms at the end; the page's own round trip to the bridge ${client.rttMs.toFixed(0)} ms`);
     }
     // ?watch=N: keep watching for N seconds. The page reports what went on the screen to the bridge once a second.
     const watch = Number(params.get('watch') ?? 0);

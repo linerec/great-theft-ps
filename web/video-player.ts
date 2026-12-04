@@ -11,6 +11,13 @@ import { findSpsCodec } from '../src/bridge/h264.ts';
 import { DisplayMeter, Playout, type PlayoutOptions } from '../src/bridge/playout.ts';
 import { CODEC, type VideoHeader } from '../src/bridge/protocol.ts';
 import { frameStampUs } from './player-logic.ts';
+import { globalShift, profiles, TurnPredictor, type TurnStats } from './turn-predict.ts';
+
+/** The small grey copy of each shown frame that the camera's motion is measured on (turn prediction only). */
+const PROBE_W = 128;
+const PROBE_H = 72;
+/** The motion is measured while the stick was used this recently: the longest round trip learned, and some. */
+const STICK_IN_USE_MS = 600;
 
 /**
  * How far the decoder may fall behind before the stream is cut and started again from a key frame, in ms of stream.
@@ -75,6 +82,18 @@ export class VideoPlayer {
   #lastTick = 0;
   /** When the last picture went on the canvas (performance.now()). */
   #lastDrawAt = -Infinity;
+  /**
+   * Camera turn prediction (an experiment, off unless asked for: setTurnPrediction). While it is on, the frame on the
+   * screen is kept, and redrawn every refresh moved by the part of the turn the console was asked for but has not shown
+   * yet (web/turn-predict.ts).
+   */
+  #turn: TurnPredictor | null = null;
+  #current: VideoFrame | null = null;
+  #probe: { ctx: OffscreenCanvasRenderingContext2D; cols: Float32Array | null; rows: Float32Array | null } | null = null;
+  #warpRaf = 0;
+  #drawnOffset = { x: 0, y: 0 };
+  /** The last time the right stick was off centre. */
+  #stickAt = -Infinity;
   #visible = true;
   /** The last time stamp given to the decoder: each frame gets one of its own (see frameStampUs). */
   #lastStampUs = -1;
@@ -83,7 +102,10 @@ export class VideoPlayer {
   constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
     this.#canvas = canvas;
     // The picture covers the whole canvas and nothing shows through it: saying so spares the browser the blending.
-    this.#ctx = canvas.getContext('2d', { alpha: false }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    // `desynchronized` is the browser's low-latency canvas: where the system allows it (Chrome on Windows, Android and
+    // ChromeOS) what is drawn goes to the screen without waiting for the page's next composited frame, up to a refresh
+    // sooner. Where it is not allowed the browser ignores it.
+    this.#ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   }
 
   /** Change how frames are paced. Takes effect at once; what is waiting is shown on the next refresh. */
@@ -94,6 +116,35 @@ export class VideoPlayer {
 
   get playoutOptions(): PlayoutOptions {
     return this.#playoutOptions;
+  }
+
+  /** Turn the camera turn prediction on or off. Off by default; only the page's own player has it, not the worker's. */
+  setTurnPrediction(on: boolean, predictor?: TurnPredictor): void {
+    if (on === (this.#turn !== null)) return;
+    this.#turn = on ? (predictor ?? new TurnPredictor()) : null;
+    this.#probe = null;
+    this.#current?.close();
+    this.#current = null;
+    if (this.#warpRaf) cancelAnimationFrame(this.#warpRaf);
+    this.#warpRaf = 0;
+  }
+
+  /** What the prediction learned so far (null while it is off). */
+  get turnStats(): TurnStats | null {
+    return this.#turn?.stats() ?? null;
+  }
+
+  /** The right stick as it went to the console (-1..1, y down): what the prediction learns from. */
+  turnInput(x: number, y: number): void {
+    if (!this.#turn) return;
+    const now = performance.now();
+    if (Math.abs(x) > 1e-3 || Math.abs(y) > 1e-3) this.#stickAt = now;
+    this.#turn.input(now, x, y);
+  }
+
+  /** The player is giving input now: the pacing holds frames back only by what the last seconds needed (Playout.active). */
+  inputActive(): void {
+    this.playout.active(performance.now());
   }
 
   /**
@@ -147,6 +198,9 @@ export class VideoPlayer {
     for (const w of this.#waiting.splice(0)) w.frame.close();
     if (this.#raf) cancelAnimationFrame(this.#raf);
     this.#raf = 0;
+    this.#current?.close();
+    this.#current = null;
+    if (this.#probe) this.#probe.cols = this.#probe.rows = null; // a new stream: no motion from the old picture to it
     this.playout = new Playout(this.#playoutOptions); // a new stream has its own pace
     this.meter.pause();
   }
@@ -191,12 +245,77 @@ export class VideoPlayer {
       this.#canvas.width = frame.displayWidth;
       this.#canvas.height = frame.displayHeight;
     }
-    this.#ctx.drawImage(frame, 0, 0, this.#canvas.width, this.#canvas.height);
-    frame.close();
+    if (this.#turn) this.#showTurned(frame, now);
+    else {
+      this.#ctx.drawImage(frame, 0, 0, this.#canvas.width, this.#canvas.height);
+      frame.close();
+    }
     this.#lastDrawAt = now;
     this.meter.shown(now, this.playout.intervalMs);
     if (w.header) this.#drawn(w.header);
   }
+
+  /** A frame with the turn prediction on: measure how far the picture moved, keep the frame, draw it moved. */
+  #showTurned(frame: VideoFrame, now: number): void {
+    const turn = this.#turn!;
+    if (!this.#probe && typeof OffscreenCanvas !== 'undefined') {
+      const ctx = new OffscreenCanvas(PROBE_W, PROBE_H).getContext('2d', { willReadFrequently: true });
+      if (ctx) this.#probe = { ctx, cols: null, rows: null };
+    }
+    const probe = this.#probe;
+    // Reading the picture back costs the drawing thread a wait for the graphics card: on a real PS5 stream, measuring
+    // every frame made 37 frames in 30 s come out together (one of them skipped) where there were 4. The motion only
+    // teaches something while the stick is in use (the predictor ignores the rest), so it is only measured then.
+    const stickInUse = now - this.#stickAt < STICK_IN_USE_MS;
+    if (probe && !stickInUse) probe.cols = probe.rows = null; // the next measurement starts from a fresh frame
+    if (probe && stickInUse) {
+      probe.ctx.drawImage(frame, 0, 0, PROBE_W, PROBE_H);
+      const p = profiles(probe.ctx.getImageData(0, 0, PROBE_W, PROBE_H).data, PROBE_W, PROBE_H);
+      if (probe.cols && probe.rows) {
+        const sx = globalShift(probe.cols, p.cols, PROBE_W / 5);
+        const sy = globalShift(probe.rows, p.rows, PROBE_H / 5);
+        // A sky or a floor gives the rows little to hold on to: up and down is then taken as still, not as noise.
+        turn.observe(now, sx.shift / PROBE_W, sy.confidence >= 0.3 ? sy.shift / PROBE_H : 0, sx.confidence);
+      } else turn.frameShown(now);
+      probe.cols = p.cols;
+      probe.rows = p.rows;
+    } else turn.frameShown(now);
+    this.#current?.close();
+    this.#current = frame;
+    this.#drawTurned(now);
+    if (!this.#warpRaf) this.#warpRaf = requestAnimationFrame(this.#warp);
+  }
+
+  /** The kept frame, moved by the turn not shown yet. The strip it uncovers is filled with its own edge, stretched. */
+  #drawTurned(now: number): void {
+    const frame = this.#current;
+    if (!frame || !this.#turn) return;
+    const o = this.#turn.offset(now);
+    const W = this.#canvas.width;
+    const H = this.#canvas.height;
+    const fw = frame.displayWidth;
+    const fh = frame.displayHeight;
+    const dx = Math.round(o.x * W);
+    const dy = Math.round(o.y * H);
+    const ctx = this.#ctx;
+    ctx.drawImage(frame, dx, dy, W, H);
+    if (dx > 0) ctx.drawImage(frame, 0, 0, 1, fh, 0, dy, dx, H);
+    if (dx < 0) ctx.drawImage(frame, fw - 1, 0, 1, fh, W + dx, dy, -dx, H);
+    if (dy > 0) ctx.drawImage(frame, 0, 0, fw, 1, 0, 0, W, dy);
+    if (dy < 0) ctx.drawImage(frame, 0, fh - 1, fw, 1, 0, H + dy, W, -dy);
+    this.#drawnOffset = { x: dx, y: dy };
+  }
+
+  /** Every refresh while the prediction is on: the turn goes on between frames, so the picture moves with it. */
+  #warp = (): void => {
+    this.#warpRaf = 0;
+    if (!this.#turn || !this.#current) return;
+    const o = this.#turn.offset(performance.now());
+    const W = this.#canvas.width;
+    const H = this.#canvas.height;
+    if (Math.round(o.x * W) !== this.#drawnOffset.x || Math.round(o.y * H) !== this.#drawnOffset.y) this.#drawTurned(performance.now());
+    this.#warpRaf = requestAnimationFrame(this.#warp);
+  };
 
   /** A decoded frame is ready: decide when it goes out. */
   #ready(frame: VideoFrame, header: VideoHeader | undefined): void {

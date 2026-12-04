@@ -321,3 +321,12 @@ export function frameStampUs(lastUs: number, ptsMs: number): number {
   return Math.max(lastUs + 1, Math.round(ptsMs * 1000));
 }
 
+
+/**
+ * Whether a pad state is someone playing: a button held, a trigger pulled (0 to 255), or a stick off centre (beyond the drift a resting
+ * stick shows). The picture's pacing holds frames back less while this is so (Playout.active).
+ */
+export function padBusy(s: { buttons: number; l2: number; r2: number; leftX: number; leftY: number; rightX: number; rightY: number }): boolean {
+  const STICK = 0.12;
+  return s.buttons !== 0 || s.l2 > 12 || s.r2 > 12 || Math.abs(s.leftX) > STICK || Math.abs(s.leftY) > STICK || Math.abs(s.rightX) > STICK || Math.abs(s.rightY) > STICK;
+}

@@ -117,6 +117,14 @@ describe('the page\'s side of the picture worker (WorkerVideoPlayer)', () => {
     assert.deepEqual(worker.kinds(), ['canvas', 'close', 'lost']);
   });
 
+  it('passes on that the player gives input, at most every 100 ms', (t) => {
+    const { worker, player } = setup();
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    for (let i = 0; i < 50; i++, now += 4) player.inputActive(); // the input loop's 4 ms for 200 ms
+    assert.deepEqual(worker.kinds(), ['canvas', 'active', 'active']);
+  });
+
   it('asks for a key frame when the worker needs one, keeps its error, and ignores what is not a message', () => {
     const { worker, player } = setup();
     let asked = 0;

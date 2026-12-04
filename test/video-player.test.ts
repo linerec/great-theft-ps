@@ -138,3 +138,131 @@ describe('a PNG picture (what a pretend console sends)', () => {
     assert.equal(p.meter.take().shown, 1);
   });
 });
+
+describe('the video player asks for the least delay the browser offers', () => {
+  it('draws on a low-latency canvas, and tells the pacing when the player gives input', (t) => {
+    const asked: unknown[] = [];
+    const c = { width: 0, height: 0, getContext: (...a: unknown[]) => (asked.push(a), { drawImage() {} }) } as unknown as HTMLCanvasElement;
+    const p = new VideoPlayer(c);
+    assert.deepEqual(asked, [['2d', { alpha: false, desynchronized: true }]]);
+    let now = 5000;
+    t.mock.method(performance, 'now', () => now);
+    assert.equal(p.playout.isActive(now), false);
+    p.inputActive();
+    now += 500;
+    assert.equal(p.playout.isActive(now), true, 'for a while after the input');
+    now += 1000;
+    assert.equal(p.playout.isActive(now), false);
+  });
+});
+
+describe('camera turn prediction in the player', () => {
+  it('keeps the frame on the screen and draws it moved by the turn not shown yet, on every refresh', (t) => {
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    const frames: Array<(at: number) => void> = [];
+    const g = globalThis as Record<string, unknown>;
+    const saved = { VideoDecoder: g.VideoDecoder, EncodedVideoChunk: g.EncodedVideoChunk, raf: g.requestAnimationFrame, caf: g.cancelAnimationFrame };
+    t.after(() => Object.assign(g, { VideoDecoder: saved.VideoDecoder, EncodedVideoChunk: saved.EncodedVideoChunk, requestAnimationFrame: saved.raf, cancelAnimationFrame: saved.caf }));
+    const closed: number[] = [];
+    let made = 0;
+    g.VideoDecoder = class {
+      decodeQueueSize = 0;
+      #output: (f: unknown) => void;
+      constructor(o: { output: (f: unknown) => void }) { this.#output = o.output; }
+      configure(): void {}
+      decode(chunk: { timestamp: number }): void {
+        const id = ++made;
+        this.#output({ id, timestamp: chunk.timestamp, displayWidth: 100, displayHeight: 50, close: () => closed.push(id) });
+      }
+      close(): void {}
+    };
+    g.EncodedVideoChunk = class { constructor(o: object) { Object.assign(this, o); } };
+    g.requestAnimationFrame = (f: (at: number) => void) => frames.push(f);
+    g.cancelAnimationFrame = () => {};
+    const draws: number[][] = [];
+    const cv = { width: 100, height: 50, getContext: () => ({ drawImage: (_f: unknown, ...a: number[]) => void draws.push(a) }) } as unknown as HTMLCanvasElement;
+    const p = new VideoPlayer(cv);
+    p.setPlayout({ mode: 'immediate' });
+    let shift = 0;
+    const inputs: number[][] = [];
+    const stub = {
+      input: (_t: number, x: number, y: number) => void inputs.push([x, y]),
+      observe() {},
+      frameShown() {},
+      offset: () => ({ x: shift, y: 0, ready: true }),
+      stats: () => ({ lagMs: 90, kx: -0.5, ky: 0, fit: 0.9, samples: 100, ready: true }),
+    };
+    p.setTurnPrediction(true, stub as never);
+    p.turnInput(0.7, 0);
+    assert.deepEqual(inputs, [[0.7, 0]]);
+    const sps = new Uint8Array([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x1f, 0, 0, 0, 1, 0x65, 0x88]);
+    shift = -0.1;
+    p.push({ codec: CODEC.H264, key: true, frameId: 1, inputSeq: 0, ptsMs: 0 }, sps);
+    assert.deepEqual(closed, [], 'the frame on the screen is kept to be drawn again');
+    // Moved 10 px left, and the strip it uncovers on the right filled with the last column stretched.
+    assert.deepEqual(draws, [[-10, 0, 100, 50], [99, 0, 1, 50, 90, 0, 10, 50]]);
+    // The turn goes on between frames: the next refresh draws the same frame further on.
+    draws.length = 0;
+    shift = -0.2;
+    now += 16;
+    frames.shift()!(now);
+    assert.deepEqual(draws[0], [-20, 0, 100, 50]);
+    // Nothing new to draw when the shift has not changed.
+    draws.length = 0;
+    frames.shift()!(now);
+    assert.deepEqual(draws, []);
+    // A new frame replaces the kept one.
+    now += 20;
+    p.push({ codec: CODEC.H264, key: false, frameId: 2, inputSeq: 0, ptsMs: 16 }, new Uint8Array([0, 0, 0, 1, 0x41, 0x9a]));
+    assert.deepEqual(closed, [1]);
+    assert.equal(p.turnStats?.lagMs, 90);
+    p.setTurnPrediction(false);
+    assert.deepEqual(closed, [1, 2], 'switched off: nothing is kept');
+    assert.equal(p.turnStats, null);
+  });
+});
+
+describe('camera turn prediction reads the picture back only while the stick is in use', () => {
+  it('measures no frame while the stick rests, and every frame while it is used', (t) => {
+    let now = 1000;
+    t.mock.method(performance, 'now', () => now);
+    const g = globalThis as Record<string, unknown>;
+    const saved = { VideoDecoder: g.VideoDecoder, EncodedVideoChunk: g.EncodedVideoChunk, raf: g.requestAnimationFrame, caf: g.cancelAnimationFrame, oc: g.OffscreenCanvas };
+    t.after(() => Object.assign(g, { VideoDecoder: saved.VideoDecoder, EncodedVideoChunk: saved.EncodedVideoChunk, requestAnimationFrame: saved.raf, cancelAnimationFrame: saved.caf, OffscreenCanvas: saved.oc }));
+    let reads = 0;
+    g.OffscreenCanvas = class {
+      getContext() {
+        return { drawImage() {}, getImageData: (_x: number, _y: number, w: number, h: number) => (reads++, { data: new Uint8ClampedArray(w * h * 4) }) };
+      }
+    };
+    g.VideoDecoder = class {
+      decodeQueueSize = 0;
+      #output: (f: unknown) => void;
+      constructor(o: { output: (f: unknown) => void }) { this.#output = o.output; }
+      configure(): void {}
+      decode(chunk: { timestamp: number }): void { this.#output({ timestamp: chunk.timestamp, displayWidth: 100, displayHeight: 50, close() {} }); }
+      close(): void {}
+    };
+    g.EncodedVideoChunk = class { constructor(o: object) { Object.assign(this, o); } };
+    g.requestAnimationFrame = () => 1;
+    g.cancelAnimationFrame = () => {};
+    const p = new VideoPlayer({ width: 100, height: 50, getContext: () => ({ drawImage() {} }) } as unknown as HTMLCanvasElement);
+    p.setPlayout({ mode: 'immediate' });
+    p.setTurnPrediction(true);
+    const sps = new Uint8Array([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x1f, 0, 0, 0, 1, 0x65, 0x88]);
+    const frame = (i: number): void => {
+      now += 17;
+      p.push({ codec: CODEC.H264, key: i === 0, frameId: i + 1, inputSeq: 0, ptsMs: i * 17 }, i === 0 ? sps : new Uint8Array([0, 0, 0, 1, 0x41, 0x9a]));
+    };
+    for (let i = 0; i < 5; i++) frame(i);
+    assert.equal(reads, 0, 'the stick rests');
+    p.turnInput(0.6, 0);
+    for (let i = 5; i < 10; i++) frame(i);
+    assert.equal(reads, 5, 'the stick is used');
+    p.turnInput(0, 0);
+    now += 1000;
+    for (let i = 10; i < 15; i++) frame(i);
+    assert.equal(reads, 5, 'it rests again');
+  });
+});

@@ -366,3 +366,16 @@ describe('the viewport', () => {
     assert.match(viewportContent(true), /viewport-fit=cover/, 'the picture still reaches under a notch');
   });
 });
+
+describe('padBusy: is someone playing', () => {
+  it('is true for a button, a pulled trigger or a stick off centre, and false for a resting pad', async () => {
+    const { padBusy } = await import('../web/player-logic.ts');
+    const rest = { buttons: 0, l2: 0, r2: 0, leftX: 0.05, leftY: -0.08, rightX: 0.1, rightY: 0 };
+    assert.equal(padBusy(rest), false, 'a resting stick drifts a little');
+    assert.equal(padBusy({ ...rest, buttons: 1 }), true);
+    assert.equal(padBusy({ ...rest, r2: 200 }), true);
+    assert.equal(padBusy({ ...rest, r2: 5 }), false);
+    assert.equal(padBusy({ ...rest, rightX: -0.5 }), true);
+    assert.equal(padBusy({ ...rest, leftY: 0.3 }), true);
+  });
+});

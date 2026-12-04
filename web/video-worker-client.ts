@@ -117,6 +117,29 @@ export class WorkerVideoPlayer {
     this.#post({ t: 'lost' });
   }
 
+  /**
+   * The camera turn prediction is not in the worker: it redraws the kept frame on every refresh and reads it back to
+   * measure the motion, on the thread that draws. These stand in so that the page can treat both players alike; the
+   * switch on the page is greyed out with this player.
+   */
+  setTurnPrediction(_on: boolean): void {}
+  get turnStats(): null {
+    return null;
+  }
+  turnInput(_x: number, _y: number): void {}
+
+  #activeSentAt = -Infinity;
+  /**
+   * The player is giving input. The page's input loop says so up to 250 times a second; the pacing only needs to know
+   * within a few frames (it holds on for a second, ACTIVE_HOLD_MS), so at most every 100 ms goes to the worker.
+   */
+  inputActive(): void {
+    const now = performance.now();
+    if (now - this.#activeSentAt < 100) return;
+    this.#activeSentAt = now;
+    this.#post({ t: 'active' });
+  }
+
   get waiting(): number {
     return this.#waiting;
   }

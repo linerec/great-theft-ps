@@ -26,6 +26,8 @@ export type ToWorker =
   | { t: 'visible'; visible: boolean }
   /** A picture never came: wait for a key frame (VideoPlayer.lost). */
   | { t: 'lost' }
+  /** The player is giving input (VideoPlayer.inputActive), on the worker's clock as it arrives. */
+  | { t: 'active' }
   /** A new stream begins (VideoPlayer.close): the decoder and the pace start afresh, the counters go on. */
   | { t: 'close' };
 

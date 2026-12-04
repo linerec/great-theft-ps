@@ -6,7 +6,7 @@
 //
 //   node tools/snap-console.mjs [--out picture.jpg] [--nudge]
 //   node tools/snap-console.mjs --watch 60 [--playout smooth|immediate|<ms>] [--quality quality] [--stats run.json]
-//   node tools/snap-console.mjs --latency 20 [--link-sim lte-average]
+//   node tools/snap-console.mjs --latency 20 [--link-sim lte-average] [--steady]
 //   node tools/snap-console.mjs --watch 60 --drop-every 5 [--page-recovery corrupt-report]
 //
 // --drop-every makes the bridge leave one frame out on purpose every that many seconds, and the summary says how the
@@ -16,7 +16,11 @@
 //
 // --latency presses the d-pad down and up that many times and measures the time from each press to the picture
 // changing. The console has to show a screen where the d-pad moves a selection (a menu); the selection ends where it
-// began when the number is even. --link-sim puts a simulated mobile network between the bridge and the page.
+// began when the number is even. --steady keeps the minute's pacing delay while the buttons are pressed (without it the
+// delay is cut to what the last seconds needed while input goes on, Playout.active): run both to see what that gains. --link-sim puts a simulated mobile network between the bridge and the page.
+//
+// --turn switches the camera turn prediction on (web/turn-predict.ts): to see that keeping and redrawing the frame
+// costs the picture nothing. Whether it predicts well needs a game whose camera turns, not a menu.
 //
 // --watch keeps the stream open for that many seconds and prints what went on the screen: frames shown, hitches (the
 // screen stood still for more than two and a half frame times), frames that came after their slot. Run it once with
@@ -106,6 +110,8 @@ const pageOptions = [
   latencyTries > 0 ? `&latency=${latencyTries}` : '',
   arg('playout') ? `&playout=${encodeURIComponent(arg('playout'))}` : '',
   arg('quality') ? `&quality=${encodeURIComponent(arg('quality'))}` : '',
+  process.argv.includes('--steady') ? '&quick=0' : '',
+  process.argv.includes('--turn') ? '&turn=1' : '',
 ].join('');
 const profileDir = mkdtempSync(path.join(tmpdir(), 'gtp-snap-'));
 const child = spawn(chrome, ['--headless=new', ...(process.argv.includes('--no-gpu') ? ['--disable-gpu'] : []), '--no-first-run', `--user-data-dir=${profileDir}`, `${bridge.url}?snap=1${process.argv.includes('--nudge') ? '&nudge=1' : ''}${pageOptions}`], { stdio: 'ignore', windowsHide: true });

@@ -40,6 +40,9 @@ class FakePlayer implements HostedPlayer {
   lost(): void {
     this.calls.push('lost');
   }
+  inputActive(): void {
+    this.calls.push('active');
+  }
   push(h: VideoHeader, data: Uint8Array): void {
     this.pushed.push({ header: h, bytes: [...data] });
   }
@@ -87,9 +90,10 @@ describe('the picture worker\'s side (WorkerHost)', () => {
     host.handle({ t: 'playout', options: { mode: 'immediate' }, gen: 2 });
     host.handle({ t: 'visible', visible: false });
     host.handle({ t: 'lost' });
+    host.handle({ t: 'active' });
     host.handle({ t: 'close' });
     assert.equal(p.fitCanvas, true);
-    assert.deepEqual(p.calls, ['playout {"mode":"immediate"}', 'visible false', 'lost', 'close']);
+    assert.deepEqual(p.calls, ['playout {"mode":"immediate"}', 'visible false', 'lost', 'active', 'close']);
   });
 
   it('tells the page of every frame drawn: when (on a clock the page shares), the size it was drawn at, the counters', () => {

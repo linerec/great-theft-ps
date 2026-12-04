@@ -221,13 +221,17 @@
                     <span id="qualityNote" class="muted small"></span>
                     <span class="muted small" data-i18n>Changing this while connected briefly disconnects, then reconnects at the new quality.</span>
                   </div>
-                  <div class="opt" data-i18n-attr="title" title="Smooth: frames are shown at a steady beat, delayed only by the lag seen in the last minute, so late frames do not look like stalls. Balanced: the same, but delayed less. Minimum delay: frames are shown as they arrive.">
+                  <div class="opt" data-i18n-attr="title" title="Smooth: frames are shown at a steady beat, delayed only by the lag seen in the last minute, so late frames do not look like stalls. While you press or steer, only the lag of the last seconds is covered, so the game answers sooner. Balanced: the same, but delayed less. Minimum delay: frames are shown as they arrive.">
                     <label for="playoutMode" data-i18n>Display mode</label>
                     <select id="playoutMode">
                       <option value="smooth" selected data-i18n>Smooth (up to +100ms)</option>
                       <option value="balanced" data-i18n>Balanced (up to +50ms)</option>
                       <option value="immediate" data-i18n>Minimum delay</option>
                     </select>
+                  </div>
+                  <div class="opt" data-i18n-attr="title" title="An experiment: while you turn the camera, the picture is moved at once by the part of the turn the PS5 was asked for but has not shown yet, and the next frames correct it. It learns from the picture how far a turn moves it, after a few seconds of turning; the edges are stretched while it moves. Not with the picture worker.">
+                    <label class="switch"><input id="turnToggle" type="checkbox"><span data-i18n>Predict camera turns (experiment)</span></label>
+                    <span id="turnNote" class="muted small"></span>
                   </div>
                   <div class="opt opt-sound" data-i18n-attr="title" title="Plays the PS5's sound (Opus) on this page. If the browser cannot decode it, the reason is shown below. iPhone needs iOS 26 or later; the sound is set to play even with the silent switch on, but if you hear nothing, check the switch and the volume.">
                     <label class="switch"><input id="soundToggle" type="checkbox" checked><span data-i18n>Sound</span></label>

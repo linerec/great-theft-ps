@@ -102,6 +102,13 @@ Both tools take part in the handover: connect from a page while one runs and it 
    around stalls longer than its 100 ms limit. The cost is that delay (it sat at 80 to 100 ms on this network, which
    had stalls of up to 0.5 s; on a quiet one it is a few ms). The test browser was a headless Chrome under load and
    added stalls of its own, so the absolute numbers are for that machine.
+   **While the player gives input** (a button held, a trigger pulled, a stick off centre: `padBusy` in
+   `web/player-logic.ts`, and for a second after) the delay is only what the last two seconds needed, all but the latest
+   5 % of frames, instead of the latest frame of the minute. The rare late frame is then a small hitch instead of a
+   delay on every frame, which is the trade the aiming studies favour (`docs/mouse-feel-research.md`). The delay drops
+   at once when input starts and creeps back up at 20 ms a second after it stops. In the simulation of the Wi-Fi pattern
+   (a 50 ms late frame every 20 s) the mean wait of a frame goes from over 40 ms to under 8 ms. `?quick=0` on the page
+   (`--steady` for `snap-console.mjs`) keeps the old way, to compare.
 
 5. **Software decoding of 1080p60 is not fast enough** on that laptop (about 57 frames a second): the decoder falls
    further and further behind. With the GPU it takes 2 to 20 ms a frame. The page reports `decodeMaxMs` and
@@ -145,6 +152,37 @@ Both tools take part in the handover: connect from a page while one runs and it 
    that is not padded to four bytes, which a size that happened to be a multiple of four hid. **Not checked:** a real
    home network, Wi-Fi, a phone, a tailnet, the real console's H.264 over it, the home server's CPU at 15 Mbit/s, and
    whether a firewall on the server lets UDP 8788 in (if not, the page stays on the WebSocket after 5 s).
+
+## Input to picture on a real PS5 (2026-12-03)
+
+`snap-console.mjs --latency 30`: the bridge and a headless Chrome on the same Mac, the console on the home network, the
+PS5's home screen (the d-pad moves the selection), 30 presses each. The time is from the key press in the page to the
+first shown frame that differs from the one before and stays different for three more frames.
+
+| pacing | median | fastest | 90 % within | pacing delay when the change showed |
+|---|---|---|---|---|
+| smooth, the minute's delay kept (`--steady`) | 83 ms | 16 ms | 167 ms | 20 ms |
+| smooth, short delay while pressing (now the default) | 66 ms | 15 ms | 117 to 135 ms | 15 ms |
+| immediate | 49 to 51 ms | 14 ms | 133 to 149 ms | 0 |
+
+The spread is the console's: on its home screen it sends a frame only when something changes (24 frames a second here),
+so some presses are answered within a frame and some after a menu animation. On this quiet link the pacing delay was
+small to begin with (15 to 20 ms), so the short delay while pressing gains little here; it is made for Wi-Fi, where the
+minute's delay sits at 40 to 100 ms. A game's own time from the controller to the picture (100 ms and more in many) is
+on top of all this and cannot be measured on the home screen.
+
+**Camera turn prediction** (an experiment, off by default: the switch "Predict camera turns" in the settings, `?turn=1`,
+`--turn` for `snap-console.mjs`; `web/turn-predict.ts`). While the right stick is in use, the frame on the screen is
+kept and redrawn every refresh moved by the part of the turn the console has been asked for and has not shown yet; the
+next frames correct it. It learns the round trip and how far a second of stick turns the picture from the picture itself
+(the motion between shown frames, measured on a 128x72 grey copy) and stays off until the stick explains at least 60 %
+of the motion. Checked: in a real browser with a real H.264 encoder on a scene that pans 100 ms after a made-up stick
+(`npm run e2e`: round trip found 100 ms, turn -0.79 against -0.8 picture widths a second), and on the real PS5 stream
+that it costs the picture nothing (30 s at 1080p60: 0 hitches, 6 frames skipped against 4 with it off; measuring every
+frame had made it 37, so the picture is only read back while the stick is in use). **Not checked:** a real game. Games
+speed the turn up while the stick is held and slow it down near targets, which a single gain does not follow; it may
+then simply never switch itself on. The HUD moves with the picture, and the edges are stretched while it moves. The
+picture worker (`?worker=1`) does not have it.
 
 ## Not yet looked at
 
