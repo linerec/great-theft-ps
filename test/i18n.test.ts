@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { clearMissing, fill, getLang, isLang, langOf, missingKeys, normalizeKey, onLang, setLang, t, translate } from '../src/i18n/index.ts';
 import { KO_BRIDGE } from '../src/i18n/ko-bridge.ts';
 import { KO_CORE } from '../src/i18n/ko-core.ts';
+import { KO_FAMILY } from '../src/i18n/ko-family.ts';
 import { KO_PAGE } from '../src/i18n/ko-page.ts';
 import { KO_PLAY } from '../src/i18n/ko-play.ts';
 import { KO_STUDY } from '../src/i18n/ko-study.ts';
@@ -128,7 +129,7 @@ describe('the dictionary and the program', () => {
   });
 
   it('has no sentence that two parts of the dictionary translate differently (the later part would silently win)', () => {
-    const parts = { core: KO_CORE, page: KO_PAGE, play: KO_PLAY, views: KO_VIEWS, bridge: KO_BRIDGE, study: KO_STUDY };
+    const parts = { core: KO_CORE, page: KO_PAGE, play: KO_PLAY, views: KO_VIEWS, bridge: KO_BRIDGE, study: KO_STUDY, family: KO_FAMILY };
     const seen = new Map<string, { part: string; ko: string }>();
     const clashes: string[] = [];
     for (const [part, dict] of Object.entries(parts)) {

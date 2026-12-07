@@ -5,7 +5,9 @@
 // On a bridge without accounts this does nothing. On one with accounts the page cannot be used before logging in: a
 // window the person cannot close asks for name and password (or, from an invitation link, for a new password).
 // What a person sees afterwards: their name, the time left today (counted down here between the bridge's messages),
-// log out, and for the owner a window to invite people and set their minutes per day.
+// log out, and for the owner a window to invite people and set their minutes per day. A member can ask for more time; the
+// owner sees a badge, and grants extra minutes for today (or dismisses the request), sets weekend minutes and the hours in
+// which a member may start playing.
 
 import { N_, onLang, t, type Vars } from '../src/i18n/index.ts';
 import { formatClock, initialOf, sessionActive, timeLeft, warningsCrossed, warningText } from './player-logic.ts';
@@ -20,6 +22,16 @@ interface PublicUser {
   disabled: boolean;
   active: boolean;
   usedSecondsToday: number;
+  weekendMinutes?: number | null;
+  hours?: { from: string; to: string } | null;
+  extraMinutesToday?: number;
+  request?: { at: number; minutes: number } | null;
+}
+
+interface TimeRequest {
+  name: string;
+  at: number;
+  minutes: number;
 }
 
 /** "1:05:09" or "5:09". */
@@ -27,6 +39,18 @@ export const formatRemaining = formatClock;
 
 /** What a person is told about minutes: "No limit" or "90 min per day", in the language in use. */
 export const describeLimit = (minutes: number | null): string => (minutes === null ? t('No limit') : t('{minutes} min per day', { minutes }));
+
+/** The hours in which a member may start playing, as they are told: "You can start playing 16:00 to 21:00". */
+export const describeHours = (h: { from: string; to: string } | null | undefined): string => (h ? t('You can start playing {from} to {to}', { from: h.from, to: h.to }) : '');
+
+/** "19:40": when a request was made, on this device's clock. */
+const clockOf = (ms: number): string => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+/** A line of the owner's list of requests. */
+export const describeRequest = (r: TimeRequest): string => t('{name} asks for more time ({time})', { name: r.name, time: clockOf(r.at) });
 
 async function call(method: string, url: string, body?: unknown): Promise<{ status: number; data: any }> {
   const res = await fetch(url, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
@@ -205,7 +229,104 @@ acctBtn.addEventListener('click', () => {
 });
 
 function paintRole(): void {
-  if (me) $('acctRole').textContent = me.role === 'owner' ? t('Owner · no time limit') : describeLimit(me.dailyMinutes);
+  if (!me) return;
+  $('acctRole').textContent = me.role === 'owner' ? t('Owner · no time limit') : describeLimit(me.dailyMinutes);
+  const hours = $<HTMLElement>('acctHours');
+  hours.textContent = describeHours(me.hours);
+  hours.hidden = !me.hours;
+  const ask = $<HTMLButtonElement>('acctAsk');
+  ask.hidden = me.role === 'owner' || me.dailyMinutes === null;
+  ask.disabled = !!me.request;
+  $('acctAskText').textContent = me.request ? t('Asked for more time') : t('Ask for more time');
+}
+
+// ---------------------------------------------------------------- asking for more time (a member)
+
+let askPoll: ReturnType<typeof setInterval> | null = null;
+
+/** While a request is open, look now and then whether the owner answered it, and say so. */
+function watchRequest(): void {
+  if (askPoll || !me?.request) return;
+  askPoll = setInterval(async () => {
+    const r = await call('GET', '/api/me').catch(() => null);
+    if (!r || r.status !== 200 || !me) return;
+    const before = me.extraMinutesToday ?? 0;
+    const now = r.data.user as PublicUser;
+    if (now.request) return;
+    if (askPoll) clearInterval(askPoll);
+    askPoll = null;
+    me = { ...me, ...now };
+    paintRole();
+    setRemaining(r.data.remainingSeconds ?? null);
+    const added = (now.extraMinutesToday ?? 0) - before;
+    toast(added > 0 ? t('{minutes} more min for today.', { minutes: added }) : t('Your request for more time was answered.'), added > 0 ? 'ok' : 'info', 8000);
+  }, 30_000);
+}
+
+$<HTMLButtonElement>('acctAsk').addEventListener('click', async () => {
+  if (!me) return;
+  const r = await call('POST', '/api/me/ask-time', { minutes: 15 }).catch(() => null);
+  if (r?.status === 200 || r?.status === 429) {
+    me = { ...me, request: r.status === 200 ? r.data.request : (me.request ?? { at: Date.now(), minutes: 15 }) };
+    paintRole();
+    toast(t('Asked. The owner sees it in the list of users.'), 'ok', 6000);
+    watchRequest();
+  } else {
+    toast(t('Could not ask for more time.'), 'err', 6000);
+  }
+});
+
+// ---------------------------------------------------------------- requests on the owner's side
+
+let requestList: TimeRequest[] = [];
+
+/** The count on the account button and in the menu: requests for more time that wait for the owner. */
+function paintBadge(): void {
+  const n = requestList.length;
+  for (const id of ['acctBadge', 'acctUsersBadge']) {
+    const b = $<HTMLElement>(id);
+    b.textContent = String(n);
+    b.hidden = n === 0;
+    b.title = t('Requests for more time: {count}', { count: n });
+  }
+}
+
+/** The owner's look at the requests (also when the window of users is closed: the badge shows them). */
+async function refreshRequests(): Promise<void> {
+  const r = await call('GET', '/api/users').catch(() => null);
+  if (!r || r.status !== 200) return;
+  requestList = (r.data.requests ?? []) as TimeRequest[];
+  paintBadge();
+  if (usersDialog.open) paintRequests();
+}
+
+/** Extra minutes for today, given by the owner. */
+async function grant(name: string, minutes: number): Promise<void> {
+  const r = await call('POST', '/api/users/extra', { name, minutes });
+  toast(r.status === 200 ? t('{name}: {minutes} more min for today.', { name, minutes }) : t('Could not give more time.'), r.status === 200 ? 'ok' : 'err', 5000);
+  await refreshUsers();
+}
+
+function paintRequests(): void {
+  const box = $<HTMLElement>('usersRequests');
+  box.replaceChildren();
+  box.hidden = requestList.length === 0;
+  for (const q of requestList) {
+    const row = document.createElement('div');
+    row.className = 'request row wrap';
+    const p = document.createElement('span');
+    p.textContent = describeRequest(q);
+    row.append(
+      p,
+      button(t('+15 min'), () => void grant(q.name, 15)),
+      button(t('+30 min'), () => void grant(q.name, 30)),
+      button(t('Dismiss'), async () => {
+        await call('POST', '/api/users/dismiss', { name: q.name });
+        await refreshUsers();
+      }, 'btn small ghost'),
+    );
+    box.append(row);
+  }
 }
 
 function showMe(user: PublicUser, remainingSeconds: number | null): void {
@@ -218,6 +339,11 @@ function showMe(user: PublicUser, remainingSeconds: number | null): void {
   $<HTMLButtonElement>('acctUsers').hidden = user.role !== 'owner';
   setRemaining(remainingSeconds);
   setInterval(paintTime, 1000);
+  if (user.role === 'owner') {
+    void refreshRequests();
+    setInterval(() => void refreshRequests(), 60_000);
+  }
+  watchRequest();
 }
 
 // The bridge tells the page how much is left (see server.ts): the number it sends wins over what was counted down here.
@@ -271,11 +397,64 @@ function showInviteLink(name: string, code: string): void {
   box.append(p, input, copy);
 }
 
+/** A number field for minutes, empty for "none". */
+function minutesInput(value: number | null | undefined, label: string, empty: string): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.min = '0';
+  input.max = '1440';
+  input.step = '5';
+  input.value = value === null || value === undefined ? '' : String(value);
+  input.placeholder = empty;
+  input.setAttribute('aria-label', label);
+  return input;
+}
+
+function timeInput(value: string, label: string): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = 'time';
+  input.value = value;
+  input.setAttribute('aria-label', label);
+  return input;
+}
+
+/** The finer limits of one member: minutes on Saturdays and Sundays, and the hours in which they may start playing. */
+function moreLimits(u: PublicUser): HTMLElement {
+  const box = document.createElement('details');
+  box.className = 'more-limits';
+  const summary = document.createElement('summary');
+  summary.textContent = u.hours || (u.weekendMinutes ?? null) !== null ? t('Weekend and hours (set)') : t('Weekend and hours');
+  const weekend = minutesInput(u.weekendMinutes, t('Weekend time for {name} (minutes)', { name: u.name }), t('Same as weekdays'));
+  const from = timeInput(u.hours?.from ?? '', t('{name} can start playing from', { name: u.name }));
+  const to = timeInput(u.hours?.to ?? '', t('{name} can start playing until', { name: u.name }));
+  const weekendLabel = document.createElement('label');
+  weekendLabel.append(document.createTextNode(`${t('Sat and Sun')} `), weekend, document.createTextNode(` ${t('min')}`));
+  const hoursLabel = document.createElement('label');
+  hoursLabel.append(document.createTextNode(`${t('Can start playing')} `), from, document.createTextNode(' - '), to);
+  const note = document.createElement('p');
+  note.className = 'muted small';
+  note.textContent = t('Empty: the same minutes every day, and any time of day. A game that is running is not stopped when the hours end.');
+  const save = button(t('Save'), async () => {
+    const w = weekend.value.trim();
+    const results = await Promise.all([
+      call('POST', '/api/users/weekend', { name: u.name, minutes: w === '' ? null : Number(w) }),
+      call('POST', '/api/users/hours', from.value && to.value ? { name: u.name, from: from.value, to: to.value } : { name: u.name, hours: null }),
+    ]);
+    save.textContent = results.every((x) => x.status === 200) ? t('Saved') : t('Failed');
+    setTimeout(() => void refreshUsers(), 900);
+  });
+  box.append(summary, weekendLabel, hoursLabel, note, save);
+  return box;
+}
+
 async function refreshUsers(): Promise<void> {
   const r = await call('GET', '/api/users');
   const body = $<HTMLTableSectionElement>('usersBody');
   body.replaceChildren();
   if (r.status !== 200) return void (body.append(cell(t('The list could not be loaded.'))));
+  requestList = (r.data.requests ?? []) as TimeRequest[];
+  paintBadge();
+  paintRequests();
   for (const u of r.data.users as PublicUser[]) {
     const tr = document.createElement('tr');
     tr.append(cell(u.role === 'owner' ? t('{name} (owner)', { name: u.name }) : u.name));
@@ -297,10 +476,19 @@ async function refreshUsers(): Promise<void> {
         save.textContent = res.status === 200 ? t('Saved') : t('Failed');
         setTimeout(() => void refreshUsers(), 900);
       });
-      minutes.append(input, document.createTextNode(` ${t('min')} `), save);
+      minutes.append(input, document.createTextNode(` ${t('min')} `), save, moreLimits(u));
     }
     tr.append(minutes);
-    tr.append(cell(u.usedSecondsToday > 0 ? t('{minutes} min', { minutes: Math.round(u.usedSecondsToday / 60) }) : '-'));
+    const used = cell(u.usedSecondsToday > 0 ? t('{minutes} min', { minutes: Math.round(u.usedSecondsToday / 60) }) : '-');
+    if (u.role !== 'owner' && u.dailyMinutes !== null) {
+      // Extra minutes for today only: they are gone at midnight.
+      if (u.extraMinutesToday) used.append(document.createTextNode(` · ${t('+{minutes} min today', { minutes: u.extraMinutesToday })}`));
+      const extra = document.createElement('div');
+      extra.className = 'row';
+      extra.append(button(t('+15 min'), () => void grant(u.name, 15)), button(t('+30 min'), () => void grant(u.name, 30)));
+      used.append(extra);
+    }
+    tr.append(used);
     tr.append(cell(u.disabled ? t('Suspended') : u.active ? t('Active') : t('Invite pending'), u.disabled ? 'bad' : ''));
     const actions = document.createElement('td');
     if (u.role !== 'owner') {

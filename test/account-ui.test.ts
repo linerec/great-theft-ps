@@ -32,7 +32,7 @@ function element(): Record<string, any> {
 }
 
 /** Loads the module on a page where the bridge answers `/api/me` with this, and the address bar says `hash`. */
-async function open(tag: string, me: { status: number; data: unknown }, hash = ''): Promise<Page> {
+async function open(tag: string, me: { status: number; data: unknown }, hash = '', routes: Record<string, { status: number; data: unknown }> = {}): Promise<Page> {
   const els = new Map<string, Record<string, any>>();
   const heard = new Map<string, Listener[]>();
   const stand: Record<string, unknown> = {
@@ -45,6 +45,8 @@ async function open(tag: string, me: { status: number; data: unknown }, hash = '
     // The calls the module makes itself: an invitation that is no longer good, and a server that is not there for anything else.
     fetch: async (url: string) => {
       if (url === '/api/invite-info') return { status: 404, json: async () => ({}) };
+      const route = routes[url];
+      if (route) return { status: route.status, json: async () => route.data };
       throw new TypeError('no server');
     },
     setInterval: () => 0,
@@ -96,7 +98,42 @@ describe('a person who is logged in', () => {
   });
 });
 
+describe('a member\'s hours and asking for more time', () => {
+  it('sees the hours the owner chose and a button to ask for more time, which says when it was asked', async () => {
+    const page = await open('member-hours', { status: 200, data: { accounts: true, user: { name: 'Mia', role: 'member', dailyMinutes: 90, disabled: false, active: true, usedSecondsToday: 0, hours: { from: '16:00', to: '21:00' }, request: null }, remainingSeconds: 600 } });
+    assert.equal(text(page, 'acctHours'), 'You can start playing 16:00 to 21:00');
+    assert.equal(page.els.get('acctHours')!.hidden, false);
+    assert.equal(page.els.get('acctAsk')!.hidden, false);
+    assert.equal(text(page, 'acctAskText'), 'Ask for more time');
+    setLang('ko');
+    assert.equal(text(page, 'acctHours'), '16:00부터 21:00 사이에 플레이를 시작할 수 있습니다');
+  });
+
+  it('shows no such button to somebody without a limit, nor hours that were not set', async () => {
+    const page = await open('member-free', { status: 200, data: { accounts: true, user: { name: 'Bo', role: 'member', dailyMinutes: null, disabled: false, active: true, usedSecondsToday: 0, hours: null }, remainingSeconds: null } });
+    assert.equal(page.els.get('acctAsk')!.hidden, true);
+    assert.equal(page.els.get('acctHours')!.hidden, true);
+  });
+
+  it('says it has asked already when a request is open', async () => {
+    const page = await open('member-asked', { status: 200, data: { accounts: true, user: { name: 'Mia', role: 'member', dailyMinutes: 90, disabled: false, active: true, usedSecondsToday: 0, request: { at: 1, minutes: 15 } }, remainingSeconds: 0 } });
+    assert.equal(text(page, 'acctAskText'), 'Asked for more time');
+    assert.equal(page.els.get('acctAsk')!.disabled, true);
+  });
+});
+
 describe('the owner', () => {
+  it('sees a badge with the number of requests for more time', async () => {
+    const page = await open('owner-requests', { status: 200, data: { accounts: true, user: { name: 'Owen', role: 'owner', dailyMinutes: null, disabled: false, active: true, usedSecondsToday: 0 }, remainingSeconds: null } }, '', {
+      '/api/users': { status: 200, data: { users: [], requests: [{ name: 'Mia', at: 1, minutes: 15 }, { name: 'Jiho', at: 2, minutes: 30 }] } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(text(page, 'acctBadge'), '2');
+    assert.equal(page.els.get('acctBadge')!.hidden, false);
+    assert.equal(page.els.get('acctUsersBadge')!.hidden, false);
+    assert.equal(page.els.get('acctAsk')!.hidden, true, 'the owner has nobody to ask');
+  });
+
   it('is told that nothing limits their time, in either language', async () => {
     const page = await open('owner', { status: 200, data: { accounts: true, user: { name: 'Owen', role: 'owner', dailyMinutes: null, disabled: false, active: true, usedSecondsToday: 0 }, remainingSeconds: null } });
     assert.equal(text(page, 'acctRole'), 'Owner · no time limit');

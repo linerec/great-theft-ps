@@ -918,3 +918,12 @@ html[data-lang-pending] body { visibility: hidden; }
 /* The stream's numbers over the picture (F2, player-ui.ts): small, out of the way, never in the way of a click. */
 .stats-overlay { position: absolute; left: 8px; top: 8px; z-index: 4; margin: 0; padding: 6px 8px; max-width: calc(100% - 16px); overflow: hidden; border-radius: 8px; background: rgba(0, 0, 0, .62); color: #e8eef6; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
 .stats-overlay[hidden] { display: none; }
+/* The owner's finer controls of play time (web/account-ui.ts): requests for more time, weekend minutes and hours. */
+.menu-note { margin: 4px 10px 6px; }
+.acct-btn .badge, .menu-item .badge { margin-left: 4px; font-weight: 600; }
+.requests { display: grid; gap: 6px; margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: var(--surface2); border-left: 3px solid var(--warn); }
+.requests .request { align-items: center; gap: 8px; }
+.requests .request span { flex: 1 1 14em; }
+.more-limits { margin-top: 6px; font-size: .88rem; }
+.more-limits label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.more-limits input[type="number"] { width: 6em; }
