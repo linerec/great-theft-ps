@@ -30,7 +30,8 @@ import { neuralScreenCheck, platformOfThisDevice, rendererOfThisDevice, type PcC
 import { ENHANCE_MODES, ENHANCE_NAMES, GlUpscaler, outputSize, parseEnhance, VideoElementOutput, videoOutputSupported, type EnhanceMode, type FrameOutput } from './enhance.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
 import { fallbackTextBox, padBusy, pictureFallback, rateConnection, Series, sessionActive, touchStatus } from './player-logic.ts';
-import { toast } from './ui.ts';
+import { toast, toastOffer } from './ui.ts';
+import { decodeProfileLink, profileFromHash, profileLink } from './profile-link.ts';
 
 const TICK = 0.004;
 type Mode = 'fps' | 'tps' | 'console';
@@ -1147,7 +1148,42 @@ if (mode === 'console') {
   if (last) applyProfile(last);
 }
 onProfileChanged();
-void pullSettings();
+const settingsPulled = pullSettings();
+
+// A profile sent as a link (#profile=…, profile-link.ts). The address is cleaned at once, before the shell reads it for the
+// view and so that a reload does not ask again; the profile is offered once the account's own settings have come (else
+// they would replace it a moment after it was taken). Someone else's data: checked like a file, and only used when asked.
+{
+  const payload = profileFromHash(location.hash);
+  if (payload) {
+    history.replaceState(null, '', location.pathname + location.search);
+    void Promise.all([decodeProfileLink(payload), settingsPulled]).then(([r]) => {
+      if (!r.ok) return toast(t('The profile in this link cannot be used: {why}', { why: r.errors.slice(0, 2).join(' / ') }), 'warn');
+      const name = r.profile.game.name;
+      toastOffer(
+        t('This link carries the key and mouse profile "{name}". Use it instead of the one in use?', { name }),
+        t('Use it'),
+        () => {
+          useProfile(r.profile);
+          message(() => t('Using the profile "{name}" from a link. Save it under a name to keep it beside your own.', { name }), 'ok');
+          toast(t('Using the profile "{name}".', { name }), 'ok');
+        },
+        30_000,
+      );
+    });
+  }
+}
+$<HTMLButtonElement>('profileShare').addEventListener('click', () => {
+  void profileLink(profile, location).then(async (link) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      message(() => t('Link copied. Whoever opens it is asked whether to use this profile.'), 'ok');
+    } catch {
+      // No clipboard (an address without https, or refused): the link is shown to be copied by hand.
+      message(() => t('Copy this link: {link}', { link }), 'ok');
+    }
+  });
+});
 
 client.onVideo = (header, payload) => player.push(header, payload);
 client.onAudioInfo = (info) => void audio.start(info);

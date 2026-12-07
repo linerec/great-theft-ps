@@ -209,6 +209,7 @@ export const KO_PAGE: Record<string, string> = {
   'Profile text <span class="muted small">(the whole content; copy this text to share it with someone else)</span>': '프로필 글 <span class="muted small">(전체 내용. 다른 사람과 주고받을 때 이 글을 복사합니다)</span>',
   'Profile JSON': '프로필 JSON',
   'Apply text': '글 적용',
+  'Copy share link': '공유 링크 복사',
   'Restore default layout': '기본 배치로 되돌리기',
   'Registered consoles': '등록한 콘솔',
   "They are stored on this computer. The key used to wake and connect a console is never sent to the screen. Removing one from the list leaves the PS5's own device list as it is.": '이 컴퓨터에 저장돼 있습니다. 콘솔을 켜고 연결하는 데 쓰는 키는 화면으로 보내지 않습니다. 목록에서 지워도 PS5 쪽의 기기 목록은 그대로입니다.',

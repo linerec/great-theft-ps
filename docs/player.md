@@ -133,6 +133,14 @@ under it; the rest is hidden. Nothing is moved in the page (a class hides what d
 is the same control and works at once. Esc or the × empties the field and the pane that was open comes back; "Nothing
 found" when there is nothing. What is not searched: values (the options of a list, the numbers shown beside a slider).
 
+**A profile as a link** (Settings → Profiles, "Copy share link"; `web/profile-link.ts`, 2026-12-07). The profile in use is put
+after the page's address as `#profile=…` (its JSON deflated with the browser's CompressionStream and written in base64url,
+or plain base64url where there is no CompressionStream) and copied; without a clipboard (an address without https) the link
+is shown to be copied by hand. The link has the page's address without its own `#…`, so a token never goes with it. Opening
+it: the address is cleaned at once, the profile is unpacked (no more than 64 KB once unpacked) and checked like a file, and
+a message at the bottom asks "Use it?" for 30 seconds; leaving it is "no", nothing is used without the press. Checked in the
+tests (both forms, refusals, a link that would unpack into megabytes) and in `npm run e2e`; not tried between two devices.
+
 **On a phone** (written 2026-12-03; headless Chrome at 390 × 844 and 360 × 740, no real phone yet). What was wrong and
 is now different:
 

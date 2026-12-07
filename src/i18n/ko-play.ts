@@ -197,6 +197,13 @@ export const KO_PLAY: Record<string, string> = {
   'TCP (WebSocket)': 'TCP (WebSocket)',
   'Profile applied.': '프로필을 적용했습니다.',
   'Back to the default layout.': '기본 배치로 되돌렸습니다.',
+  'The profile in this link cannot be used: {why}': '이 링크의 프로필은 쓸 수 없습니다: {why}',
+  'This link carries the key and mouse profile "{name}". Use it instead of the one in use?': '이 링크에는 키·마우스 프로필 "{name}"이(가) 들어 있습니다. 지금 쓰는 것 대신 쓸까요?',
+  'Use it': '쓰기',
+  'Using the profile "{name}" from a link. Save it under a name to keep it beside your own.': '링크로 받은 프로필 "{name}"을(를) 쓰는 중입니다. 내 프로필과 함께 두려면 이름을 붙여 저장하세요.',
+  'Using the profile "{name}".': '프로필 "{name}"을(를) 쓰는 중입니다.',
+  'Link copied. Whoever opens it is asked whether to use this profile.': '링크를 복사했습니다. 여는 사람에게 이 프로필을 쓸지 묻습니다.',
+  'Copy this link: {link}': '이 링크를 복사하세요: {link}',
   'Calibration done: dead zone edge {edge}, max {rate}°/s, vertical ratio {ratio}, round shape, aim scale {aim}, table of {points} points': '보정 완료: 데드존 끝 {edge}, 최대 {rate}°/s, 세로 비율 {ratio}, 모양 원형, 조준 배율 {aim}, 표 {points}점',
   'Calibration done: dead zone edge {edge}, max {rate}°/s, vertical ratio {ratio}, per-axis shape, aim scale {aim}, table of {points} points': '보정 완료: 데드존 끝 {edge}, 최대 {rate}°/s, 세로 비율 {ratio}, 모양 축별, 조준 배율 {aim}, 표 {points}점',
 
