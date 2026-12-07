@@ -188,8 +188,11 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .stagebox .hint { margin: 0; padding: 10px 14px; background: var(--surface); }
 .player .stagebox .hint { display: none; } /* the test games' hints belong to the lab */
 
-/* Before the picture, while it connects, and after it ends. */
-.overlay { z-index: 3; position: absolute; inset: var(--kg-top, 0px) 0 var(--kg-bottom, 0px) 0; display: grid; place-items: center; text-align: center; padding: 20px; color: #dbe6f2;
+/* Before the picture, while it connects, and after it ends. Always dark, like the bar over the picture (.hud): in the light
+   theme the chips in it took the page's tokens and became white pills on the dark ground. */
+.overlay { --ink: #eaf1f8; --muted: #a3b4c5; --surface2: rgba(255, 255, 255, .08); --line: rgba(255, 255, 255, .14); --accent: #5b9bff;
+  --ok: #52c98a; --ok-bg: rgba(82, 201, 138, .16); color-scheme: dark;
+  z-index: 3; position: absolute; inset: var(--kg-top, 0px) 0 var(--kg-bottom, 0px) 0; display: grid; place-items: center; text-align: center; padding: 20px; color: #dbe6f2;
   background: radial-gradient(ellipse at 50% 30%, rgba(74, 144, 255, .26), transparent 62%), radial-gradient(ellipse at 80% 100%, rgba(122, 92, 255, .14), transparent 55%), linear-gradient(180deg, #0d1623, #070b11); }
 .hero { display: grid; justify-items: center; gap: 8px; max-width: 440px; min-width: 0; }
 .hero h2 { font-size: 1.5rem; letter-spacing: -.01em; margin-top: 4px; }

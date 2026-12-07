@@ -145,10 +145,13 @@ export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   if (theme === 'auto') root.removeAttribute('data-theme');
   else root.dataset.theme = theme;
-  // The browser's own bar and the page behind an iPhone's notch take the colour of the page.
+  // The browser's own bar and the page behind an iPhone's notch take the colour of the page. The page has one colour for each
+  // device setting (index.html): "auto" gives them back, a pinned theme puts its own ground in both, whatever the device says.
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta && bg) meta.content = bg;
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    const auto = (meta.dataset.auto ??= meta.content);
+    meta.content = theme === 'auto' || !bg ? auto : bg;
+  }
   document.dispatchEvent(new CustomEvent('gtp:theme', { detail: theme }));
 }
 

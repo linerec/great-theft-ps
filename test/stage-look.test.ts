@@ -39,3 +39,49 @@ describe('the brand colour', () => {
     assert.ok(contrast('#4a90ff', '#ffffff') < 4.5, 'the old start colour fails, so the check can fail');
   });
 });
+
+/** The declarations of the first rule whose selector is exactly `selector`. */
+function rule(selector: string): string {
+  const at = css.indexOf(`\n${selector} {`);
+  assert.ok(at >= 0, `no rule for ${selector}`);
+  return css.slice(at, css.indexOf('}', at));
+}
+
+describe('what lies over the picture', () => {
+  it('is dark whatever the page\'s theme: the box before the picture has its own tokens, as the bar over it has', () => {
+    const overlay = rule('.overlay');
+    for (const token of ['--ink', '--muted', '--surface2', '--line']) assert.match(overlay, new RegExp(`${token}:`), `.overlay sets ${token}`);
+    assert.match(overlay, /color-scheme: dark/);
+  });
+});
+
+describe('the colour of the browser\'s bar', () => {
+  const metas = [...html.matchAll(/<meta name="theme-color" media="\(prefers-color-scheme: (\w+)\)" content="(#[0-9a-f]{6})">/g)].map((m) => [m[1], m[2]]);
+  it('is the page\'s ground for each device setting', () => {
+    const dark = css.match(/:root \{[^}]*--bg: (#[0-9a-f]{6})/)![1];
+    const light = css.match(/:root\[data-theme="light"\] \{[^}]*--bg: (#[0-9a-f]{6})/)![1];
+    assert.deepEqual(Object.fromEntries(metas), { light, dark });
+  });
+
+  it('follows a theme chosen by hand, and goes back to the device\'s when "auto" is chosen again', async () => {
+    const tags = metas.map(([scheme, content]) => ({ media: scheme, content: content!, dataset: {} as Record<string, string> }));
+    const root = { dataset: {} as Record<string, string>, removeAttribute: () => {} };
+    const g = globalThis as unknown as Record<string, unknown>;
+    let bg = '#f2f5f8';
+    g.document = { documentElement: root, querySelectorAll: () => tags, dispatchEvent: () => true };
+    g.getComputedStyle = () => ({ getPropertyValue: () => bg });
+    try {
+      const { applyTheme } = await import('../web/ui.ts');
+      applyTheme('light');
+      assert.deepEqual(tags.map((t) => t.content), ['#f2f5f8', '#f2f5f8'], 'pinned light: a dark device does not turn the bar dark');
+      bg = '#0b1016';
+      applyTheme('dark');
+      assert.deepEqual(tags.map((t) => t.content), ['#0b1016', '#0b1016']);
+      applyTheme('auto');
+      assert.deepEqual(tags.map((t) => [t.media, t.content]), metas, 'each one has its own colour again');
+    } finally {
+      delete g.document;
+      delete g.getComputedStyle;
+    }
+  });
+});

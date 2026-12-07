@@ -10,7 +10,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="GTP">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0b1016">
+  <!-- The browser's bar takes the page's ground: one for each device setting; ui.ts (applyTheme) pins both when a theme is chosen. -->
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f5f8">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1016">
   <title>Great Theft P.S</title>
   <link rel="manifest" href="/web/manifest.webmanifest">
   <link rel="icon" href="/web/icon.svg" type="image/svg+xml">
