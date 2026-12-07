@@ -6,6 +6,7 @@
 // decoded with the browser's WebCodecs AudioDecoder and played with Web Audio, each piece placed on the sound card's
 // clock by AudioScheduler so that the pieces follow each other seamlessly and the delay stays near a target that follows
 // the picture's delay (the picture is held back a little to show it evenly; the sound has to be held back the same).
+// The target moves while the sound plays: a short silence or a frame left out, faded on both sides (fadePlane).
 //
 // What can go wrong, and what is done:
 //  - A browser lets a page make sound only after a tap or click. unlock() makes the audio context and must be called in
@@ -52,6 +53,10 @@ export interface AudioNodeLike {
 }
 export interface AudioContextLike {
   readonly currentTime: number;
+  /** Seconds from a sample being scheduled to it leaving the speaker, where the browser says (Chrome, Firefox). */
+  readonly outputLatency?: number;
+  /** The part of that the audio context itself adds (Safari has only this). */
+  readonly baseLatency?: number;
   readonly state: string;
   readonly destination: unknown;
   createBuffer(channels: number, length: number, sampleRate: number): AudioBufferLike;
@@ -101,6 +106,19 @@ const MAX_DECODER_REMAKES = 3;
 const MIN_DELAY_SEC = 0.04;
 const MAX_DELAY_SEC = 0.3;
 const DEFAULT_DELAY_SEC = 0.08;
+/** How long a piece fades in or out next to a seam where the scheduler put in a silence or left a frame out. */
+const FADE_SEC = 0.002;
+
+/** Fade the first (`fadeIn`) or last `count` samples of a plane in or out, linearly: a seam without a click. */
+export function fadePlane(plane: Float32Array, count: number, fadeIn: boolean, fadeOut: boolean): void {
+  const n = Math.min(count, Math.floor(plane.length / 2));
+  if (n <= 0) return;
+  for (let k = 0; k < n; k++) {
+    const g = k / n;
+    if (fadeIn) plane[k]! *= g;
+    if (fadeOut) plane[plane.length - 1 - k]! *= g;
+  }
+}
 
 const realDeps = (): Required<AudioPlayerDeps> => ({
   createContext: () => {
@@ -275,8 +293,11 @@ export class AudioPlayer {
       const channels = Math.min(data.numberOfChannels, MAX_CHANNELS);
       const buffer = ctx.createBuffer(channels, data.numberOfFrames, data.sampleRate);
       const plane = new Float32Array(data.numberOfFrames);
+      const fadeIn = this.#scheduler.fadeIn;
+      const fadeOut = this.#scheduler.fadeOut;
       for (let c = 0; c < channels; c++) {
         data.copyTo(plane, { planeIndex: c, format: 'f32-planar' });
+        if (fadeIn || fadeOut) fadePlane(plane, Math.round(data.sampleRate * FADE_SEC), fadeIn, fadeOut);
         buffer.copyToChannel(plane, c);
       }
       const source = ctx.createBufferSource();
@@ -290,7 +311,21 @@ export class AudioPlayer {
   /** Frames left out because the decoder had fallen behind. */
   #queueDropped = 0;
 
-  /** Where the sound should lag, ms: the picture's own delay plus a little. Browsers differ, so it is only a target. */
+  /**
+   * The sound card's own delay, seconds, as the browser reports it: outputLatency, or baseLatency where only that is
+   * there; undefined when neither is (or before the context exists). See audioTargetMs in audio-schedule.ts.
+   */
+  get outputLatency(): { outputLatencySec?: number; baseLatencySec?: number } {
+    const ctx = this.#ctx;
+    if (!ctx) return {};
+    return { ...(typeof ctx.outputLatency === 'number' ? { outputLatencySec: ctx.outputLatency } : {}), ...(typeof ctx.baseLatency === 'number' ? { baseLatencySec: ctx.baseLatency } : {}) };
+  }
+
+  /**
+   * Where the sound should lag, ms (audioTargetMs: as long as the picture takes from arriving to being seen). It is
+   * reached while the sound plays (audio-schedule.ts). Never under 40 ms: that is the cushion that absorbs a piece of
+   * sound that comes late.
+   */
   setTargetDelayMs(ms: number): void {
     this.#scheduler.setTarget(Math.min(MAX_DELAY_SEC, Math.max(MIN_DELAY_SEC, ms / 1000)));
   }

@@ -186,6 +186,11 @@ export class VideoPlayer {
     this.onNeedKeyframe();
   }
 
+  /** How far apart the screen's refreshes are, ms, as learned from the animation callbacks (16.7 until learned). */
+  get refreshMs(): number {
+    return this.#refreshMs;
+  }
+
   /** Decoded frames waiting for their turn. */
   get waiting(): number {
     return this.#waiting.length;

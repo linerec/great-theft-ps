@@ -22,6 +22,7 @@ import { chooseStyle, styleOf, type KeyStyle } from './key-style.ts';
 import { mountTouch, prefersTouch } from './touch.ts';
 import { stickStart } from '../src/engine/touchpad.ts';
 import { AudioPlayer } from './audio-player.ts';
+import { audioTargetMs, TypicalDecode } from './audio-schedule.ts';
 import { mountConsoleCalibration } from './calibrate-console.ts';
 import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
 import { VideoPlayer } from './video-player.ts';
@@ -887,10 +888,18 @@ document.addEventListener('visibilitychange', () => {
   audio.setVisible(!document.hidden);
   if (document.hidden) engine.releaseAll();
 });
+// The sound is held back as long as a frame of the picture takes from arriving to being seen (audioTargetMs), so that
+// the two stay together. The pacing delay can drop at once (when input starts), so this follows it four times a second;
+// the player reaches a new target while it plays.
+const typicalDecode = new TypicalDecode();
+const followPicture = (): void => {
+  audio.setTargetDelayMs(audioTargetMs({ pacingMs: player.playout.delayMs, decodeMs: typicalDecode.ms, refreshMs: player.refreshMs, ...audio.outputLatency }));
+};
+setInterval(followPicture, 250);
 setInterval(() => {
   const sample = player.meter.take();
-  // The sound is held back as much as the picture is, plus a little: they have to stay together.
-  audio.setTargetDelayMs(player.playout.delayMs + 40);
+  typicalDecode.push(sample.decodeMaxMs);
+  followPicture();
   if (document.hidden) return;
   showSoundNote();
   if (mode !== 'console' || client.state !== 'ready') return;

@@ -149,6 +149,11 @@ export class WorkerVideoPlayer {
     return this.#waiting;
   }
 
+  /** The worker learns the screen's refresh for itself and does not report it: a 60 Hz screen is assumed here (the sound's delay is all it is used for). */
+  get refreshMs(): number {
+    return 1000 / 60;
+  }
+
   push(header: VideoHeader, data: Uint8Array): void {
     // The player in the worker has this rule too (VideoPlayer.push); here it saves handing megabytes to a tab nobody sees.
     if (!this.#visible && header.codec !== CODEC.PNG) return;

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { setLang } from '../src/i18n/index.ts';
-import { AudioPlayer, type AudioContextLike, type AudioDataLike, type AudioDecoderLike, type AudioInfo, type AudioPlayerDeps } from '../web/audio-player.ts';
+import { AudioPlayer, fadePlane, type AudioContextLike, type AudioDataLike, type AudioDecoderLike, type AudioInfo, type AudioPlayerDeps } from '../web/audio-player.ts';
 
 const INFO: AudioInfo = { channels: 2, bits: 16, rate: 48000, frameSize: 480 };
 
@@ -17,6 +17,8 @@ interface Piece {
   frames: number;
   /** What was copied into each channel: the fake decoder fills channel c with the value c + 1. */
   first: number[];
+  /** The last sample of each channel. */
+  last: number[];
 }
 
 function world(over: { supported?: boolean; contextFails?: boolean; decoderFails?: boolean; queue?: number; autoOutput?: boolean } = {}): {
@@ -44,12 +46,12 @@ function world(over: { supported?: boolean; contextFails?: boolean; decoderFails
     state: 'running',
     destination: { destination: true },
     createBuffer(channels: number, length: number) {
-      const buffer = { channels, length, planes: [] as number[][], copyToChannel(source: Float32Array, channel: number) { buffer.planes[channel] = [source[0]!]; } };
+      const buffer = { channels, length, planes: [] as number[][], copyToChannel(source: Float32Array, channel: number) { buffer.planes[channel] = [source[0]!, source[source.length - 1]!]; } };
       return buffer;
     },
     createBufferSource() {
       const node = { buffer: null as any, connect() {}, start(when: number) {
-        if (node.buffer && node.buffer.length > 1) pieces.push({ when, channels: node.buffer.channels, frames: node.buffer.length, first: node.buffer.planes.map((p: number[]) => p[0]!) });
+        if (node.buffer && node.buffer.length > 1) pieces.push({ when, channels: node.buffer.channels, frames: node.buffer.length, first: node.buffer.planes.map((p: number[]) => p[0]!), last: node.buffer.planes.map((p: number[]) => p[1]!) });
         else ctx.silentStarts++;
       } };
       return node;
@@ -259,7 +261,7 @@ describe('playing', () => {
     assert.ok(Math.abs(w.ctx.pieces[0]!.when - 10.08) < 1e-9, 'the first piece is the default delay ahead of now');
     assert.ok(Math.abs(w.ctx.pieces[1]!.when - 10.09) < 1e-9);
     assert.ok(Math.abs(w.ctx.pieces[2]!.when - 10.1) < 1e-9);
-    assert.deepEqual(w.ctx.pieces[0]!, { when: w.ctx.pieces[0]!.when, channels: 2, frames: 480, first: [1, 2] });
+    assert.deepEqual(w.ctx.pieces[0]!, { when: w.ctx.pieces[0]!.when, channels: 2, frames: 480, first: [1, 2], last: [1, 2] });
     assert.equal(p.stats.frames, 3);
     assert.equal(p.stats.decoded, 3);
     assert.equal(w.data.closed, 3, 'every decoded piece is given back');
@@ -485,5 +487,50 @@ describe('AudioPlayer.captureStream (the sound of a recorded clip)', () => {
     const p = new AudioPlayer(w.deps);
     p.unlock();
     assert.equal(p.captureStream(), null);
+  });
+});
+
+describe('moving the delay while the sound plays', () => {
+  it('fades the samples on both sides of a seam, linearly, and leaves the rest alone', () => {
+    const plane = new Float32Array(10).fill(1);
+    fadePlane(plane, 4, true, false);
+    assert.deepEqual([...plane], [0, 0.25, 0.5, 0.75, 1, 1, 1, 1, 1, 1]);
+    plane.fill(1);
+    fadePlane(plane, 4, false, true);
+    assert.deepEqual([...plane], [1, 1, 1, 1, 1, 1, 0.75, 0.5, 0.25, 0]);
+    const tiny = new Float32Array(3).fill(1);
+    fadePlane(tiny, 96, true, true);
+    assert.deepEqual([...tiny], [0, 1, 0], 'never more than half a piece each way');
+  });
+
+  it('puts the silence in between two faded pieces when the picture\'s delay grows, without waiting for a gap', async () => {
+    const { w, p } = await started();
+    p.setTargetDelayMs(50);
+    for (let i = 0; i < 30; i++) {
+      p.push(false, frame());
+      w.ctx.time += 0.01;
+    }
+    p.setTargetDelayMs(120);
+    for (let i = 0; i < 120; i++) {
+      p.push(false, frame());
+      w.ctx.time += 0.01;
+    }
+    assert.equal(p.stats.underruns, 0);
+    const seam = w.ctx.pieces.findIndex((x, i) => i > 0 && x.when - (w.ctx.pieces[i - 1]!.when + 0.01) > 1e-6);
+    assert.ok(seam > 0, 'a silence was put in');
+    assert.deepEqual(w.ctx.pieces[seam - 1]!.last, [0, 0], 'the piece before fades out');
+    assert.deepEqual(w.ctx.pieces[seam]!.first, [0, 0], 'the piece after fades in');
+    assert.deepEqual(w.ctx.pieces[seam - 2]!.last, [1, 2], 'pieces away from a seam are as decoded');
+    assert.ok(Math.abs(p.stats.delayMs - 120) <= 15, `the sound is now ${p.stats.delayMs} ms ahead`);
+  });
+
+  it('tells the sound card\'s own delay where the browser says it', () => {
+    const w = world();
+    const p = new AudioPlayer(w.deps);
+    assert.deepEqual(p.outputLatency, {}, 'no context yet');
+    p.unlock();
+    assert.deepEqual(p.outputLatency, {});
+    Object.assign(w.ctx, { outputLatency: 0.025, baseLatency: 0.005 });
+    assert.deepEqual(p.outputLatency, { outputLatencySec: 0.025, baseLatencySec: 0.005 });
   });
 });
