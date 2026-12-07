@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { sparkPlan } from '../web/stage-look.ts';
+import { FIRST_FRAME_WAIT_MS, OVERLAY_MIN_MS, overlayMayFade, sparkPlan } from '../web/stage-look.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = readFileSync(path.join(root, 'web', 'app.css'), 'utf8');
@@ -113,5 +113,32 @@ describe('a chart of the connection', () => {
     const p = sparkPlan([0, 60], 61, 60, 480, 80);
     assert.deepEqual(p.points, [[472, 74], [480, 6]]);
     assert.equal(sparkPlan([0, 120], 61, 60, 480, 80).points[1]![1], 6, 'more than the top: the box grows to it');
+  });
+});
+
+describe('while it connects', () => {
+  it('a light travels round the ring (a turning conic gradient), and stands still for someone who asks for less motion', () => {
+    assert.match(css, /@property --a \{ syntax: '<angle>';/);
+    assert.match(rule('.hero-icon .spinner'), /conic-gradient\(from var\(--a\)/);
+    assert.match(rule('.hero-icon .spinner'), /animation: orbit/);
+    assert.match(css, /@keyframes orbit \{ to \{ --a: 360deg; \} \}/);
+    assert.doesNotMatch(css, /breathe/, 'the icon no longer swells');
+    const reduced = reducedMotion();
+    assert.match(reduced, /\.hero-icon \.spinner[,{ ]/);
+    assert.match(reduced, /\.hero-icon \.spinner \{ background: [^}]*\}/, 'an even ring, without the light');
+  });
+
+  it('the box fades into the picture instead of vanishing', () => {
+    assert.match(rule('.overlay[data-leaving="true"]'), /opacity: 0/);
+    assert.match(css, /\n\.overlay \{ transition: opacity \.25s/);
+    assert.match(css, /\.player:has\(#ps5Overlay:not\(\[hidden\]\):not\(\[data-leaving\]\)\) \.hud \{ visibility: hidden; \}/, 'the bar does not lie over the box while it waits for the first frame');
+  });
+
+  it('stays up at least a moment, then waits for the first frame (not for ever)', () => {
+    const at = (now: number, framed: boolean): boolean => overlayMayFade({ shownAt: 1000, readyAt: 1100, now, framed });
+    assert.equal(at(1100, true), false, 'ready 100 ms after it said "Connecting": it would flash');
+    assert.equal(at(1000 + OVERLAY_MIN_MS, true), true);
+    assert.equal(at(2000, false), false, 'ready, but no frame yet: the picture would be a black box');
+    assert.equal(at(1100 + FIRST_FRAME_WAIT_MS, false), true, 'no frame for 3 s: the box goes anyway');
   });
 });

@@ -1275,6 +1275,10 @@ export const stage = {
   get locked(): boolean {
     return isLocked();
   },
+  /** How many of the console's frames have been decoded since the page opened: the box over the picture waits for one (ps5.ts). */
+  get frames(): number {
+    return player.decoded;
+  },
   lock: (): Promise<void> => lockPointer(),
   unlock: (): void => document.exitPointerLock(),
   setVolume: (v: number): void => audio.setVolume(v),

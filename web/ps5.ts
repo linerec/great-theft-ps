@@ -3,7 +3,8 @@
 // The PS5 page: which console, is it ready, the route to it, and the one button that moves things forward.
 // Talks to the bridge's /api/ only. Never sees a key: the bridge keeps them.
 
-import { getBridgeToken, setConsoleMac, whyNoApi } from './tester.ts';
+import { getBridgeToken, setConsoleMac, stage, whyNoApi } from './tester.ts';
+import { OVERLAY_FADE_MS, overlayMayFade } from './stage-look.ts';
 import { describeClosed, sessionActive, setupDone, setupSteps, type SetupStep, type StepState } from './player-logic.ts';
 import { parseHash } from './settings-logic.ts';
 import { save, saved } from './ui.ts';
@@ -316,12 +317,15 @@ function renderCta(): void {
   // The same button, big, in the middle of the picture: before the stream there is one thing to do and it is there.
   const big = $<HTMLButtonElement>('ps5Cta2');
   const connecting = S.link.state === 'connecting';
-  big.textContent = S.busy ? t('Checking…') : connecting ? t('Cancel') : S.link.state === 'closed' && c.label === t('Connect') ? t('Reconnect') : c.label;
-  big.disabled = !!c.disabled || S.busy;
-  big.className = `btn ${c.kind ?? 'primary'} big`;
-  big.onclick = () => void c.run();
-  // Before the stream the big button in the picture is the one to press; this one is for ending it.
   const streaming = sessionActive(S.link.state) || connecting;
+  // Playing: the box it is in is fading into the picture (showOverlay) and keeps "Cancel", which ends the stream all the same.
+  if (!sessionActive(S.link.state)) {
+    big.textContent = S.busy ? t('Checking…') : connecting ? t('Cancel') : S.link.state === 'closed' && c.label === t('Connect') ? t('Reconnect') : c.label;
+    big.disabled = !!c.disabled || S.busy;
+    big.className = `btn ${c.kind ?? 'primary'} big`;
+    big.onclick = () => void c.run();
+  }
+  // Before the stream the big button in the picture is the one to press; this one is for ending it.
   b.hidden = !streaming;
   $<HTMLElement>('ps5CtaNote').hidden = !streaming;
   $<HTMLElement>('ps5CtaNote').textContent = c.note;
@@ -365,11 +369,42 @@ function renderRouteCard(): void {
   $<HTMLElement>('routeStatus').textContent = t(path.status);
 }
 
+/**
+ * The box over the picture goes when the stream is ready: it fades into the picture once the first frame is there, and not
+ * before it has said "Connecting" for a moment (overlayMayFade). While it waits it keeps saying what it said.
+ */
+const fade = { connectingAt: 0, readyAt: 0, frames: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+function showOverlay(show: boolean): void {
+  const overlay = $<HTMLElement>('ps5Overlay');
+  if (show) {
+    clearTimeout(fade.timer);
+    fade.timer = undefined;
+    delete overlay.dataset.leaving;
+    overlay.hidden = false;
+    return;
+  }
+  if (overlay.hidden || fade.timer !== undefined) return;
+  const step = (): void => {
+    if (!overlayMayFade({ shownAt: fade.connectingAt, readyAt: fade.readyAt, now: performance.now(), framed: stage.frames > fade.frames })) {
+      fade.timer = setTimeout(step, 50);
+      return;
+    }
+    overlay.dataset.leaving = 'true';
+    fade.timer = setTimeout(() => {
+      overlay.hidden = true;
+      delete overlay.dataset.leaving;
+      fade.timer = undefined;
+    }, OVERLAY_FADE_MS);
+  };
+  step();
+}
+
 /** What the middle of the picture says before the stream, while it starts, and after it ends. */
 function renderStage(): void {
   const live = sessionActive(S.link.state);
+  showOverlay(!live);
+  if (live) return; // it is going, or gone: it keeps the words it had
   const overlay = $<HTMLElement>('ps5Overlay');
-  overlay.hidden = live;
   const c = selectedConsole();
   const state = S.link.state === 'connecting' ? 'connecting' : S.link.state === 'closed' ? 'closed' : 'idle';
   overlay.dataset.state = state;
@@ -501,6 +536,8 @@ $<HTMLButtonElement>('routeMore').addEventListener('click', () => {
 $<HTMLButtonElement>('routeClose').addEventListener('click', () => $<HTMLDialogElement>('routeDialog').close());
 document.addEventListener('gtp:link', (e) => {
   const d = (e as CustomEvent<{ state: string; detail: string; link: string }>).detail;
+  if (d.state === 'connecting' && S.link.state !== 'connecting') Object.assign(fade, { connectingAt: performance.now(), frames: stage.frames });
+  if (d.state === 'ready' && S.link.state !== 'ready') fade.readyAt = performance.now();
   S.link = { state: d.state, detail: d.detail, name: d.link };
   render();
 });

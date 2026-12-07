@@ -198,9 +198,19 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .hero h2 { font-size: 1.5rem; letter-spacing: -.01em; margin-top: 4px; }
 .hero-icon { position: relative; width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; color: #cfe0ff;
   background: linear-gradient(145deg, #223452, #121c2c); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08); }
-.hero-icon .spinner { display: none; position: absolute; inset: -7px; border-radius: 32px; border: 3px solid transparent; border-top-color: var(--accent); border-right-color: color-mix(in srgb, var(--accent) 40%, transparent); animation: spin 1s linear infinite; }
+/* While it connects: a faint ring round the icon with a light travelling along it, as a console's own screens do (the
+   ring is a conic gradient cut to its edge by a mask; --a turns it). */
+@property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.hero-icon .spinner { display: none; position: absolute; inset: -7px; border-radius: 32px; padding: 3px; pointer-events: none;
+  background: conic-gradient(from var(--a), rgba(255, 255, 255, .12) 0 45%, color-mix(in srgb, var(--accent) 30%, transparent) 72%, var(--accent) 94%, #fff 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: orbit 1.6s linear infinite; }
 .overlay[data-state="connecting"] .hero-icon .spinner { display: block; }
-.overlay[data-state="connecting"] .hero-icon { animation: breathe 2s ease-in-out infinite; }
+/* The stream is there: the box fades into the picture (ps5.ts sets data-leaving, then hides it). */
+.overlay { transition: opacity .25s ease-out; }
+.overlay[data-leaving="true"] { opacity: 0; pointer-events: none; }
+/* Ready, but the box is still up waiting for the first frame: the bar over the picture comes with the picture, not over the box. */
+.player:has(#ps5Overlay:not([hidden]):not([data-leaving])) .hud { visibility: hidden; }
 .hero-sub { margin: 0 0 6px; color: #9fb2c6; font-size: .92rem; }
 .hero-note { max-width: 44ch; line-height: 1.5; }
 .hero-meta { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
@@ -209,8 +219,7 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .overlay[data-state="closed"] .hero-icon { color: #f3b0ab; }
 .hero-full { position: absolute; top: 10px; right: 10px; color: #9fb2c6; }
 .hero-full:hover { color: #fff; background: rgba(255, 255, 255, .1); }
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes breathe { 50% { transform: scale(1.04); } }
+@keyframes orbit { to { --a: 360deg; } }
 @media (max-width: 560px) {
   .hero-icon { width: 52px; height: 52px; border-radius: 16px; } .hero-icon .ic.xl { width: 26px; height: 26px; } .hero-icon .spinner { inset: -5px; border-radius: 21px; }
   .hero h2 { font-size: 1.15rem; margin-top: 0; } .hero-note, .hero-meta { display: none; } .btn.big { min-width: 0; padding: 10px 24px; font-size: .95rem; } .overlay { padding: 10px; }
@@ -749,7 +758,9 @@ body.theater .player:fullscreen, body.theater .player:-webkit-full-screen, body.
 body.touch-live .hud { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .toast, .menu, .hero-icon, .hero-icon .spinner, .hud-pill.rec .dot, .panel, .hud-more { animation: none !important; }
-  .hud-bar, .panel, .hud-tip, .hud::before, .hud::after { transition: none; }
+  .hud-bar, .panel, .hud-tip, .hud::before, .hud::after, .overlay { transition: none; }
+  /* No light going round: the ring stands still, even, and the words say what is happening. */
+  .hero-icon .spinner { background: color-mix(in srgb, var(--accent) 55%, transparent); }
 }
 
 details.look { margin: 0; padding: 8px 12px; background: var(--surface2); border-radius: 10px; }

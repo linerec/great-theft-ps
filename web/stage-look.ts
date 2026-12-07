@@ -20,3 +20,21 @@ export function sparkPlan(values: readonly number[], size: number, top: number, 
   const x0 = w - (values.length - 1) * step;
   return { baseline, points: values.map((v, i) => [x0 + i * step, baseline - (v / max) * (h - 12)]) };
 }
+
+/** The box over the picture ("Connecting to…") stays at least this long, so that a quick connection does not flash it. */
+export const OVERLAY_MIN_MS = 400;
+/** How long it takes to fade into the picture. */
+export const OVERLAY_FADE_MS = 250;
+/** How long after the stream is ready the box waits for the first frame before it goes anyway (a black picture is still the game). */
+export const FIRST_FRAME_WAIT_MS = 3000;
+
+/**
+ * Whether the box over the picture may start to fade, now that the stream is ready. It went the moment the stream was
+ * ready, before a frame had been drawn (a black box between the two), and a connection that was ready at once flashed
+ * it for a few frames. `shownAt` is when it began to say "Connecting", `readyAt` when the stream was ready, `framed`
+ * whether a frame of this stream has been decoded.
+ */
+export function overlayMayFade(o: { shownAt: number; readyAt: number; now: number; framed: boolean }): boolean {
+  if (o.now - o.shownAt < OVERLAY_MIN_MS) return false;
+  return o.framed || o.now - o.readyAt >= FIRST_FRAME_WAIT_MS;
+}
