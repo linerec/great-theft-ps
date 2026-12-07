@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { TouchPad } from '../src/engine/touchpad.ts';
+import { stickStart, TouchPad } from '../src/engine/touchpad.ts';
 import { BUTTON } from '../src/engine/types.ts';
 
 const W = 800;
@@ -97,6 +97,37 @@ describe('touch pad: the left stick', () => {
     p.move(2, 220, 100, null);
     assert.deepEqual(p.takeLook(), { dx: 80, dy: 0 });
     near(p.output.leftX, 0);
+  });
+});
+
+describe('touch pad: the stick starts just above the game\'s dead zone', () => {
+  it('puts a small drag past the game\'s dead zone at once, and still reaches full at the reach', () => {
+    const p = pad();
+    p.options.minOutput = stickStart(0.1);
+    p.down(1, 150, 250, W, null);
+    p.move(1, 154, 250, null); // a resting thumb is still nothing
+    assert.deepEqual([p.output.leftX, p.output.leftY], [0, 0]);
+    p.move(1, 157, 250, null); // just past the resting zone: already above the game's 10 percent
+    assert.ok(p.output.leftX > 0.1 && p.output.leftX < 0.14, String(p.output.leftX));
+    p.move(1, 210, 250, null);
+    near(p.output.leftX, 1);
+  });
+
+  it('keeps the direction and grows evenly with the drag', () => {
+    const p = pad();
+    p.options.minOutput = 0.3;
+    p.down(1, 150, 250, W, null);
+    p.move(1, 150, 250 + 0.55 * 60, null); // half way between the resting zone and the reach, downwards
+    near(p.output.leftX, 0);
+    near(p.output.leftY, 0.3 + 0.7 * 0.5);
+  });
+
+  it('follows the game: nothing for a game without a dead zone, a little above it otherwise, never a run', () => {
+    assert.equal(stickStart(0), 0);
+    assert.ok(Math.abs(stickStart(0.1) - 0.12) < 1e-12);
+    assert.ok(stickStart(0.37) > 0.37 && stickStart(0.37) < 0.45);
+    assert.ok(stickStart(0.6) <= 0.6, 'capped');
+    assert.equal(stickStart(NaN), 0);
   });
 });
 

@@ -187,7 +187,10 @@ Recommended, in this order (none of it built yet):
    centre). It is the one analog device a desk has.
 4. **Analog keyboards through WebHID**, as an optional input source, for those who have one.
 
-On a touch screen none of this is needed: the stick is a real distance already (see `src/engine/touchpad.ts`).
+On a touch screen none of this is needed: the stick is a real distance already (see `src/engine/touchpad.ts`). Its output
+starts just above the game's dead zone as the profile has it (`inGame.innerDeadzone` + 0.02; Steam Input's "minimum
+joystick output"), so that a short drag past the resting thumb already moves the character (2026-12-07; checked in the
+tests only, not on a phone against a real game).
 
 ## Not built
 

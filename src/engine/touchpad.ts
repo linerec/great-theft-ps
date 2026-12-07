@@ -28,6 +28,13 @@ export interface TouchOptions {
   stickRadius: number;
   /** Movement below this share of the reach is no movement (a resting thumb). */
   stickDeadzone?: number;
+  /**
+   * Where the stick's output starts just past the resting thumb, 0..1: just above the game's own dead zone (see stickStart),
+   * so that a small drag already moves the character. Steam Input's "minimum joystick output" is the same idea. Without it
+   * the first part of every drag was spent inside the game's dead zone, and a thumb had to travel a third of the reach in a
+   * game that ignores the first 30 % of a stick before anything happened. Default 0: the output starts from zero.
+   */
+  minOutput?: number;
   /** The share of the width, from the left, that belongs to the stick. The rest is the camera. Default 0.45. */
   stickZone?: number;
   /** Mouse counts per pixel dragged on the camera side. Default 4. */
@@ -49,6 +56,17 @@ export interface TouchPadOutput {
   leftY: number;
 }
 
+/**
+ * Where a touch stick's output should start for a game whose dead zone is `innerDeadzone` (the profile's own idea of the
+ * game, inGame.innerDeadzone): a little above it, so that the first millimetres of a drag move the character, and never
+ * so high that a small drag runs. The profile's number is for the right stick; games nearly always give both sticks the
+ * same zone, and where they do not the margin keeps a slightly smaller left zone covered.
+ */
+export function stickStart(innerDeadzone: number): number {
+  if (!(innerDeadzone > 0)) return 0;
+  return Math.min(0.6, innerDeadzone + 0.02);
+}
+
 export class TouchPad {
   options: Required<TouchOptions>;
   #fingers = new Map<number, Finger>();
@@ -56,7 +74,7 @@ export class TouchPad {
   #lookDy = 0;
 
   constructor(options: TouchOptions) {
-    this.options = { stickDeadzone: 0.1, stickZone: 0.45, lookScale: 4, ...options };
+    this.options = { stickDeadzone: 0.1, minOutput: 0, stickZone: 0.45, lookScale: 4, ...options };
   }
 
   /** A finger came down at (x, y) on a surface `width` wide. `control`: the button under it, or null for empty space. */
@@ -148,8 +166,10 @@ export class TouchPad {
         const m = Math.hypot(x, y);
         if (m <= dz) x = y = 0;
         else {
-          // The deadzone is taken out of the range, not cut off it: just past it the stick starts from zero.
-          const scaled = Math.min(1, (m - dz) / (1 - dz));
+          // The resting zone is taken out of the range, and what is left is laid over the part of the stick the game
+          // answers to: just past it the stick is at minOutput (just above the game's dead zone), at the reach it is full.
+          const start = Math.min(0.95, Math.max(0, this.options.minOutput));
+          const scaled = start + (1 - start) * Math.min(1, (m - dz) / (1 - dz));
           x = (x / m) * scaled;
           y = (y / m) * scaled;
         }

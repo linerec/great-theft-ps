@@ -20,6 +20,7 @@ import { BridgeClient, rtcWanted } from './bridge-client.ts';
 import { mountKeymap, renderPadMap } from './keymap.ts';
 import { chooseStyle, styleOf, type KeyStyle } from './key-style.ts';
 import { mountTouch, prefersTouch } from './touch.ts';
+import { stickStart } from '../src/engine/touchpad.ts';
 import { AudioPlayer } from './audio-player.ts';
 import { mountConsoleCalibration } from './calibrate-console.ts';
 import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
@@ -1114,6 +1115,8 @@ let refreshQueued = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 onProfileChanged = () => {
   profileName.value = profile.game.name;
+  // The touch stick starts just above the dead zone the profile says the game has (src/engine/touchpad.ts).
+  touch.pad.options.minOutput = stickStart(profile.inGame.innerDeadzone);
   // The settings for the keys and for the mouse say which profile they change (it is chosen on another page of the settings).
   for (const b of document.querySelectorAll<HTMLElement>('.profile-now')) b.textContent = profile.game.name;
   document.dispatchEvent(new CustomEvent('gtp:profile'));
