@@ -730,6 +730,12 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         sendJson({ type: 'error', code: 'quota-exhausted', message: translate(lang, 'You have used all your time for today') });
         return conn.close(4403, 'no time left today');
       }
+      const hours = player && accounts ? accounts.allowedNow(player.name) : { ok: true as const };
+      if (!hours.ok) {
+        // The owner chose the hours in which this member may start (accounts.ts setHours); a stream already running is not cut.
+        sendJson({ type: 'error', code: 'outside-hours', message: translate(lang, 'You can play between {from} and {to}.', { from: hours.from, to: hours.to }) });
+        return conn.close(4403, 'outside the hours to play');
+      }
       if (active) {
         const held = active;
         const samePlayer = held.player?.name === player?.name;

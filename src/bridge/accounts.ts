@@ -10,6 +10,9 @@
 //    use and ends when the person logs out, is disabled or gets a new password.
 //  - Play time is counted per person per calendar day in one time zone (so "per day" means the family's day, not UTC's),
 //    from when the stream starts until it ends, and kept in a file so a restart does not give the day back.
+//  - The owner's finer controls for a family: other minutes on Saturdays and Sundays, hours of the day in which a member
+//    may start playing, extra minutes for today only (gone at midnight), and a member's request for more time that the
+//    owner grants or dismisses. A member can ask; only the owner can give.
 //
 // Everything is kept in one directory (`GTP_HOME`, next to the console registrations) as three small files that only
 // this user can read. No external library: node:crypto does the hashing.
@@ -20,11 +23,21 @@ import path from 'node:path';
 
 export type Role = 'owner' | 'member';
 
+/** Hours of the day in which a member may start playing, "HH:MM" in the store's time zone. `to` before `from` goes past midnight. */
+export interface PlayHours {
+  from: string;
+  to: string;
+}
+
 export interface UserRecord {
   name: string;
   role: Role;
   /** Minutes per day; null = no limit. */
   dailyMinutes: number | null;
+  /** Minutes on Saturdays and Sundays; null = the same as every other day. (Absent in files written before it existed.) */
+  weekendMinutes: number | null;
+  /** When a member may start playing; null = at any time. (Absent in older files.) */
+  hours: PlayHours | null;
   /** "scrypt$N$r$p$salt$hash" (base64), or null until the invited person has set a password. */
   password: string | null;
   disabled: boolean;
@@ -39,6 +52,25 @@ export interface PublicUser {
   /** Has set a password (false while an invitation is still open). */
   active: boolean;
   usedSecondsToday: number;
+  weekendMinutes: number | null;
+  hours: PlayHours | null;
+  /** Minutes the owner added for today only. */
+  extraMinutesToday: number;
+  /** An open request for more time, if the person asked. */
+  request: TimeRequest | null;
+}
+
+export interface TimeRequest {
+  /** When it was asked (ms since 1970). */
+  at: number;
+  /** How many minutes were asked for. */
+  minutes: number;
+}
+
+/** Extra minutes for one day and the open requests (family.json). */
+interface FamilyFile {
+  extra: { [day: string]: { [name: string]: number } };
+  requests: { [name: string]: TimeRequest };
 }
 
 interface Invite {
@@ -79,6 +111,13 @@ const SESSION_MS = SESSION_DAYS * 24 * 3600 * 1000;
 const INVITE_MS = 48 * 3600 * 1000;
 export const MIN_PASSWORD = 8;
 const NAME_RE = /^[\p{L}\p{N}_-]{1,24}$/u;
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** The most extra minutes the owner may add to one day. */
+export const MAX_EXTRA = 240;
+/** A member asks again at most this often: a button pressed over and over is one request. */
+const ASK_GAP_MS = 2 * 60_000;
+const bare = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
+const minutesOf = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const sameHex = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -102,7 +141,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
 
 /** What kind of change a person asked for failed, in a word the page can show. */
 export class AccountError extends Error {
-  code: 'bad-name' | 'bad-password' | 'exists' | 'unknown' | 'bad-invite' | 'bad-minutes' | 'last-owner';
+  code: 'bad-name' | 'bad-password' | 'exists' | 'unknown' | 'bad-invite' | 'bad-minutes' | 'last-owner' | 'bad-hours' | 'no-limit' | 'too-soon';
   constructor(code: AccountError['code'], message: string) {
     super(message);
     this.name = 'AccountError';
@@ -124,7 +163,10 @@ export class AccountStore {
   #invites: Invite[] = [];
   #sessions: SessionRecord[] = [];
   #usage: UsageFile = {};
+  #family: FamilyFile = { extra: bare(), requests: bare() };
   #dayFormat: Intl.DateTimeFormat;
+  #clockFormat: Intl.DateTimeFormat;
+  #weekdayFormat: Intl.DateTimeFormat;
   /** A password hash that nobody has the password for, checked when the name is unknown so that both cases take the same time. */
   #dummy: Promise<string>;
 
@@ -134,11 +176,18 @@ export class AccountStore {
     this.#now = opts.now ?? Date.now;
     this.#cost = opts.scryptCost ?? { n: 16384, r: 8, p: 1 };
     this.#dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: this.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    this.#clockFormat = new Intl.DateTimeFormat('en-GB', { timeZone: this.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    this.#weekdayFormat = new Intl.DateTimeFormat('en-US', { timeZone: this.timeZone, weekday: 'short' });
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    this.#users = this.#load<UserRecord[]>('accounts.json', []);
+    this.#users = this.#migrate(this.#load<UserRecord[]>('accounts.json', []));
     this.#invites = this.#load<Invite[]>('invites.json', []);
     this.#sessions = this.#load<SessionRecord[]>('sessions.json', []);
     this.#usage = this.#load<UsageFile>('usage.json', {});
+    const family = this.#load<Partial<FamilyFile>>('family.json', {});
+    // Keyed by people's names, which may be any word ("__proto__" included): kept in objects without a prototype.
+    const extra = bare<FamilyFile['extra'][string]>();
+    for (const [day, per] of Object.entries(family.extra ?? {})) if (per && typeof per === 'object') extra[day] = Object.assign(bare<number>(), per);
+    this.#family = { extra, requests: Object.assign(bare<TimeRequest>(), family.requests && typeof family.requests === 'object' ? family.requests : {}) };
     this.#dummy = hashPassword(randomBytes(16).toString('hex'), this.#cost);
   }
 
@@ -148,6 +197,26 @@ export class AccountStore {
     } catch {
       return fallback;
     }
+  }
+
+  /**
+   * People written before weekend minutes and play hours existed get them as "the same every day" and "at any time", so
+   * nothing changes for them; the file is written again once in the new shape.
+   */
+  #migrate(users: UserRecord[]): UserRecord[] {
+    let changed = false;
+    for (const u of users) {
+      if (u.weekendMinutes === undefined) {
+        u.weekendMinutes = null;
+        changed = true;
+      }
+      if (u.hours === undefined) {
+        u.hours = null;
+        changed = true;
+      }
+    }
+    if (changed) this.#save('accounts.json', users);
+    return users;
   }
 
   #save(file: string, data: unknown): void {
@@ -178,7 +247,10 @@ export class AccountStore {
   }
 
   #public(u: UserRecord): PublicUser {
-    return { name: u.name, role: u.role, dailyMinutes: u.dailyMinutes, disabled: u.disabled, active: u.password !== null, usedSecondsToday: this.usedSeconds(u.name) };
+    return {
+      name: u.name, role: u.role, dailyMinutes: u.dailyMinutes, disabled: u.disabled, active: u.password !== null, usedSecondsToday: this.usedSeconds(u.name),
+      weekendMinutes: u.weekendMinutes, hours: u.hours, extraMinutesToday: this.extraMinutes(u.name), request: this.#family.requests[u.name] ?? null,
+    };
   }
 
   list(): PublicUser[] {
@@ -213,7 +285,7 @@ export class AccountStore {
       this.#sessions = this.#sessions.filter((s) => s.name !== existing.name);
       this.#save('sessions.json', this.#sessions);
     } else {
-      this.#users.push({ name, role, dailyMinutes: role === 'owner' ? null : minutes, password: null, disabled: false, createdAt: new Date(this.#now()).toISOString() });
+      this.#users.push({ name, role, dailyMinutes: role === 'owner' ? null : minutes, weekendMinutes: null, hours: null, password: null, disabled: false, createdAt: new Date(this.#now()).toISOString() });
     }
     this.#save('accounts.json', this.#users);
     const code = randomBytes(18).toString('base64url');
@@ -320,9 +392,11 @@ export class AccountStore {
     this.#users = this.#users.filter((x) => x !== u);
     this.#sessions = this.#sessions.filter((s) => s.name !== u.name);
     this.#invites = this.#invites.filter((i) => i.name !== u.name);
+    delete this.#family.requests[u.name];
     this.#save('accounts.json', this.#users);
     this.#save('sessions.json', this.#sessions);
     this.#save('invites.json', this.#invites);
+    this.#save('family.json', this.#family);
   }
 
   // ---------------------------------------------------------------- play time
@@ -332,11 +406,115 @@ export class AccountStore {
     return Math.round(this.#usage[day]?.[key] ?? 0);
   }
 
-  /** Seconds left today: null = no limit. Never below 0. */
+  /** Is this moment a Saturday or a Sunday where the family lives? */
+  isWeekend(ms = this.#now()): boolean {
+    const day = this.#weekdayFormat.format(new Date(ms));
+    return day === 'Sat' || day === 'Sun';
+  }
+
+  /** The minutes a person may play today before any extra: the weekend's when it is the weekend and they have their own, else the daily ones. */
+  baseMinutesToday(name: string): number | null {
+    const u = this.#user(name);
+    if (!u || u.role === 'owner' || u.dailyMinutes === null) return null;
+    return this.isWeekend() && u.weekendMinutes !== null ? u.weekendMinutes : u.dailyMinutes;
+  }
+
+  /** Seconds left today: null = no limit. Never below 0. The extra minutes the owner gave today count; tomorrow they are gone. */
   remainingSeconds(name: string): number | null {
     const u = this.#user(name);
-    if (!u || u.dailyMinutes === null) return null;
-    return Math.max(0, u.dailyMinutes * 60 - this.usedSeconds(u.name));
+    const base = u ? this.baseMinutesToday(u.name) : null;
+    if (!u || base === null) return null;
+    return Math.max(0, (base + this.extraMinutes(u.name)) * 60 - this.usedSeconds(u.name));
+  }
+
+  // ---------------------------------------------------------------- the owner's finer controls
+
+  /** Extra minutes the owner gave this person for today (0 on any other day). */
+  extraMinutes(name: string, day = this.dayOf()): number {
+    const key = this.#user(name)?.name ?? name;
+    return this.#family.extra[day]?.[key] ?? 0;
+  }
+
+  /** Give a member more minutes for today only (the owner's "+15 min"). Answers an open request of theirs. */
+  grantExtra(name: string, minutes: number): PublicUser {
+    const u = this.#user(name);
+    if (!u) throw new AccountError('unknown', 'no such person');
+    if (u.role === 'owner' || u.dailyMinutes === null) throw new AccountError('no-limit', 'this person has no limit');
+    const day = this.dayOf();
+    const total = this.extraMinutes(u.name, day) + minutes;
+    if (!Number.isInteger(minutes) || minutes < 1 || total > MAX_EXTRA) throw new AccountError('bad-minutes', `extra minutes are a whole number, at most ${MAX_EXTRA} in a day`);
+    // Only today's extras matter; older days are dropped so the file stays small.
+    for (const d of Object.keys(this.#family.extra)) if (d !== day) delete this.#family.extra[d];
+    (this.#family.extra[day] ??= bare<number>())[u.name] = total;
+    delete this.#family.requests[u.name];
+    this.#save('family.json', this.#family);
+    return this.#public(u);
+  }
+
+  /** Minutes on Saturdays and Sundays; null = the same as the other days. */
+  setWeekendMinutes(name: string, minutes: number | null): PublicUser {
+    this.#checkMinutes(minutes);
+    const u = this.#user(name);
+    if (!u) throw new AccountError('unknown', 'no such person');
+    u.weekendMinutes = u.role === 'owner' ? null : minutes;
+    this.#save('accounts.json', this.#users);
+    return this.#public(u);
+  }
+
+  /** The hours in which a member may start playing; null = any time. */
+  setHours(name: string, hours: PlayHours | null): PublicUser {
+    if (hours !== null && (!HHMM_RE.test(String(hours.from)) || !HHMM_RE.test(String(hours.to)) || hours.from === hours.to)) throw new AccountError('bad-hours', 'hours are two different times of day, HH:MM');
+    const u = this.#user(name);
+    if (!u) throw new AccountError('unknown', 'no such person');
+    u.hours = u.role === 'owner' || hours === null ? null : { from: hours.from, to: hours.to };
+    this.#save('accounts.json', this.#users);
+    return this.#public(u);
+  }
+
+  /** "19:10": the time of day where the family lives. */
+  clock(ms = this.#now()): string {
+    return this.#clockFormat.format(new Date(ms));
+  }
+
+  /** May this person start playing now? The owner always may; a member outside their hours may not, and is told the hours. */
+  allowedNow(name: string): { ok: true } | { ok: false; from: string; to: string } {
+    const u = this.#user(name);
+    if (!u || u.role === 'owner' || !u.hours) return { ok: true };
+    const now = minutesOf(this.clock());
+    const from = minutesOf(u.hours.from);
+    const to = minutesOf(u.hours.to);
+    const inside = from < to ? now >= from && now < to : now >= from || now < to;
+    return inside ? { ok: true } : { ok: false, from: u.hours.from, to: u.hours.to };
+  }
+
+  /**
+   * A member asks the owner for more time. It gives nothing by itself: it is a note in the owner's list until the owner grants
+   * or dismisses it. One open request per person; asking again soon after is refused as the same request.
+   */
+  askForTime(name: string, minutes: number): TimeRequest {
+    const u = this.#user(name);
+    if (!u) throw new AccountError('unknown', 'no such person');
+    if (u.role === 'owner' || u.dailyMinutes === null) throw new AccountError('no-limit', 'this person has no limit');
+    if (minutes !== 15 && minutes !== 30) throw new AccountError('bad-minutes', 'ask for 15 or 30 minutes');
+    const open = this.#family.requests[u.name];
+    if (open && this.#now() - open.at < ASK_GAP_MS) throw new AccountError('too-soon', 'already asked');
+    const request = { at: this.#now(), minutes };
+    this.#family.requests[u.name] = request;
+    this.#save('family.json', this.#family);
+    return request;
+  }
+
+  /** The owner says no (or has seen it): the request leaves the list. */
+  dismissRequest(name: string): void {
+    const key = this.#user(name)?.name ?? name;
+    if (!this.#family.requests[key]) return;
+    delete this.#family.requests[key];
+    this.#save('family.json', this.#family);
+  }
+
+  /** Open requests, oldest first. */
+  requests(): Array<TimeRequest & { name: string }> {
+    return Object.entries(this.#family.requests).map(([name, r]) => ({ name, ...r })).sort((a, b) => a.at - b.at);
   }
 
   /** Add played seconds to today. Old days (more than 40 back) are dropped so the file stays small. */

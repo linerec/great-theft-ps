@@ -153,6 +153,45 @@ describe('who may do what', () => {
     assert.ok(!JSON.stringify(list.data).includes('scrypt'), 'no hash is ever sent');
   });
 
+  it('gives the owner, and nobody else, extra minutes today, hours, weekend minutes and the list of requests', async () => {
+    const r = await rig(); // kid: 1 minute a day
+    const owner = await r.session('owner', 'owner-password');
+    const kid = await r.session('kid', 'kid-password-1');
+    r.accounts.addUsage('kid', 60);
+    const writes = [
+      ['/api/users/extra', { name: 'kid', minutes: 30 }],
+      ['/api/users/hours', { name: 'kid', from: '00:00', to: '23:59' }],
+      ['/api/users/weekend', { name: 'kid', minutes: 30 }],
+      ['/api/users/dismiss', { name: 'kid' }],
+    ] as const;
+    for (const [url, body] of writes) {
+      assert.equal((await r.call('POST', url, body, { as: kid })).status, 403, `${url}: a member cannot give themselves time`);
+      assert.equal((await r.call('POST', url, body)).status, 401, `${url}: nor can somebody not logged in`);
+    }
+    assert.equal(r.accounts.remainingSeconds('kid'), 0, 'nothing was granted by those');
+    // Asking is all a member can do, and it grants nothing.
+    const asked = await r.call('POST', '/api/me/ask-time', { minutes: 30 }, { as: kid });
+    assert.equal(asked.status, 200);
+    assert.equal((await r.call('POST', '/api/me/ask-time', { minutes: 30 }, { as: kid })).status, 429, 'once, not over and over');
+    assert.equal((await r.call('POST', '/api/me/ask-time', { minutes: 30 })).status, 401);
+    assert.equal(r.accounts.remainingSeconds('kid'), 0);
+    assert.equal((await r.call('POST', '/api/me/ask-time', { minutes: 15 }, { as: owner })).status, 400, 'the owner has no limit to ask about');
+    const list = await r.call('GET', '/api/users', undefined, { as: owner });
+    assert.deepEqual(list.data.requests.map((q: { name: string; minutes: number }) => [q.name, q.minutes]), [['kid', 30]]);
+    // The owner answers with +30.
+    const granted = await r.call('POST', '/api/users/extra', { name: 'kid', minutes: 30 }, { as: owner });
+    assert.equal(granted.status, 200);
+    assert.equal(granted.data.remainingSeconds, 30 * 60);
+    assert.equal(granted.data.user.request, null);
+    assert.equal((await r.call('GET', '/api/me', undefined, { as: kid })).data.remainingSeconds, 30 * 60, 'the member sees it');
+    assert.equal((await r.call('POST', '/api/users/extra', { name: 'kid', minutes: 999 }, { as: owner })).status, 400);
+    const hours = await r.call('POST', '/api/users/hours', { name: 'kid', from: '16:00', to: '21:00' }, { as: owner });
+    assert.deepEqual(hours.data.user.hours, { from: '16:00', to: '21:00' });
+    assert.equal((await r.call('POST', '/api/users/hours', { name: 'kid', from: 'soon', to: '21:00' }, { as: owner })).status, 400);
+    assert.equal((await r.call('POST', '/api/users/hours', { name: 'kid', hours: null }, { as: owner })).data.user.hours, null);
+    assert.equal((await r.call('POST', '/api/users/weekend', { name: 'kid', minutes: 45 }, { as: owner })).data.user.weekendMinutes, 45);
+  });
+
   it('keeps the token for tools: it works as the owner, but only where one is set', async () => {
     const r = await rig({ token: 'tool-token' });
     assert.equal((await r.call('GET', '/api/consoles', undefined, { headers: { Authorization: 'Bearer tool-token' } })).status, 200);
@@ -253,6 +292,40 @@ describe('playing with a login', () => {
     assert.ok(busy.holder.remainingSeconds > 0 && busy.holder.remainingSeconds <= 60, String(busy.holder.remainingSeconds));
     playing.ws.close();
     await playing.closed;
+  });
+
+  it('does not start the console for a member outside the hours the owner chose, and says when they may play', async () => {
+    const r = await rig();
+    const now = r.accounts.clock();
+    const inAnHour = r.accounts.clock(Date.now() + 3600_000);
+    const inTwo = r.accounts.clock(Date.now() + 2 * 3600_000);
+    r.accounts.setHours('kid', { from: inAnHour, to: inTwo });
+    const kid = await r.session('kid', 'kid-password-1');
+    const c = await open(r.bridge.port, kid);
+    assert.equal(await c.closed, 4403);
+    const refused = c.messages.find((m) => m.code === 'outside-hours');
+    assert.equal(refused.message, `You can play between ${inAnHour} and ${inTwo}.`);
+    assert.ok(!c.messages.some((m) => m.type === 'ready'));
+    // Inside the hours it plays, and the owner is never held to any.
+    r.accounts.setHours('kid', { from: now, to: inAnHour });
+    const ok = await open(r.bridge.port, kid);
+    await until(() => ok.messages.some((m) => m.type === 'ready'));
+    ok.ws.close();
+    await ok.closed;
+  });
+
+  it('lets extra minutes from the owner start a member whose daily time is used up, and still ends the stream when they run out', async () => {
+    const r = await rig(); // kid: 1 minute a day
+    r.accounts.addUsage('kid', 60);
+    const kid = await r.session('kid', 'kid-password-1');
+    const refused = await open(r.bridge.port, kid);
+    assert.equal(await refused.closed, 4403, 'the daily limit still applies');
+    r.accounts.grantExtra('kid', 1);
+    r.accounts.addUsage('kid', 57); // 3 seconds of the extra minute left
+    const c = await open(r.bridge.port, kid);
+    await until(() => c.messages.some((m) => m.type === 'ready'));
+    assert.equal(await c.closed, 4403);
+    assert.ok(c.messages.some((m) => m.code === 'quota-ended'));
   });
 
   it('keeps the seconds already played when the member leaves early', async () => {

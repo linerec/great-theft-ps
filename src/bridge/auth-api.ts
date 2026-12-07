@@ -9,9 +9,15 @@
 //   POST /api/logout             ends the session
 //   POST /api/invite-info        { code }  → { name }: whom an invitation is for (the page asks for a new password then)
 //   POST /api/accept-invite      { code, password }  → sets the password, logs in
+//   POST /api/me/ask-time        { minutes: 15 | 30 }  a member asks the owner for more time today. It grants nothing: the
+//                                owner sees it in the list of people and grants it (or not)
 //   GET  /api/users              (owner) everybody, with minutes per day and played today
 //   POST /api/users/invite       (owner) { name, minutes? }  → { code }: invites a new member, or gives a member a new password
 //   POST /api/users/minutes      (owner) { name, minutes }  minutes per day, null = no limit
+//   POST /api/users/weekend      (owner) { name, minutes }  minutes on Saturdays and Sundays, null = the same as other days
+//   POST /api/users/hours        (owner) { name, from, to } ("HH:MM") or { name, hours: null }: when a member may start playing
+//   POST /api/users/extra        (owner) { name, minutes }  extra minutes for today only (gone at midnight); answers a request
+//   POST /api/users/dismiss      (owner) { name }  takes a request for more time off the list without granting it
 //   POST /api/users/disable      (owner) { name, disabled }
 //   POST /api/users/remove       (owner) { name }
 //
@@ -123,7 +129,20 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
 
   if (req.method === 'GET' && p === '/api/me') {
     if (!user) return json(res, 401, { login: true, accounts: true, needsSetup: accounts.empty }), true;
-    return json(res, 200, { accounts: true, user, timeZone: accounts.timeZone, remainingSeconds: accounts.remainingSeconds(user.name) }), true;
+    return json(res, 200, { accounts: true, user, timeZone: accounts.timeZone, remainingSeconds: accounts.remainingSeconds(user.name), playNow: accounts.allowedNow(user.name) }), true;
+  }
+
+  if (p === '/api/me/ask-time') {
+    // A member's own request. It changes no limit: only the owner's /api/users/extra does.
+    if (!user) return json(res, 401, { error: 'unauthorized', login: true }), true;
+    if (req.method !== 'POST') return json(res, 405, { error: 'method' }), true;
+    const body = (await readBody(req).catch(() => ({}))) as { minutes?: unknown };
+    try {
+      return json(res, 200, { request: accounts.askForTime(user.name, typeof body.minutes === 'number' ? body.minutes : 15) }), true;
+    } catch (e) {
+      if (!(e instanceof AccountError)) throw e;
+      return json(res, e.code === 'too-soon' ? 429 : 400, { error: e.code, message: e.message }), true;
+    }
   }
 
   if (req.method === 'POST' && p === '/api/login') {
@@ -175,9 +194,9 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
   if (p.startsWith('/api/users')) {
     if (!user) return json(res, 401, { error: 'unauthorized', login: true }), true;
     if (user.role !== 'owner') return json(res, 403, { error: 'owner-only' }), true;
-    if (req.method === 'GET' && p === '/api/users') return json(res, 200, { users: accounts.list(), timeZone: accounts.timeZone }), true;
+    if (req.method === 'GET' && p === '/api/users') return json(res, 200, { users: accounts.list(), timeZone: accounts.timeZone, requests: accounts.requests(), weekend: accounts.isWeekend() }), true;
     if (req.method !== 'POST') return json(res, 405, { error: 'method' }), true;
-    const body = (await readBody(req).catch(() => ({}))) as { name?: unknown; minutes?: unknown; disabled?: unknown };
+    const body = (await readBody(req).catch(() => ({}))) as { name?: unknown; minutes?: unknown; disabled?: unknown; from?: unknown; to?: unknown; hours?: unknown };
     const name = str(body.name, 40);
     const minutes = body.minutes === null ? null : typeof body.minutes === 'number' ? body.minutes : undefined;
     try {
@@ -188,6 +207,13 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
         return json(res, 200, { code: made.code, expiresAt: made.expiresAt, user: accounts.get(name) }), true;
       }
       if (p === '/api/users/minutes') return json(res, 200, { user: accounts.setMinutes(name, minutes === undefined ? null : minutes) }), true;
+      if (p === '/api/users/weekend') return json(res, 200, { user: accounts.setWeekendMinutes(name, minutes === undefined ? null : minutes) }), true;
+      if (p === '/api/users/hours') return json(res, 200, { user: accounts.setHours(name, body.hours === null ? null : { from: str(body.from, 5), to: str(body.to, 5) }) }), true;
+      if (p === '/api/users/extra') return json(res, 200, { user: accounts.grantExtra(name, typeof minutes === 'number' ? minutes : 0), remainingSeconds: accounts.remainingSeconds(name) }), true;
+      if (p === '/api/users/dismiss') {
+        accounts.dismissRequest(name);
+        return json(res, 200, { ok: true, requests: accounts.requests() }), true;
+      }
       if (p === '/api/users/disable') {
         if (name.toLowerCase() === user.name.toLowerCase()) return json(res, 400, { error: 'self', message: 'you cannot switch yourself off' }), true;
         return json(res, 200, { user: accounts.setDisabled(name, body.disabled === true) }), true;

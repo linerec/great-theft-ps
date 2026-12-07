@@ -52,6 +52,7 @@ export const KO_BRIDGE: Record<string, string> = {
 
   // Time per day (server.ts, and the page when the connection closes for it)
   'You have used all your time for today': '오늘 사용할 수 있는 시간을 모두 썼습니다',
+  'You can play between {from} and {to}.': '{from}부터 {to}까지 플레이할 수 있습니다.',
   'Your time for today has ended': '오늘 사용할 수 있는 시간이 끝났습니다',
 
   // Why the page's connection closed (bridge-client.ts)

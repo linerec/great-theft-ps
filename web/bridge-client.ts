@@ -516,7 +516,7 @@ export class BridgeClient {
       } else if (m.type === 'stats') {
         this.serverStats = m;
       } else if (m.type === 'status' || m.type === 'error') {
-        if (m.type === 'error' && ['unauthorized', 'quota-exhausted', 'quota-ended', 'link-closed', 'busy', 'link', 'resume-gone'].includes(String(m.code))) this.#fatalClose = true;
+        if (m.type === 'error' && ['unauthorized', 'quota-exhausted', 'quota-ended', 'outside-hours', 'link-closed', 'busy', 'link', 'resume-gone'].includes(String(m.code))) this.#fatalClose = true;
         if (m.type === 'error' && m.code === 'busy') this.holder = readHolder(m.holder);
         this.detail = `${m.type === 'error' ? 'error' : String(m.state)}: ${String(m.detail ?? m.message ?? '')}`;
         this.onChange();

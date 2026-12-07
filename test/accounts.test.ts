@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -165,6 +165,124 @@ describe('minutes per day', () => {
   it('can be set to another time zone', () => {
     const s = new AccountStore({ dir: tmp(), scryptCost: CHEAP, timeZone: 'Asia/Seoul', now: () => Date.UTC(2026, 10, 24, 16, 0, 0) });
     assert.equal(s.dayOf(), '2026-11-25');
+  });
+});
+
+describe('the owner\'s finer controls for a family', () => {
+  it('adds extra minutes for today only: they count now and are gone after midnight in the family time zone', async () => {
+    const { s, clock } = make(); // Tuesday 10:00 in New York
+    await setUp(s); // kid: 90 min a day
+    s.addUsage('kid', 90 * 60);
+    assert.equal(s.remainingSeconds('kid'), 0);
+    s.grantExtra('kid', 15);
+    assert.equal(s.remainingSeconds('kid'), 15 * 60);
+    assert.equal(s.grantExtra('kid', 30).extraMinutesToday, 45);
+    assert.equal(s.remainingSeconds('kid'), 45 * 60);
+    clock.t = Date.UTC(2026, 10, 25, 5, 0, 0); // midnight in New York
+    assert.equal(s.extraMinutes('kid'), 0, 'yesterday\'s extra is gone');
+    assert.equal(s.remainingSeconds('kid'), 90 * 60, 'and the daily limit is what it was');
+  });
+
+  it('refuses extra time that is not a whole number, too much in one day, or for someone without a limit', async () => {
+    const { s } = make();
+    await setUp(s);
+    assert.throws(() => s.grantExtra('kid', 0), (e: AccountError) => e.code === 'bad-minutes');
+    assert.throws(() => s.grantExtra('kid', 2.5), (e: AccountError) => e.code === 'bad-minutes');
+    s.grantExtra('kid', 240);
+    assert.throws(() => s.grantExtra('kid', 1), (e: AccountError) => e.code === 'bad-minutes');
+    assert.throws(() => s.grantExtra('owner', 15), (e: AccountError) => e.code === 'no-limit');
+    assert.throws(() => s.grantExtra('nobody', 15), (e: AccountError) => e.code === 'unknown');
+  });
+
+  it('uses the weekend minutes on Saturday and Sunday, and the daily ones otherwise', async () => {
+    const { s, clock } = make();
+    await setUp(s);
+    s.setWeekendMinutes('kid', 180);
+    assert.equal(s.isWeekend(), false);
+    assert.equal(s.remainingSeconds('kid'), 90 * 60);
+    clock.t = Date.UTC(2026, 10, 28, 15, 0, 0); // Saturday
+    assert.equal(s.isWeekend(), true);
+    assert.equal(s.remainingSeconds('kid'), 180 * 60);
+    s.setWeekendMinutes('kid', null);
+    assert.equal(s.remainingSeconds('kid'), 90 * 60, 'none set: the same as other days');
+    assert.throws(() => s.setWeekendMinutes('kid', 5000), (e: AccountError) => e.code === 'bad-minutes');
+  });
+
+  it('lets a member start only inside their hours, also across midnight, and the owner always', async () => {
+    const { s, clock } = make(); // 10:00 in New York
+    await setUp(s);
+    assert.deepEqual(s.allowedNow('kid'), { ok: true }, 'no hours: any time');
+    s.setHours('kid', { from: '16:00', to: '21:00' });
+    assert.deepEqual(s.allowedNow('kid'), { ok: false, from: '16:00', to: '21:00' });
+    clock.t = Date.UTC(2026, 10, 24, 21, 0, 0); // 16:00
+    assert.deepEqual(s.allowedNow('kid'), { ok: true });
+    clock.t = Date.UTC(2026, 10, 25, 2, 0, 0); // 21:00: the end is not inside
+    assert.equal(s.allowedNow('kid').ok, false);
+    s.setHours('kid', { from: '20:00', to: '01:00' });
+    assert.equal(s.allowedNow('kid').ok, true, '21:00 is inside 20:00 to 01:00');
+    clock.t = Date.UTC(2026, 10, 25, 7, 0, 0); // 02:00
+    assert.equal(s.allowedNow('kid').ok, false);
+    assert.deepEqual(s.allowedNow('owner'), { ok: true });
+    assert.throws(() => s.setHours('kid', { from: '25:00', to: '01:00' }), (e: AccountError) => e.code === 'bad-hours');
+    assert.throws(() => s.setHours('kid', { from: '10:00', to: '10:00' }), (e: AccountError) => e.code === 'bad-hours');
+    s.setHours('kid', null);
+    assert.equal(s.allowedNow('kid').ok, true);
+  });
+
+  it('keeps a member\'s request for more time without giving any, until the owner grants or dismisses it', async () => {
+    const { s, clock } = make();
+    await setUp(s);
+    s.addUsage('kid', 90 * 60);
+    s.askForTime('kid', 30);
+    assert.equal(s.remainingSeconds('kid'), 0, 'asking gives nothing');
+    assert.deepEqual(s.requests().map((r) => [r.name, r.minutes]), [['kid', 30]]);
+    assert.deepEqual(s.get('kid')!.request, { at: clock.t, minutes: 30 });
+    assert.throws(() => s.askForTime('kid', 15), (e: AccountError) => e.code === 'too-soon');
+    assert.throws(() => s.askForTime('kid', 999), (e: AccountError) => e.code === 'bad-minutes');
+    assert.throws(() => s.askForTime('owner', 15), (e: AccountError) => e.code === 'no-limit');
+    s.dismissRequest('kid');
+    assert.deepEqual(s.requests(), []);
+    clock.t += 3 * 60_000;
+    s.askForTime('kid', 15);
+    s.grantExtra('kid', 15);
+    assert.deepEqual(s.requests(), [], 'granting answers the request');
+    assert.equal(s.remainingSeconds('kid'), 15 * 60);
+  });
+
+  it('keeps all of it across a restart, and a name like __proto__ is only a name', async () => {
+    const { s, clock, dir } = make();
+    await setUp(s);
+    s.setHours('kid', { from: '16:00', to: '21:00' });
+    s.setWeekendMinutes('kid', 120);
+    s.grantExtra('kid', 15);
+    s.askForTime('kid', 30);
+    await s.acceptInvite(s.invite('__proto__', { dailyMinutes: 10 }).code, 'proto-password');
+    s.grantExtra('__proto__', 5);
+    const again = new AccountStore({ dir, now: () => clock.t, scryptCost: CHEAP });
+    const kid = again.get('kid')!;
+    assert.deepEqual(kid.hours, { from: '16:00', to: '21:00' });
+    assert.equal(kid.weekendMinutes, 120);
+    assert.equal(kid.extraMinutesToday, 15);
+    assert.equal(kid.request?.minutes, 30);
+    assert.equal(again.extraMinutes('__proto__'), 5);
+    assert.equal(again.remainingSeconds('__proto__'), 15 * 60);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
+  });
+
+  it('reads a file written before these controls existed as "the same every day, at any time", and writes it in the new shape', () => {
+    const dir = tmp();
+    const old = [{ name: 'kid', role: 'member', dailyMinutes: 60, password: null, disabled: false, createdAt: '2026-11-01T00:00:00.000Z' }];
+    writeFileSync(path.join(dir, 'accounts.json'), JSON.stringify(old));
+    const s = new AccountStore({ dir, scryptCost: CHEAP, now: () => Date.UTC(2026, 10, 28, 15, 0, 0) }); // a Saturday
+    const kid = s.get('kid')!;
+    assert.equal(kid.weekendMinutes, null);
+    assert.equal(kid.hours, null);
+    assert.equal(kid.extraMinutesToday, 0);
+    assert.equal(s.remainingSeconds('kid'), 60 * 60, 'the daily limit still applies, weekend or not');
+    assert.deepEqual(s.allowedNow('kid'), { ok: true });
+    const written = JSON.parse(readFileSync(path.join(dir, 'accounts.json'), 'utf8'));
+    assert.equal(written[0].weekendMinutes, null);
+    assert.equal(written[0].hours, null);
   });
 });
 
