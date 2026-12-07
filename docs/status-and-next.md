@@ -292,6 +292,36 @@ HTTPS address works and asks for a login, but nobody has pressed connect from ou
 browser (the mapping follows the browser's standard layout and is tested with a fake pad); how much of the NAS's CPU a
 1080p60 stream needs; Safari on an iPhone with a controller; the minutes counted over a real evening.
 
+## Setting up and running it for a family (2026-12-07)
+
+Built and tested here (unit tests, `npm run e2e`, and `npm run preview -- --accounts` looked at in headless Chrome); **none
+of it seen on the real server, a real PS5 or a phone yet**:
+
+- **Registering in the order it can be done** (`web/index.html` #addDialog, `web/tester.ts`, `web/ps5.ts` openAdd): the
+  window looks for the console when it opens and shows a card per console found; then the PSN account (folded away once an
+  id is saved); then, last, "open Link Device on the PS5" with the 8-digit field (the code expires in minutes).
+- **Who is playing** (`server.ts` Holder, `web/player-logic.ts` describeHolder): a page that finds the console taken says
+  "Jiho is playing (since 19:10, 23 min left)". There is no "take over" for another person: the handover
+  (`handover.ts`) is between this project's own clients on different computers, not between people on one bridge, and a
+  forced kick was not invented.
+- **Invitation** (`web/invite.ts`, `web/qr.ts`): a QR code next to the link and the Share sheet where the browser has
+  one; once after a password is chosen, how to keep the page on the home screen. The QR encoder is this project's own (byte
+  mode, level M, versions 1 to 10); its symbols were compared module for module with Apple's Core Image encoder for
+  versions 1, 4, 9 and 10 (same mask chosen too), and the page's rendered code was read back to the right link by Core
+  Image's QR detector. Not tried with a phone camera.
+- **Minutes for families** (`accounts.ts`, `auth-api.ts`, `web/account-ui.ts`): +15/+30 min for today (gone at midnight in
+  `GTP_TIMEZONE`), weekend minutes, hours in which a member may start (checked when a game starts only; a running game is
+  not cut at the end of the hours), and a member's "Ask for more time" with a badge and a list for the owner. Everything
+  that gives time is under `/api/users/` (owner only); a member can only ask (`POST /api/me/ask-time`, once per two
+  minutes, grants nothing). The daily limit and the ending of a stream at zero are as before (tested again with extra
+  minutes).
+- **The owner's status view and install check** (`owner-status.ts`, `GET /api/owner/status`, `web/owner-status.ts`,
+  `web/install-check.ts`): read only; the updater's `deploy.log` and `bad-commits.txt` are read as they are (tokens in the
+  log are blanked). The "update waiting" line is read from the log's last words, so it is as right as the log.
+- **Backups** (`backups.ts`, `POST /api/owner/backup`, `npm run consoles -- import-accounts`): daily encrypted copies with
+  `GTP_BACKUP_PASSPHRASE` (none without it, and the status view says so), the newest 7 kept, and a download from the page.
+  Restoring through the page was left out on purpose; the command line restores (`docs/deploy-nas.md`, Backups).
+
 
 ## The interface (2026-11-24)
 

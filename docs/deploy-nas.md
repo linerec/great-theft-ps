@@ -64,19 +64,71 @@ announced, the update arrived.
 ## People
 
 Log in as the owner, then **Manage users** (in the account menu in the header): invite someone with a name and minutes per day; they get
-a link and choose their own password. The owner has no limit. A member's play time is counted from the moment the
-picture starts, shown in their header, and the stream ends when it runs out (a day ends at midnight in `GTP_TIMEZONE`).
-Members cannot register consoles, change measurements or manage people. The files are in `data/accounts/` (hashes only).
+a link (with a QR code for a phone's camera, and the phone's Share sheet where the browser has one) and choose their own
+password. After that the page tells them once how to put it on the home screen (on an iPhone the copy on the home screen
+keeps its own login, so it may ask for the password once more). The owner has no limit. A member's play time is counted
+from the moment the picture starts, shown in their header, and the stream ends when it runs out (a day ends at midnight in
+`GTP_TIMEZONE`). Members cannot register consoles, change measurements or manage people. The files are in
+`data/accounts/` (hashes only).
+
+The owner's finer controls, in the same window, per member:
+
+- **+15 min / +30 min**: extra minutes for today only. They count at once, also during a game, and are gone at midnight.
+- **Weekend and hours**: other minutes on Saturdays and Sundays (empty: the same as other days), and the hours in which the
+  member may *start* playing (for example 16:00 to 21:00; `to` before `from` goes past midnight). Outside them the game does
+  not start and the page says when it may. A game that is running is not stopped when the hours end.
+- **Requests**: a member can press *Ask for more time* in their account menu. The owner sees a badge on the account button
+  and the request at the top of the window, and answers with +15 / +30 or *Dismiss*. Asking gives nothing by itself.
+
+All of it is kept in `data/accounts/` (`accounts.json`, and `family.json` for today's extra minutes and the requests);
+files written by an older version are read as "the same minutes every day, at any time".
+
+Somebody who finds the console taken is told who plays, since when, and how many minutes that person has left.
 
 Wrong logins are slowed down per address and per name. Behind the proxy the address is the one `X-Real-IP` gives.
 
+## Backups
+
+The registration (the keys the PS5 gave this server) and the accounts cannot be made again without the console and the
+family, so keep copies:
+
+- **Every day, by itself**, when the container has `GTP_BACKUP_PASSPHRASE` (at least 10 characters; add it under
+  `environment:` in `compose.yaml`): an encrypted copy in `data/backups/gtp-backup-<day>.gtpbackup`, the newest 7 kept. It is
+  not written while somebody plays (it waits for the next hour). Without the variable there are no automatic copies, and the
+  owner's status view says so: nothing unencrypted is ever written. Keep the passphrase somewhere else than the server.
+- **By hand, from the page**: Settings → Advanced → *Download a backup* (owner only). The passphrase is typed in the page
+  for that copy only.
+
+A copy is the same kind of file as `npm run consoles -- export` writes (scrypt and AES-256-GCM), with the accounts added. To
+restore it on a new server, with the copy and its passphrase, in the app folder with `GTP_HOME` pointing at the data:
+
+```sh
+GTP_HOME=./data GTP_PASSPHRASE='<passphrase>' npm run consoles -- import gtp-backup-2026-12-07.gtpbackup
+GTP_HOME=./data GTP_PASSPHRASE='<passphrase>' npm run consoles -- import-accounts gtp-backup-2026-12-07.gtpbackup
+```
+
+The first adds the console registrations, the second the accounts (refused if accounts are already set up there; add
+`--force` to replace them). Then restart the container. Everybody logs in again: sessions are not in a copy. In a
+container: `docker exec -it gtp sh -c 'cd /app && GTP_HOME=/data npm run consoles -- import-accounts /data/<file>'`.
+
+## The owner's status view
+
+Settings → Advanced, for the owner only (the server refuses everybody else): the running version and whether a newer one
+waits (and why: somebody is playing), the last lines of `deploy.log` and the refused commits, whether the console answers,
+who plays now, today's minutes of each person, and the last backup. It only reads; the updater is not touched.
+
+Under it, an **install check** from the owner's own request: did the page come over HTTPS (`X-Forwarded-Proto`), does the
+proxy send `X-Real-IP`, does a WebSocket get through, is the name one given with `--trust-host`, does the console answer,
+can it be woken from rest mode. Each amber line says the fix and the step above. Open the page under its HTTPS name for the
+check to mean anything (opened on the server itself, the proxy is not in the way).
+
 ## Rolling back, and looking
 
-- `data/deploy.log`: every update, and why one was refused.
+- `data/deploy.log`: every update, and why one was refused (also in the owner's status view).
 - To stay on an older version: `git -C app reset --hard <commit>` and add the newer commits to `data/bad-commits.txt`
   (one hash per line), or stop the project.
 - To update by hand: restart the container; it keeps the code that is there.
-- Back up `data/`: it holds the console registration and the accounts. Treat it as a secret.
+- Back up `data/`: it holds the console registration and the accounts. Treat it as a secret (see Backups above).
 
 ## What this does to the network
 

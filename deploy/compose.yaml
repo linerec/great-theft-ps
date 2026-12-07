@@ -18,6 +18,9 @@ services:
       # The HTTPS name your reverse proxy answers to goes after --trust-host (repeat it for a second name).
       # --accounts makes everybody log in.
       GTP_ARGS: "--accounts --trust-host gtp.example.synology.me"
+      # A daily encrypted backup in data/backups, the newest 7 kept (docs/deploy-nas.md, Backups). At least 10 characters;
+      # keep it somewhere else too, a copy cannot be opened without it.
+      # GTP_BACKUP_PASSPHRASE: "<a long phrase only you know>"
       # Once, to move a console registration here without registering again (see docs/deploy-nas.md), then delete both:
       # GTP_IMPORT_URL: "http://192.168.1.20:8099/consoles.gtpbackup"
       # GTP_PASSPHRASE: "<the passphrase the copy was made with>"

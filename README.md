@@ -103,6 +103,10 @@ npm run consoles -- import gtp-consoles.gtpbackup     # on the other computer
 The copy is encrypted (scrypt + AES-256-GCM), but it holds the keys to your console: carry it by USB stick or a private
 channel and delete it after importing.
 
+A server with logins also keeps a daily encrypted copy of the registrations and the accounts when `GTP_BACKUP_PASSPHRASE`
+is set, and the owner can download one from Settings → Advanced; `npm run consoles -- import-accounts <file>` puts the
+accounts of such a copy back (`docs/deploy-nas.md`, Backups).
+
 ### Several computers, one console
 
 A console serves one Remote Play client at a time and offers no way to end another client's session. So your own

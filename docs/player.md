@@ -218,7 +218,9 @@ Checked with stand-ins only (`test/rumble.test.ts`: the bytes, the bridge, the p
 | `web/ps5.ts` | the console cards, the big button, the text before and after the stream, connecting on open |
 | `web/settings-logic.ts` | with no DOM: the panes of Settings and their addresses (`parseHash`, `hashOf`), and what a search shows (`searchSettings`) |
 | `web/settings-search.ts` | the search field of Settings: reads the words of the panes, hides what does not match, gives the open pane back |
-| `web/account-ui.ts` | login, the account menu, the time left (counted down only while a stream runs) |
+| `web/account-ui.ts` | login, the account menu, the time left (counted down only while a stream runs); asking for more time; the owner's people with +15/+30 min, weekend minutes, hours to play and the requests |
+| `web/invite.ts`, `web/qr.ts` | the invitation link with a QR code (an encoder of its own: byte mode, level M, versions 1 to 10) and Share, and the one-time hint to keep the page on the home screen |
+| `web/owner-status.ts`, `web/install-check.ts` | Settings → Advanced for the owner: the server's state, the install check, the backup download (`docs/deploy-nas.md`) |
 | `web/mouse-feel.ts` | the starting points for the mouse feel, the sensitivity step, and the rule that keeps a movement from being counted twice (`RawMouseGate`) |
 | `web/study-ui.ts`, `web/study-session.ts`, `web/study-worker.ts` | the study of the mouse feel (`L`): the panel, the rules of one person's way through it, the analysis off the page's thread (`docs/feel-study.md`) |
 | `web/lang.ts`, `src/i18n/` | English by default, Korean on request: the language of the page, the words of `index.html`, the dictionary (`docs/i18n.md`) |
