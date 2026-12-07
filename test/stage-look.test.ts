@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { FIRST_FRAME_WAIT_MS, OVERLAY_MIN_MS, overlayMayFade, sparkPlan } from '../web/stage-look.ts';
+import { FIRST_FRAME_WAIT_MS, OVERLAY_MIN_MS, overlayMayFade, SessionTally, sessionSummary, sparkPlan } from '../web/stage-look.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = readFileSync(path.join(root, 'web', 'app.css'), 'utf8');
@@ -140,5 +140,33 @@ describe('while it connects', () => {
     assert.equal(at(1000 + OVERLAY_MIN_MS, true), true);
     assert.equal(at(2000, false), false, 'ready, but no frame yet: the picture would be a black box');
     assert.equal(at(1100 + FIRST_FRAME_WAIT_MS, false), true, 'no frame for 3 s: the box goes anyway');
+  });
+});
+
+describe('the end of a session the person ended', () => {
+  it('says how it went in one calm line', () => {
+    assert.equal(sessionSummary({ seconds: 47 * 60 + 10, fpsAverage: 58.4, hitches: 2 }), '47 min played · 58 fps on average · 2 picture stalls');
+    assert.equal(sessionSummary({ seconds: 42, fpsAverage: 60, hitches: 1 }), '42 s played · 60 fps on average · 1 picture stall');
+    assert.equal(sessionSummary({ seconds: 2 * 3600 + 5 * 60, fpsAverage: null, hitches: 0 }), '2 h 5 min played · no picture stalls', 'no picture at all: no frame rate');
+    assert.equal(sessionSummary({ seconds: 59.6 * 60, fpsAverage: 30, hitches: 0 }), '1 h 0 min played · 30 fps on average · no picture stalls');
+  });
+
+  it('counts from the moment it was ready, averages the seconds that had frames, and keeps the last count of stalls', () => {
+    const tally = new SessionTally();
+    tally.sample(60, 9); // before it started: not part of it
+    tally.start(0);
+    tally.sample(0, 0); // the first second, before a frame: it says nothing about smoothness
+    tally.sample(60, 0);
+    tally.sample(50, 1);
+    tally.sample(55, 3);
+    assert.deepEqual(tally.end(125_000), { seconds: 125, fpsAverage: 55, hitches: 3 });
+    assert.deepEqual(tally.end(999_000), { seconds: 125, fpsAverage: 55, hitches: 3 }, 'asked again, the same session');
+    tally.clear();
+    assert.equal(tally.end(1_000_000), null, 'a new connection cancelled before it played has nothing to tell');
+  });
+
+  it('has no warning colour; a connection that broke off keeps its own', () => {
+    assert.match(rule('.overlay[data-state="closed"] .hero-icon'), /color: #f3b0ab/);
+    assert.doesNotMatch(css, /data-state="ended"\][^{]*\{[^}]*#f3b0ab/);
   });
 });

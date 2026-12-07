@@ -4,7 +4,7 @@
 // Talks to the bridge's /api/ only. Never sees a key: the bridge keeps them.
 
 import { getBridgeToken, setConsoleMac, stage, whyNoApi } from './tester.ts';
-import { OVERLAY_FADE_MS, overlayMayFade } from './stage-look.ts';
+import { OVERLAY_FADE_MS, overlayMayFade, SessionTally, sessionSummary, type PlayedSession } from './stage-look.ts';
 import { describeClosed, sessionActive, setupDone, setupSteps, type SetupStep, type StepState } from './player-logic.ts';
 import { parseHash } from './settings-logic.ts';
 import { save, saved } from './ui.ts';
@@ -320,7 +320,8 @@ function renderCta(): void {
   const streaming = sessionActive(S.link.state) || connecting;
   // Playing: the box it is in is fading into the picture (showOverlay) and keeps "Cancel", which ends the stream all the same.
   if (!sessionActive(S.link.state)) {
-    big.textContent = S.busy ? t('Checking…') : connecting ? t('Cancel') : S.link.state === 'closed' && c.label === t('Connect') ? t('Reconnect') : c.label;
+    const again = c.label === t('Connect') ? { ended: t('Connect again'), closed: t('Reconnect') }[stageState() as string] : undefined;
+    big.textContent = S.busy ? t('Checking…') : connecting ? t('Cancel') : again ?? c.label;
     big.disabled = !!c.disabled || S.busy;
     big.className = `btn ${c.kind ?? 'primary'} big`;
     big.onclick = () => void c.run();
@@ -399,6 +400,21 @@ function showOverlay(show: boolean): void {
   step();
 }
 
+/** How the last session went, while the box says that it ended (null: none was played, or a new one is starting). */
+let played: PlayedSession | null = null;
+const tally = new SessionTally();
+
+/**
+ * What the box over the picture is showing. A session the person ended is not a failure: it says how it went, calmly
+ * ("ended"); one that broke off keeps the warning and the reason ("closed"). Cancelled before it played: the start again.
+ */
+function stageState(): 'connecting' | 'ended' | 'closed' | 'idle' {
+  if (S.link.state === 'connecting') return 'connecting';
+  if (S.link.state !== 'closed') return 'idle';
+  if (S.link.detail !== 'disconnected') return 'closed';
+  return played ? 'ended' : 'idle';
+}
+
 /** What the middle of the picture says before the stream, while it starts, and after it ends. */
 function renderStage(): void {
   const live = sessionActive(S.link.state);
@@ -406,13 +422,14 @@ function renderStage(): void {
   if (live) return; // it is going, or gone: it keeps the words it had
   const overlay = $<HTMLElement>('ps5Overlay');
   const c = selectedConsole();
-  const state = S.link.state === 'connecting' ? 'connecting' : S.link.state === 'closed' ? 'closed' : 'idle';
+  const state = stageState();
   overlay.dataset.state = state;
   const presence = c ? PRESENCE[S.presence[c.mac] ?? 'checking'] : null;
-  $<HTMLElement>('heroTitle').textContent = !S.apiOk ? t('Not connected to the server') : !c ? t('Register your PS5') : state === 'connecting' ? t('Connecting to {name}', { name: c.nickname || 'PS5' }) : state === 'closed' ? t('The connection has ended') : c.nickname || 'PS5';
+  $<HTMLElement>('heroTitle').textContent = !S.apiOk ? t('Not connected to the server') : !c ? t('Register your PS5') : state === 'connecting' ? t('Connecting to {name}', { name: c.nickname || 'PS5' }) : state === 'closed' ? t('The connection has ended') : state === 'ended' ? t('Session ended') : c.nickname || 'PS5';
   $<HTMLElement>('heroSub').textContent =
     state === 'connecting' ? (S.link.detail.startsWith('connecting: ') ? S.link.detail.slice(12) : t('Please wait…'))
     : state === 'closed' ? describeClosed(S.link.detail)
+    : state === 'ended' && played ? sessionSummary(played)
     : c && presence ? `${t(presence.text)} · ${c.target.toUpperCase().replace('-', ' ')}`
     : '';
   $<HTMLElement>('heroNote').textContent = state === 'idle' ? cta().note : state === 'connecting' ? t('If it is in rest mode, waking it takes 10 to 20 seconds.') : '';
@@ -538,8 +555,18 @@ document.addEventListener('gtp:link', (e) => {
   const d = (e as CustomEvent<{ state: string; detail: string; link: string }>).detail;
   if (d.state === 'connecting' && S.link.state !== 'connecting') Object.assign(fade, { connectingAt: performance.now(), frames: stage.frames });
   if (d.state === 'ready' && S.link.state !== 'ready') fade.readyAt = performance.now();
+  if (d.state === 'connecting') {
+    played = null;
+    tally.clear(); // cancelled before it plays, it must not tell of the session before
+  }
+  if (d.state === 'ready' && !sessionActive(S.link.state)) tally.start(performance.now());
+  if (d.state === 'closed' && S.link.state !== 'closed') played = tally.end(performance.now());
   S.link = { state: d.state, detail: d.detail, name: d.link };
   render();
+});
+document.addEventListener('gtp:stats', (e) => {
+  const d = (e as CustomEvent<{ fps: number; hitchesTotal: number }>).detail;
+  tally.sample(d.fps, d.hitchesTotal);
 });
 document.addEventListener('gtp:consoles', () => {
   void load();
