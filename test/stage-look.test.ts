@@ -192,3 +192,23 @@ describe('the last frame behind the box', () => {
     assert.match(rule('.overlay[data-state="connecting"] .stage-backdrop'), /display: none/);
   });
 });
+
+describe('type and corners', () => {
+  it('come from one scale of tokens', () => {
+    const root = rule(':root');
+    for (const [token, value] of Object.entries({ '--fs-xs': '.75rem', '--fs-sm': '.8125rem', '--fs-md': '.9375rem', '--fs-lg': '1.125rem', '--fs-xl': '1.5rem', '--r-sm': '8px', '--r-md': '12px', '--r-lg': '16px', '--r-xl': '20px' })) {
+      assert.match(root, new RegExp(`${token}: ${value.replace('.', '\\.')};`), token);
+    }
+  });
+
+  it('make a heading in Settings a heading: the ink colour, semi-bold', () => {
+    const h3 = rule('h3');
+    assert.match(h3, /color: var\(--ink\)/);
+    assert.match(h3, /font-weight: 600/);
+  });
+
+  it('never set the small labels of the route and the setup steps below .75rem', () => {
+    for (const selector of ['.node .zone', '.node .sub', '.steps li', '.chip', '.stats dt', '.readout dt']) assert.match(rule(selector), /font-size: var\(--fs-xs\)/, selector);
+    assert.match(rule('.link .lab'), /font: 600 var\(--fs-xs\)/);
+  });
+});
