@@ -110,6 +110,14 @@ describe('the routes', () => {
     assert.deepEqual(all.filter((s) => !Object.hasOwn(KO, s)), [], 'every word of the tables has Korean (is it marked with N_?)');
   });
 
+  it('says nothing that is no longer so: there is sound, a WebRTC data channel and a wake button', () => {
+    const stale = sentences().filter((s) => /no sound yet|Sound and waking are not done|WebRTC is planned|change to WebRTC later|TLS and WebRTC are not there|button planned|the button on the screen does not yet/i.test(s));
+    assert.deepEqual(stale, []);
+    const bridge = PATHS.find((p) => p.id === 'bridge')!;
+    assert.match(bridge.steps.stream.note, /WebRTC data channel \(UDP\)/);
+    assert.match(bridge.steps.stream.note, /not yet with a real PS5/, 'and it says what was not tried on a real console');
+  });
+
   it('shows a route in the language in use', () => {
     const lan = PATHS.find((p) => p.id === 'lan')!;
     assert.equal(t(lan.name), 'At home · same network');

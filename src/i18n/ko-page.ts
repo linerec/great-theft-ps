@@ -18,7 +18,6 @@ export const KO_PAGE: Record<string, string> = {
   'Full screen': '전체 화면',
   'Full screen (F)': '전체 화면 (F)',
   'Loading…': '불러오는 중…',
-  'Real PS5': '실제 PS5',
   'Show connection status (S)': '연결 상태 보기 (S)',
   'Click the screen to start controlling · Esc to stop': '화면을 클릭하면 조작이 시작됩니다 · Esc로 멈춤',
   'Connection status': '연결 상태',

@@ -148,7 +148,7 @@ function cta(): Cta {
   // "in use" for half a minute (measured on a real PS5).
   return {
     label: t('Connect'), kind: 'primary',
-    note: t('Shows the PS5 screen. Click the screen and the keyboard and mouse go to the PS5 (Esc lets go). There is no sound yet.'),
+    note: t('Shows the PS5 screen. Click the screen and the keyboard and mouse go to the PS5 (Esc lets go).'),
     run: connect,
   };
 }
@@ -434,7 +434,10 @@ function renderStage(): void {
     : c && presence ? `${t(presence.text)} · ${c.target.toUpperCase().replace('-', ' ')}`
     : '';
   $<HTMLElement>('heroNote').textContent = state === 'idle' ? cta().note : state === 'connecting' ? t('If it is in rest mode, waking it takes 10 to 20 seconds.') : '';
-  $<HTMLElement>('ps5Badge').textContent = S.link.name === 'core' ? 'gtp-core' : t('Real PS5');
+  // A badge only when it says something: that the stream goes through gtp-core. "Real PS5" on every page said nothing.
+  const badge = $<HTMLElement>('ps5Badge');
+  badge.hidden = S.link.name !== 'core';
+  badge.textContent = badge.hidden ? '' : 'gtp-core';
 }
 
 function render(): void {
