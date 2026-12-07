@@ -216,7 +216,10 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .overlay[data-state="connecting"] .hero-icon .spinner { display: block; }
 /* The last frame of the stream, blurred and darkened behind the box once it has ended (player-ui.ts); not while it connects. */
 .overlay { isolation: isolate; overflow: hidden; }
-.stage-backdrop { position: absolute; inset: -80px; z-index: -1; background: #05080c center / cover no-repeat; filter: blur(24px) brightness(.45) saturate(1.2); pointer-events: none; }
+/* The element keeps the overlay's own box (a phone's layout check measures it); the blurred picture is drawn larger by
+   its ::before, so the blur has no faded rim at the edges; the overlay (overflow: hidden) cuts it off. */
+.stage-backdrop { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.stage-backdrop::before { content: ""; position: absolute; inset: -80px; background: #05080c var(--shot, none) center / cover no-repeat; filter: blur(24px) brightness(.45) saturate(1.2); }
 .stage-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 8, 12, .25), rgba(5, 8, 12, .55)); }
 .overlay[data-state="connecting"] .stage-backdrop { display: none; }
 /* The stream is there: the box fades into the picture (ps5.ts sets data-leaving, then hides it). */

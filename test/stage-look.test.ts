@@ -186,7 +186,7 @@ describe('the last frame behind the box', () => {
   });
 
   it('lies blurred and darkened behind the box, and not while it connects', () => {
-    assert.match(rule('.stage-backdrop'), /filter: blur\(24px\) brightness\(\.45\) saturate\(1\.2\)/);
+    assert.match(rule('.stage-backdrop::before'), /filter: blur\(24px\) brightness\(\.45\) saturate\(1\.2\)/);
     assert.match(rule('.stage-backdrop'), /z-index: -1/);
     assert.match(css, /\.overlay \{ isolation: isolate;/, 'the box is its own stacking context, so z-index -1 is above its ground and under its words');
     assert.match(rule('.overlay[data-state="connecting"] .stage-backdrop'), /display: none/);

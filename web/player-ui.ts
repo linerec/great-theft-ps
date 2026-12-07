@@ -786,7 +786,7 @@ kept.width = snap.width;
 kept.height = snap.height;
 let keptAny = false;
 function showBackdrop(url: string): void {
-  backdrop.style.backgroundImage = `url("${url}")`;
+  backdrop.style.setProperty("--shot", `url("${url}")`);
   backdrop.hidden = false;
 }
 function snapFrame(): void {
