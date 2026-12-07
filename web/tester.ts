@@ -32,6 +32,7 @@ import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mou
 import { fallbackTextBox, padBusy, pictureFallback, rateConnection, Series, sessionActive, touchStatus } from './player-logic.ts';
 import { toast, toastOffer } from './ui.ts';
 import { decodeProfileLink, profileFromHash, profileLink } from './profile-link.ts';
+import { claimTitle, profileForTitle, type RunningTitle } from './game-profile.ts';
 
 const TICK = 0.004;
 type Mode = 'fps' | 'tps' | 'console';
@@ -1003,12 +1004,38 @@ $<HTMLButtonElement>('profileSave').addEventListener('click', () => {
   const name = profileName.value.trim();
   if (!name) return message(() => t('Type a name to save under (usually the game name).'), 'error');
   profile.game.name = name;
-  writeStore(STORE_PROFILES, { ...savedProfiles(), [name]: profile });
+  // Saved while the console runs a game: the profile is that game's, and is chosen by itself when it runs again.
+  const game = runningTitle;
+  if (game) profile.game.id = game.id;
+  writeStore(STORE_PROFILES, claimTitle(savedProfiles(), name, profile));
   applyProfile(profile);
   syncControls();
   renderProfilePick();
-  message(() => t('Saved as "{name}". It is kept in this browser.', { name }), 'ok');
+  if (game) message(() => t('Saved as "{name}" for {game}: it is used by itself whenever {game} is running. It is kept in this browser.', { name, game: game.name }), 'ok');
+  else message(() => t('Saved as "{name}". It is kept in this browser.', { name }), 'ok');
 });
+
+/** The game the console says it is running (ps5.ts asks it), or null while none is known. */
+let runningTitle: RunningTitle | null = null;
+/** The game the profile was last chosen for: a person who picks another profile while it runs is not overruled. */
+let titleChosenFor = '';
+/**
+ * The console `mac` runs `title` now (null: nothing, or not known). When that is a game the page has not seen running yet
+ * and a saved profile is for it, that profile is used, and a toast says so. Needs a real PS5 to confirm that the console
+ * says which game it runs while it is streaming (game-profile.ts).
+ */
+export function noteRunningTitle(mac: string, title: RunningTitle | null): void {
+  if (consoleMac && mac !== consoleMac) return;
+  runningTitle = title;
+  if (!title || mode !== 'console' || title.id === titleChosenFor) return;
+  titleChosenFor = title.id;
+  const saved = savedProfiles();
+  const name = profileForTitle(saved, title.id);
+  if (!name || profile.game.id === title.id) return;
+  useProfile(saved[name]!);
+  toast(t('Switched to the profile "{profile}" for {game}', { profile: name, game: title.name }), 'ok');
+  message(() => t('Switched to the profile "{profile}" for {game}', { profile: name, game: title.name }), 'ok');
+}
 $<HTMLButtonElement>('profileDelete').addEventListener('click', () => {
   const name = profileName.value.trim();
   const all = savedProfiles();
@@ -2298,6 +2325,53 @@ async function runE2e(): Promise<void> {
     profilePick.dispatchEvent(new Event('change'));
     check('a saved profile comes back with its changes', profile.layers[0]!.bindings.KeyG === 'tap:box' && profile.game.name === 'E2E game', profile.game.name);
     useProfile(defaultProfile());
+    // A profile per game (game-profile.ts): saved while a game runs, it is that game's, and comes back by itself when it runs again.
+    noteRunningTitle(consoleMac, { id: 'PPSA00002_00', name: 'Second E2E Game' });
+    check('a game with no saved profile changes nothing', profile.game.name === 'Default', profile.game.name);
+    profileName.value = 'E2E for a game';
+    $<HTMLButtonElement>('profileSave').click();
+    check('a profile saved while a game runs is that game\'s', savedProfiles()['E2E for a game']?.game.id === 'PPSA00002_00' && /Second E2E Game/.test($<HTMLElement>('profileMsg').textContent ?? ''), $<HTMLElement>('profileMsg').textContent ?? '');
+    useProfile(defaultProfile());
+    noteRunningTitle(consoleMac, { id: 'PPSA00003_00', name: 'Third' });
+    noteRunningTitle(consoleMac, { id: 'PPSA00002_00', name: 'Second E2E Game' });
+    check('when the game runs again its profile is used, and a toast says so', profile.game.name === 'E2E for a game' && [...document.querySelectorAll('#toasts .toast')].some((e) => /Second E2E Game/.test(e.textContent ?? '')), profile.game.name);
+    noteRunningTitle(consoleMac, null);
+    useProfile(defaultProfile());
+    // The share link (profile-link.ts) with this browser's CompressionStream.
+    const link = await profileLink(profile, location);
+    const back = await decodeProfileLink(profileFromHash(new URL(link).hash) ?? '');
+    check('a profile goes into a link, deflated, and comes back the same', link.startsWith(`${location.origin}${location.pathname}#profile=d.`) && back.ok && JSON.stringify(back.profile) === JSON.stringify(profile), `${link.length} characters`);
+    // Hold or toggle (press-mode.ts): a switch each for aiming and sprinting in the key settings.
+    const modeBoxes = $<HTMLElement>('keymap').querySelectorAll<HTMLInputElement>('.keymap-modes input');
+    modeBoxes[0]?.click();
+    await sleep(30);
+    const aimToggled = profile.layers.find((l) => l.name === 'aim')?.bindings.Mouse2;
+    $<HTMLElement>('keymap').querySelector<HTMLInputElement>('.keymap-modes input')?.click();
+    await sleep(30);
+    check('the key settings switch aiming between hold and toggle', modeBoxes.length === 2 && aimToggled === 'latch:l2' && profile.layers.find((l) => l.name === 'aim')?.bindings.Mouse2 === 'trigger:l2', `${modeBoxes.length} switches, ${aimToggled}`);
+    // The offer to measure a game that has no table (player-ui.ts), and putting it away.
+    const note = $<HTMLElement>('measureNote');
+    const offered = !note.hidden;
+    $<HTMLButtonElement>('measureNoteClose').click();
+    check('a profile with no measured table offers the measuring, and "Not now" puts it away', offered && note.hidden, `${offered} ${note.hidden}`);
+    localStorage.removeItem('gtp.measure.dismissed');
+    // The sensitivity from another game (mouse-feel.ts).
+    const sensBefore = profile.mouse.degPerCount;
+    $<HTMLSelectElement>('sensFrom').value = 'source';
+    $<HTMLSelectElement>('sensFrom').dispatchEvent(new Event('change'));
+    $<HTMLInputElement>('sensValue').value = '2';
+    $<HTMLInputElement>('sensDpi').value = '800';
+    $<HTMLButtonElement>('sensApply').click();
+    check('CS2 sensitivity 2 becomes 0.044 degrees per count, and the note says what it means', profile.mouse.degPerCount === 0.044 && /0\.0440/.test($<HTMLElement>('sensNote').textContent ?? ''), `${profile.mouse.degPerCount}: ${$<HTMLElement>('sensNote').textContent}`);
+    mouseFeel.set({ degPerCount: sensBefore });
+    // The key guide lights what is pressed.
+    const lit = (pad: string): boolean => !!$<HTMLElement>('keyGuideList').querySelector(`[data-pad="${pad}"]`)?.classList.contains('pm-lit');
+    engine.keyDown('Space');
+    await until(() => lit('cross'), 2000);
+    const crossLit = lit('cross');
+    engine.keyUp('Space');
+    await until(() => !lit('cross'), 2000);
+    check('the key guide lights a button while it is pressed, and not after', crossLit && !lit('cross'), `${crossLit}`);
     // Switching profiles lets go of everything, as it should. The checks that follow expect W and the left button held.
     engine.keyDown('KeyW');
     engine.mouseButton(0, true);

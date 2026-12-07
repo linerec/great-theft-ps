@@ -135,6 +135,15 @@ under it; the rest is hidden. Nothing is moved in the page (a class hides what d
 is the same control and works at once. Esc or the × empties the field and the pane that was open comes back; "Nothing
 found" when there is nothing. What is not searched: values (the options of a list, the numbers shown beside a slider).
 
+**A profile per game, chosen by itself** (`web/game-profile.ts`, 2026-12-07). A PS5 says which game it runs when it answers a
+search (`running-app-titleid`, `running-app-name`); `GET /api/discover` now passes both on (`titleId`, `title`). The page asks
+when it looks for the console, when a connection becomes ready, and every 30 seconds while it is (`ps5.ts`). A profile saved
+under a name while a game is known keeps the game's title id (`game.id`), and takes it from any other saved profile that had
+it (one profile per game, the latest). When a game is seen running that the page has not chosen for yet and a saved profile
+is for it, that profile is used and a toast says "Switched to the profile X for <game>"; a profile chosen by hand while the
+same game runs is left alone. Checked in the tests and in `npm run e2e` (the pretend console says it runs a game); **needs a
+real PS5 to confirm** that the console sends the headers at all, and that it still answers the search while it is streaming.
+
 **A profile as a link** (Settings → Profiles, "Copy share link"; `web/profile-link.ts`, 2026-12-07). The profile in use is put
 after the page's address as `#profile=…` (its JSON deflated with the browser's CompressionStream and written in base64url,
 or plain base64url where there is no CompressionStream) and copied; without a clipboard (an address without https) the link

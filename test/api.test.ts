@@ -191,6 +191,12 @@ describe('/api/ endpoints', () => {
     assert.equal((await call(bridge.port, 'GET', '/api/discover?host=not-an-ip')).status, 400);
   });
 
+  it('says which game a console is running, and nothing for one that runs none', async () => {
+    const { bridge } = await apiBridge({ hosts: [host({ runningAppTitleId: 'PPSA01234_00', runningAppName: 'Some Game' }), host({ hostId: 'FFEEDDCCBBAA', address: '192.168.1.51' })] });
+    const hosts = (await call(bridge.port, 'GET', '/api/discover')).json().hosts as Array<{ titleId: string; title: string }>;
+    assert.deepEqual(hosts.map((h) => [h.titleId, h.title]), [['PPSA01234_00', 'Some Game'], ['', '']]);
+  });
+
   it('forgets a registration', async () => {
     const { bridge, store } = await apiBridge();
     store.put(registered(), '192.168.1.50');

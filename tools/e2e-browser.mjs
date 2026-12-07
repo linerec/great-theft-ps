@@ -68,7 +68,7 @@ const bridge = await startBridge({
     },
     // The form sends only an address, so the bridge asks the network what is there first; answer like a PS5 would.
     discover: async () => ({
-      hosts: [{ address: '192.168.1.50', state: 'ready', statusCode: 200, hostId: '0123456789AB', hostName: 'E2E', hostType: 'PS5', isPs5: true, target: 'ps5-1' }],
+      hosts: [{ address: '192.168.1.50', state: 'ready', statusCode: 200, hostId: '0123456789AB', hostName: 'E2E', hostType: 'PS5', isPs5: true, target: 'ps5-1', runningAppTitleId: 'PPSA00001_00', runningAppName: 'E2E Game' }],
     }),
     register: async (o) => {
       registerCall = o;

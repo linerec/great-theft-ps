@@ -204,6 +204,8 @@ export const KO_PLAY: Record<string, string> = {
   'Using the profile "{name}".': '프로필 "{name}"을(를) 쓰는 중입니다.',
   'Link copied. Whoever opens it is asked whether to use this profile.': '링크를 복사했습니다. 여는 사람에게 이 프로필을 쓸지 묻습니다.',
   'Copy this link: {link}': '이 링크를 복사하세요: {link}',
+  'Saved as "{name}" for {game}: it is used by itself whenever {game} is running. It is kept in this browser.': '{game}용으로 "{name}"에 저장했습니다. {game}이(가) 실행 중이면 저절로 이 프로필을 씁니다. 이 브라우저에 보관됩니다.',
+  'Switched to the profile "{profile}" for {game}': '{game}에 맞춰 프로필 "{profile}"(으)로 바꿨습니다',
   'Calibration done: dead zone edge {edge}, max {rate}°/s, vertical ratio {ratio}, round shape, aim scale {aim}, table of {points} points': '보정 완료: 데드존 끝 {edge}, 최대 {rate}°/s, 세로 비율 {ratio}, 모양 원형, 조준 배율 {aim}, 표 {points}점',
   'Calibration done: dead zone edge {edge}, max {rate}°/s, vertical ratio {ratio}, per-axis shape, aim scale {aim}, table of {points} points': '보정 완료: 데드존 끝 {edge}, 최대 {rate}°/s, 세로 비율 {ratio}, 모양 축별, 조준 배율 {aim}, 표 {points}점',
 

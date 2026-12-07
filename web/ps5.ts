@@ -3,7 +3,8 @@
 // The PS5 page: which console, is it ready, the route to it, and the one button that moves things forward.
 // Talks to the bridge's /api/ only. Never sees a key: the bridge keeps them.
 
-import { getBridgeToken, setConsoleMac, stage, whyNoApi } from './tester.ts';
+import { getBridgeToken, noteRunningTitle, setConsoleMac, stage, whyNoApi } from './tester.ts';
+import { runningTitleOf } from './game-profile.ts';
 import { OVERLAY_FADE_MS, overlayMayFade, SessionTally, sessionSummary, type PlayedSession } from './stage-look.ts';
 import { closedWithError, CONNECTED_KEY, describeClosed, needsLogin, presenceShown, sessionActive, setupSteps, stepsView, type SetupStep, type StepState } from './player-logic.ts';
 import { parseHash } from './settings-logic.ts';
@@ -89,7 +90,23 @@ async function probe(c: ConsoleInfo): Promise<void> {
   const h = (r?.data.hosts as Array<{ state: string; id: string }> | undefined)?.find((x) => !x.id || x.id === c.mac) ?? (r?.data.hosts as Array<{ state: string }> | undefined)?.[0];
   S.presence[c.mac] = !h ? 'absent' : h.state === 'ready' ? 'ready' : 'standby';
   render();
+  if (h) noteRunningTitle(c.mac, runningTitleOf(h));
 }
+
+/**
+ * Which game the console is running, asked again while a game is on (every half minute): the page switches to the profile
+ * saved for it (tester.ts, game-profile.ts). The same direct question as probe, without touching what the card shows.
+ * Needs a real PS5 to confirm that it answers it during a stream.
+ */
+async function checkTitle(c: ConsoleInfo): Promise<void> {
+  const r = await api('GET', `/api/discover?host=${encodeURIComponent(c.host)}`).catch(() => null);
+  const h = (r?.data.hosts as Array<{ id: string }> | undefined)?.find((x) => !x.id || x.id === c.mac);
+  if (h) noteRunningTitle(c.mac, runningTitleOf(h));
+}
+setInterval(() => {
+  const c = selectedConsole();
+  if (c && S.link.state === 'ready' && !document.hidden) void checkTitle(c);
+}, 30_000);
 
 async function load(): Promise<void> {
   const r = await api('GET', '/api/consoles').catch(() => null);
@@ -576,6 +593,7 @@ $<HTMLButtonElement>('routeMore').addEventListener('click', () => {
 $<HTMLButtonElement>('routeClose').addEventListener('click', () => $<HTMLDialogElement>('routeDialog').close());
 document.addEventListener('gtp:link', (e) => {
   const d = (e as CustomEvent<{ state: string; detail: string; link: string }>).detail;
+  const was = S.link.state;
   if (d.state === 'connecting' && S.link.state !== 'connecting') Object.assign(fade, { connectingAt: performance.now(), frames: stage.frames });
   if (d.state === 'ready' && S.link.state !== 'ready') fade.readyAt = performance.now();
   if (d.state === 'connecting') {
@@ -593,6 +611,9 @@ document.addEventListener('gtp:link', (e) => {
     if (mac) S.presence[mac] = 'ready';
   }
   render();
+  // Connected: which game is on now (the console may have been woken, or the game changed since the page asked).
+  const c = selectedConsole();
+  if (c && d.state === 'ready' && was !== 'ready') void checkTitle(c);
 });
 document.addEventListener('gtp:stats', (e) => {
   const d = (e as CustomEvent<{ fps: number; hitchesTotal: number }>).detail;

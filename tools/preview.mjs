@@ -79,7 +79,7 @@ const bridge = await startBridge({
   devReload: new DevReload({ dirs: [path.join(root, 'web'), path.join(root, 'src')] }),
   api: {
     discover: async () => ({
-      hosts: state === 'absent' ? [] : [{ address: '192.168.1.20', state, statusCode: state === 'ready' ? 200 : 620, hostId: '0123456789AB', hostName: 'Living room PS5', hostType: 'PS5', isPs5: true, target: 'ps5-1' }],
+      hosts: state === 'absent' ? [] : [{ address: '192.168.1.20', state, statusCode: state === 'ready' ? 200 : 620, hostId: '0123456789AB', hostName: 'Living room PS5', hostType: 'PS5', isPs5: true, target: 'ps5-1', ...(state === 'ready' ? { runningAppTitleId: 'PPSA00001_00', runningAppName: 'Pretend Game' } : {}) }],
     }),
   },
   ...(research ? { research } : {}),

@@ -127,6 +127,10 @@ function publicHost(h: DiscoveredHost, registered: Set<string>): Record<string, 
     target: h.target,
     id: h.hostId?.toLowerCase() ?? '',
     registered: !!h.hostId && registered.has(h.hostId.toLowerCase()),
+    // The game it is running, as it says in its answer (empty in rest mode and on the home screen): the page picks the
+    // profile saved for that game (web/game-profile.ts).
+    titleId: h.runningAppTitleId ?? '',
+    title: h.runningAppName ?? '',
   };
 }
 
