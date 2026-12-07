@@ -34,6 +34,7 @@ import { controllerStateFromPad, createIdleControllerState, type ControllerState
 import { Ecdh } from './ecdh.ts';
 import { FeedbackSender } from './feedbacksender.ts';
 import { GKCrypt, GKCRYPT_BLOCK_SIZE } from './gkcrypt.ts';
+import { HapticsRumble } from './haptics-rumble.ts';
 import { encryptLaunchSpec, formatLaunchSpec, type LaunchCodec } from './launchspec.ts';
 import { PacketStats } from './packetstats.ts';
 import { isPs5Target, type KnownTarget, type RpCrypt } from './rpcrypt.ts';
@@ -151,6 +152,11 @@ export interface StreamConnectionOptions {
   onAudio?: (frame: Uint8Array | null) => void;
   /** The console set the pad's motors: strong (left) and weak (right), 0..255 each; 0 0 stops them. */
   onRumble?: (left: number, right: number) => void;
+  /**
+   * Tell the console the pad is a DualSense rather than a DUALSHOCK 4. Default: for a PS5, as chiaki-ng does. A PS5 game
+   * then sends its vibration as haptics (turned into rumble here, haptics-rumble.ts); to a DUALSHOCK 4 it sends none.
+   */
+  dualsense?: boolean;
   /** The stream ended after it had started (the console disconnected, or the transport closed). */
   onClosed?: (reason: string) => void;
   /** Progress lines. Never contains a key, the session id or the launch spec. */
@@ -180,6 +186,8 @@ export class StreamConnection {
   #packetStats = new PacketStats();
   #video: VideoReceiver;
   #audio: AudioReceiver;
+  /** A PS5 game's vibration (haptics frames) as rumble for the page. */
+  #hapticsRumble: HapticsRumble;
   #feedback: FeedbackSender | null = null;
   #controller: ControllerState = createIdleControllerState();
   #timers: Array<ReturnType<typeof setInterval>> = [];
@@ -208,6 +216,12 @@ export class StreamConnection {
       onIdrRequest: () => this.#send(2, { type: TAKION_PAYLOAD_TYPE.IDRREQUEST }, () => this.stats.idrRequest()),
       onFecFailure: (e) => this.stats.event('fec-failure', `frame ${e.frameIndex}${e.idrRequestSent ? ', key frame requested' : ''}`),
     });
+    this.#hapticsRumble = new HapticsRumble({
+      onRumble: (strong, weak) => {
+        this.stats.pad.strongest = Math.max(this.stats.pad.strongest, strong);
+        if (this.#state !== 'closed' || (strong === 0 && weak === 0)) this.#o.onRumble?.(strong, weak);
+      },
+    });
     this.#audio = new AudioReceiver({
       packetStats: this.#packetStats,
       onHeader: (h) => {
@@ -221,6 +235,10 @@ export class StreamConnection {
           this.stats.audio.bytes += frame.length;
         } else this.stats.audio.concealed++;
         this.#o.onAudio?.(frame);
+      },
+      onHaptics: (frame) => {
+        this.stats.pad.hapticsFrames++;
+        this.#hapticsRumble.push(frame);
       },
       log: (line) => this.#log(`audio: ${line}`),
     });
@@ -260,6 +278,7 @@ export class StreamConnection {
     if (this.#state === 'closed') return;
     this.#state = 'closed';
     this.#stopTimers();
+    this.#hapticsRumble.stop();
     this.#feedback?.stop();
     try {
       this.#o.transport.close();
@@ -466,7 +485,7 @@ export class StreamConnection {
     // The acknowledgement goes on channel 9; the controller and the audio header on channel 1, as in the reference.
     this.#send(9, { type: TAKION_PAYLOAD_TYPE.STREAMINFOACK });
     const ok =
-      this.#send(1, { type: TAKION_PAYLOAD_TYPE.CONTROLLERCONNECTION, controllerConnectionPayload: { connected: true, controllerType: CONTROLLER_TYPE.DUALSHOCK4 } }) &&
+      this.#send(1, { type: TAKION_PAYLOAD_TYPE.CONTROLLERCONNECTION, controllerConnectionPayload: { connected: true, controllerType: (this.#o.dualsense ?? isPs5Target(this.#o.target)) ? CONTROLLER_TYPE.DUALSENSE : CONTROLLER_TYPE.DUALSHOCK4 } }) &&
       this.#send(1, { type: TAKION_PAYLOAD_TYPE.STREAMINFO, streamInfoPayload: { resolution: [], audioHeader: MIC_AUDIO_HEADER, audioChannel: [] } });
     if (!ok) return this.#stageFailed(new StreamError('transport', 'Could not answer the stream info'));
     this.#stageDone();
@@ -483,7 +502,7 @@ export class StreamConnection {
       }
       this.#video.avPacket(packet);
     } else {
-      // Audio. The haptics channel (the controller's vibration) is dropped by the receiver.
+      // Audio, and the haptics channel (a DualSense's vibration), which the receiver tells apart.
       this.#audio.avPacket(packet);
     }
   }
@@ -574,6 +593,7 @@ export class StreamConnection {
     const wasStreaming = this.#state === 'streaming';
     this.#state = 'closed';
     this.#stopTimers();
+    this.#hapticsRumble.stop();
     this.#feedback?.stop();
     this.#stageFailed(e);
     try {

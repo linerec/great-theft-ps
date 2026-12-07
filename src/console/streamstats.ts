@@ -76,10 +76,10 @@ export class StreamStats {
   /** The sound: what the console announced, and how many Opus frames arrived or had to be given up as lost. */
   audio: { header: { channels: number; bits: number; rate: number; frameSize: number } | null; frames: number; concealed: number; bytes: number } = { header: null, frames: 0, concealed: 0, bytes: 0 };
   /**
-   * What the console sent for the controller: rumble messages (and the strongest motor value among them), and the
-   * DualSense's pad info and trigger effects, which are not used. Counted to see on a real console what a game sends.
+   * What the console sent for the controller: rumble messages, the DualSense's haptics frames (turned into rumble), the
+   * strongest motor value from either, and the DualSense's pad info and trigger effects, which are not used. Counted to see on a real console what a game sends.
    */
-  pad: { rumble: number; strongest: number; padInfo: number; triggerEffects: number } = { rumble: 0, strongest: 0, padInfo: 0, triggerEffects: 0 };
+  pad: { rumble: number; strongest: number; hapticsFrames: number; padInfo: number; triggerEffects: number } = { rumble: 0, strongest: 0, hapticsFrames: 0, padInfo: 0, triggerEffects: 0 };
   /** A gap between frames longer than this counts as a stutter. Default: 2.5 frame times at 60 fps; the stream connection sets it from the frame rate it asks for. */
   stutterThresholdMs = 42;
   /** Asked once per window for the longest event loop delay since the last call, in ms. Set by the owner of the stream. */

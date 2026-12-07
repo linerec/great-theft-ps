@@ -234,6 +234,20 @@ describe('packets it refuses', () => {
     assert.deepEqual(seqs, []);
   });
 
+  it('hands haptics frames to onHaptics once each, newer only, copies after their own frames, apart from the sound', () => {
+    const out: Array<number | null> = [];
+    const haptics: number[] = [];
+    const seqs: number[] = [];
+    const rx = new AudioReceiver({ onFrame: (f) => out.push(idOf(f)), onHaptics: (f) => haptics.push(idOf(f)!), packetStats: { pushSeq: (n) => void seqs.push(n) } });
+    rx.avPacket(packet(1, [1, 2], [], { isHaptics: true }));
+    rx.avPacket(packet(4, [4], [2, 3], { isHaptics: true })); // the copy of 2 is old, 3 came only as a copy
+    rx.avPacket(packet(3, [3], [], { isHaptics: true })); // late: 4 was handed out already
+    rx.avPacket(packet(5, [5], [], { isHaptics: true, codec: 9 })); // refused, as sound would be
+    assert.deepEqual(haptics, [1, 2, 4]);
+    assert.deepEqual(out, [], 'not played as sound');
+    assert.deepEqual(seqs, [], 'not counted for the congestion report (the reference gives its haptics receiver no stats)');
+  });
+
   it('counts every accepted packet once for the congestion report, with its first frame number', () => {
     const { rx, seqs } = receiver();
     rx.avPacket(packet(0, [0, 1]));

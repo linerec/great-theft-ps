@@ -14,8 +14,8 @@
 // decoder can conceal the gap instead of the sound stopping.
 //
 // Differences to the reference:
-//  - the packets of the haptics channel (the controller's vibration, sent the same way) are dropped, because nothing in
-//    this project plays them. The reference sends them to a second receiver of its own;
+//  - the packets of the haptics channel (the DualSense's vibration, sent the same way) go to `onHaptics` frame by frame,
+//    each once and only newer ones, as the reference's second receiver does for them (no jitter buffer, no gaps);
 //  - inside one packet the copies of older frames are taken BEFORE the packet's own frames (see avPacket). The reference
 //    takes its own frames first, so a frame missing just before them is given up before the copy of it is looked at.
 //
@@ -63,6 +63,8 @@ export interface AudioReceiverOptions {
   onHeader?: (header: AudioHeader) => void;
   /** The next Opus frame in order, or null when a frame is missing and the decoder should conceal it. */
   onFrame: (frame: Uint8Array | null) => void;
+  /** A haptics frame (16 bit stereo samples for a DualSense's motors), newer than any before it. Without it they are dropped. */
+  onHaptics?: (frame: Uint8Array) => void;
   log?: (line: string) => void;
 }
 
@@ -80,6 +82,9 @@ export class AudioReceiver {
   #started = false;
   /** Whether the frame numbers have definitely not wrapped yet (they start near 0). */
   #startup = true;
+  /** The newest haptics frame handed out (the reference's frame_index_prev of its haptics receiver). */
+  #hapticsPrev = 0;
+  #hapticsStartup = true;
 
   constructor(options: AudioReceiverOptions) {
     this.#o = options;
@@ -103,11 +108,13 @@ export class AudioReceiver {
     this.#startup = true;
     this.#slots.fill(null);
     this.#count = 0;
+    this.#hapticsPrev = 0;
+    this.#hapticsStartup = true;
   }
 
   /** chiaki_audio_receiver_av_packet(). */
   avPacket(packet: TakionAvPacket): void {
-    if (packet.isHaptics) return; // see the header: not played here
+    if (packet.isHaptics && !this.#o.onHaptics) return; // see the header
     const log = this.#o.log ?? (() => {});
     if (packet.codec !== AUDIO_CODEC) return log('Received an audio packet with an unknown codec');
     const sourceUnits = avAudioSourceUnitsCount(packet);
@@ -117,8 +124,9 @@ export class AudioReceiver {
     if (fecUnits + sourceUnits !== packet.unitsInFrameTotal) return log('Source units and FEC units do not add up to the units in an audio packet');
     if (packet.data.length !== unitSize * packet.unitsInFrameTotal) return log(`An audio packet has ${packet.data.length} bytes, not ${unitSize * packet.unitsInFrameTotal}`);
 
-    if (packet.frameIndex > 1 << 15) this.#startup = false;
     const unitAt = (i: number): Uint8Array => packet.data.subarray(unitSize * i, unitSize * (i + 1));
+    if (packet.isHaptics) return this.#haptics(packet, sourceUnits, fecUnits, unitAt);
+    if (packet.frameIndex > 1 << 15) this.#startup = false;
     // The copies are the OLDER frames, so they go in first, then the packet's own frames: in the order of the frame
     // numbers. (The reference takes its own frames first. By the time the copies come, a gap just before them has been
     // given up already, and the copy is too late: the copies would never make anything good.)
@@ -128,6 +136,23 @@ export class AudioReceiver {
     }
     for (let i = 0; i < sourceUnits; i++) this.#frame((packet.frameIndex + i) & 0xffff, unitAt(i));
     this.#o.packetStats?.pushSeq(packet.frameIndex);
+  }
+
+  /** The reference's haptics receiver: its own frames, then the copies; a frame is handed out only if it is newer than the last. */
+  #haptics(packet: TakionAvPacket, sourceUnits: number, fecUnits: number, unitAt: (i: number) => Uint8Array): void {
+    if (packet.frameIndex > 1 << 15) this.#hapticsStartup = false;
+    for (let i = 0; i < sourceUnits + fecUnits; i++) {
+      let frameIndex: number;
+      if (i < sourceUnits) frameIndex = (packet.frameIndex + i) & 0xffff;
+      else {
+        const f = i - sourceUnits;
+        if (this.#hapticsStartup && packet.frameIndex + f < fecUnits + 1) continue;
+        frameIndex = (packet.frameIndex - fecUnits + f) & 0xffff;
+      }
+      if (!seqNum16Gt(frameIndex, this.#hapticsPrev)) continue;
+      this.#hapticsPrev = frameIndex;
+      this.#o.onHaptics!(Uint8Array.from(unitAt(i)));
+    }
   }
 
   /** chiaki_audio_receiver_frame(): keep the frame, then hand out every frame that is next in line. */

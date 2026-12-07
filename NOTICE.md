@@ -38,7 +38,8 @@ with an additional permission concerning OpenSSL. That is why this project is AG
 | `src/console/frameprocessor.ts` | `lib/src/frameprocessor.c` |
 | `src/console/packetstats.ts` | `lib/src/packetstats.c` |
 | `src/console/videoreceiver.ts` | `lib/src/videoreceiver.c` |
-| `src/console/audioreceiver.ts` | `lib/src/audioreceiver.c`, `lib/src/audio.c` (the audio header); the dispatch is `stream_connection_takion_av()` in `lib/src/streamconnection.c`. Differs on purpose: haptics packets are dropped, and the copies in a packet are taken before its own frames (see the header of the file) |
+| `src/console/audioreceiver.ts` | `lib/src/audioreceiver.c`, `lib/src/audio.c` (the audio header); the dispatch is `stream_connection_takion_av()` in `lib/src/streamconnection.c`. Haptics frames go to a callback as the reference's second receiver hands them out. Differs on purpose: the copies in a packet are taken before its own frames (see the header of the file) |
+| `src/console/haptics-rumble.ts` | `gui/src/streamsession.cpp` (`PushHapticsFrame`, `ConnectRumbleHaptics`) and `gui/src/controllermanager.cpp` (`SetHapticRumble`): a DualSense's haptics turned into rumble. Differs: a 30 ms window closed by the frames instead of a timer, and a stop after 100 ms without frames |
 | tests and vectors: `test/regist.test.ts`, `test/gkcrypt.test.ts`, `test/seqnum.test.ts`, `test/reorderqueue.test.ts`, `test/takion.test.ts`, `test/takion.fixture.ts`, `test/bitstream.test.ts`, `test/fec.test.ts`, `test/fec.test-vectors.ts` | `test/rpcrypt.c`, `test/regist.c`, `test/gkcrypt.c`, `test/keystate.c`, `test/seqnum.c`, `test/reorderqueue.c`, `test/takion.c`, `test/takion_av_packet_parse_real_video.inl`, `test/bitstream.c`, `test/fec.c`, `test/fec_test_cases.inl` |
 | `src/engine/types.ts` (button bit positions, gyro limit) | `lib/include/chiaki/controller.h`, `lib/src/feedback.c` |
 

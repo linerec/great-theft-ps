@@ -151,7 +151,7 @@ try {
     const t = s.stream.totals;
     console.log(`bridge side: ${t.frames} frames, ${t.keyFrames} key, lost ${t.framesLost}, FEC rebuilt ${t.fecRecovered}, corrupt reports ${t.corruptReports}, longest gap ${t.maxFrameGapMs} ms`);
     const pad = s.stream.pad;
-    if (pad) console.log(`from the console for the pad: ${pad.rumble} rumble messages (strongest motor ${pad.strongest} of 255), ${pad.padInfo} pad info, ${pad.triggerEffects} trigger effects`);
+    if (pad) console.log(`from the console for the pad: ${pad.rumble} rumble messages, ${pad.hapticsFrames} haptics frames (strongest motor ${pad.strongest} of 255), ${pad.padInfo} pad info, ${pad.triggerEffects} trigger effects`);
     console.log(`set-up times (ms): ${Object.entries(s.stream.stages).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   }
   if (s.lastError) console.log(`link: ${s.lastError}`);

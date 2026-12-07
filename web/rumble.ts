@@ -11,9 +11,10 @@
 //    has one motor and no strength: short pulses, longer for a stronger rumble, never more often than every 120 ms, so
 //    a game that rumbles all the time does not buzz the phone without a pause.
 //
-// STATUS: tested with stand-ins (test/rumble.test.ts). The console is told the pad is a DUALSHOCK 4
-// (streamconnection.ts, CONTROLLERCONNECTION); whether a PS5 sends rumble for it at all has not been seen yet: in a
-// first try with a PS5 game (walking, melee, jumping, aiming) the console sent pad info but no rumble message.
+// STATUS: seen on a real PS5 (2026-12-07): told the pad was a DUALSHOCK 4, a PS5 game sent no rumble at all. Told it is
+// a DualSense (as chiaki-ng does), it sends haptics, which the bridge turns into rumble (src/console/haptics-rumble.ts):
+// walking and melee in a PS5 game gave 21 rumble messages here, strongest 27 of 255. How it feels on a pad or a phone
+// has not been tried.
 
 export interface ActuatorLike {
   playEffect(type: 'dual-rumble', params: { startDelay: number; duration: number; strongMagnitude: number; weakMagnitude: number }): Promise<unknown>;

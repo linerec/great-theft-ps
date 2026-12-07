@@ -155,7 +155,7 @@ describe('stream connection: set-up against a simulated console', () => {
       fake.events.onRumble!(0, 0);
       fake.events.onPadData!('triggerEffects');
       assert.deepEqual(got, [[30, 200], [0, 0]]);
-      assert.deepEqual(c.stats.snapshot(0).pad, { rumble: 2, strongest: 200, padInfo: 0, triggerEffects: 1 });
+      assert.deepEqual(c.stats.snapshot(0).pad, { rumble: 2, strongest: 200, hapticsFrames: 0, padInfo: 0, triggerEffects: 1 });
     } finally {
       c.stop();
     }
@@ -186,7 +186,8 @@ describe('stream connection: set-up against a simulated console', () => {
       assert.deepEqual(types(fake, 9), [TAKION_PAYLOAD_TYPE.STREAMINFOACK]);
       const ch1 = fake.messages.filter((m) => m.channel === 1).map((m) => m.msg);
       assert.equal(ch1[0]!.type, TAKION_PAYLOAD_TYPE.BIG);
-      assert.deepEqual(ch1[1]!.controllerConnectionPayload, { connected: true, controllerType: CONTROLLER_TYPE.DUALSHOCK4 });
+      // A PS5 is told the pad is a DualSense, as chiaki-ng does: only then does a PS5 game send its vibration.
+      assert.deepEqual(ch1[1]!.controllerConnectionPayload, { connected: true, controllerType: CONTROLLER_TYPE.DUALSENSE });
       assert.deepEqual([...ch1[2]!.streamInfoPayload!.audioHeader], [0x01, 0x10, 0x00, 0x00, 0xbb, 0x80, 0x00, 0x00, 0x01, 0xe0, 0x00, 0x00, 0x00, 0x01]);
       assert.deepEqual(c.profiles.map((p) => [p.width, p.height, p.header.length]), [[1280, 720, VIDEO_HEADER.length]]);
       await sleep(90);
@@ -420,6 +421,37 @@ describe('stream connection: the console\'s sound', () => {
       fake.sendAudio(5, [frame(5)], [frame(3), frame(4)]); // 3 and 4 were lost
       assert.deepEqual(out, [0, 1, 2, 3, 4, 5]);
       assert.equal(c.stats.snapshot().audio.concealed, 0);
+    } finally {
+      c.stop();
+    }
+  });
+
+  it('turns a PS5 game\'s haptics into rumble for the page, and stops it when the stream ends', async () => {
+    const fake = new FakeConsole();
+    const got: Array<[number, number]> = [];
+    const c = connection(fake, { onRumble: (l, r) => got.push([l, r]) });
+    await c.start();
+    // 30 stereo samples of 16 bits (10 ms at 3 kHz), every sample +-8000: strength 16000, the top 8 bits 62.
+    const loud = new Uint8Array(120);
+    const v = new DataView(loud.buffer);
+    for (let i = 0; i < 60; i++) v.setInt16(i * 2, i % 2 ? -8000 : 8000, true);
+    try {
+      for (const n of [1, 2, 3]) fake.sendAudio(n, [loud], [], { isHaptics: true });
+      assert.deepEqual(got, [[62, 62]]);
+      assert.equal(c.stats.snapshot(0).pad.hapticsFrames, 3);
+    } finally {
+      c.stop();
+    }
+    assert.deepEqual(got, [[62, 62], [0, 0]], 'the motors are stopped with the stream');
+  });
+
+  it('tells a console the pad is a DUALSHOCK 4 when asked to (dualsense: false)', async () => {
+    const fake = new FakeConsole();
+    const c = connection(fake, { dualsense: false });
+    await c.start();
+    try {
+      const ch1 = fake.messages.filter((m) => m.channel === 1).map((m) => m.msg);
+      assert.deepEqual(ch1[1]!.controllerConnectionPayload, { connected: true, controllerType: CONTROLLER_TYPE.DUALSHOCK4 });
     } finally {
       c.stop();
     }

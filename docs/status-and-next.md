@@ -576,10 +576,15 @@ the sound against the picture and the pad messages:
 - *Sound against the picture:* in every run the sound was held 4 to 14 ms longer than its target (target = picture
   pacing + decode + refresh - output latency + 10 ms, 39 to 116 ms as the pacing changed), 0 underruns, about 10
   pieces left out at the start. That is the page's own account; it was not heard or filmed (lip-sync by ear: not done).
-- *Rumble:* the console's pad channel works (a pad info message, data type 9, arrived), but walking, melee, jumping and
-  aiming sent **no rumble message** (0 at the bridge, 0 at the page). Still open: whether a PS5 game sends rumble to a
-  client that says it is a DUALSHOCK 4 at all (a PS5 game may only speak to a DualSense, whose haptics come as sound),
-  or only for stronger events (shooting, a crash). The bridge now counts what arrives (`StreamStats.pad`).
+- *Rumble:* told the pad was a DUALSHOCK 4, the PS5 game sent **no rumble message** while walking, melee, jumping and
+  aiming. chiaki-ng's source says why and what to do: it always tells a PS5 the pad is a DualSense
+  (`enable_dualsense` in `gui/src/streamsession.cpp`), the console then sends the DualSense's haptics as 16 bit stereo
+  samples in audio packets (first byte 0x02), and for an ordinary pad chiaki-ng turns them into rumble. Sony's own page
+  says only that a DUALSHOCK 4's vibration "might not be available". Now done the same way (`dualsense` in
+  `streamconnection.ts`, `src/console/haptics-rumble.ts`): on the real PS5 the console then sent trigger effects and
+  haptics (1655 frames in one run), and walking and melee reached the page as 21 rumble messages, strongest 27 of 255.
+  Seen once: the first connection as a DualSense found the PS5's control center open (not again after it was closed).
+  Not tried: how it feels on a pad or a phone, a PS4 (still told DUALSHOCK 4).
 - *Profile per game (`web/game-profile.ts`):* does not work on a PS5. With a game running, the console's discovery
   answer had no `running-app-titleid` or `running-app-name` (only host id, name, type, request port, system version,
   protocol version), so the page never learns the game. A PS4 may still send them (not tried).
