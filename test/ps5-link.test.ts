@@ -712,7 +712,8 @@ describe('waking a console in rest mode before connecting', () => {
     const r = rig({ store: wakeStore(), wakeDeps: c.deps, wakeOptions: { timeoutMs: 6000, pollMs: 1000, resendMs: 2000, settleMs: 0 } });
     const out = await run(r.link);
     await r.link.stop();
-    assert.match(out.error?.message ?? '', /^Living room did not wake up after 6 s\. Check that "Enable Turning On PS5 from Network" is on/);
+    // What to change on the console, where it is: both settings are needed for a wake over the network.
+    assert.match(out.error?.message ?? '', /^Living room did not wake up after 6 s\. On the PS5, go to Settings → System → Power Saving → Features Available in Rest Mode and turn on "Stay Connected to the Internet" and "Enable Turning On PS5 from Network"\./);
     assert.ok(c.sent.length >= 3, `a lost datagram is sent again (${c.sent.length} sent)`);
     assert.equal(r.asked.length, 0, 'no session is asked for from a console that did not wake');
   });
@@ -947,7 +948,7 @@ describe('the same situations in Korean', () => {
 
     const never = scripted(['standby']);
     const gaveUp = await ko(rig({ store: wakeStore(), wakeDeps: never.deps, wakeOptions: { timeoutMs: 6000, pollMs: 1000, resendMs: 2000, settleMs: 0 } }));
-    assert.equal(whole(gaveUp.error!.message), 'Living room 콘솔이 6초가 지나도 깨어나지 않았습니다. PS5의 설정 > 시스템 > 절전 > 대기 모드에서 사용할 수 있는 기능에서 "네트워크에서 PS5 켜기 활성화"가 켜져 있는지, 같은 집 네트워크인지 확인하세요.');
+    assert.equal(whole(gaveUp.error!.message), 'Living room 콘솔이 6초가 지나도 깨어나지 않았습니다. PS5에서 설정 → 시스템 → 절전 → 대기 모드에서 사용할 수 있는 기능으로 가서 "인터넷에 연결된 상태 유지"와 "네트워크에서 PS5 켜기 활성화"를 켜세요. 브리지 컴퓨터가 PS5와 같은 네트워크에 있는지도 확인하세요.');
 
     const noKey = await ko(rig({ wakeDeps: scripted(['standby']).deps })); // the default test key is not a hexadecimal number
     assert.match(whole(noKey.error!.message), /^Living room 콘솔을 깨우지 못했습니다\. /);

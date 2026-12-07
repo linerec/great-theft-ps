@@ -405,7 +405,7 @@ export class Ps5Link implements ConsoleLink {
       if (this.#stopped || woken.result === 'cancelled') return;
       if (woken.result === 'error') return fail(translate(lang, 'Could not wake {name}. {detail}', { name, detail: woken.message }));
       if (woken.result === 'timeout') {
-        return fail(translate(lang, '{name} did not wake up after {seconds} s. Check that "Enable Turning On PS5 from Network" is on (PS5 Settings > System > Power Saving > Features Available in Rest Mode) and that you are on the same home network.', { name, seconds: woken.seconds }));
+        return fail(translate(lang, '{name} did not wake up after {seconds} s. On the PS5, go to Settings → System → Power Saving → Features Available in Rest Mode and turn on "Stay Connected to the Internet" and "Enable Turning On PS5 from Network". Also check that the computer with the bridge is on the same network as the PS5.', { name, seconds: woken.seconds }));
       }
       if (woken.result === 'woke') {
         stats.event('wake', `woke after ${woken.seconds} s`);

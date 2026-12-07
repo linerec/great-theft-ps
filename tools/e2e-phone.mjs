@@ -172,6 +172,11 @@ try {
       await page(`document.querySelector('[role=tab][aria-controls=${tab}]').click()`);
       await fits(`the PS5 card, ${tab}`);
     }
+    // A stream that ended with a long reason (what to change on the PS5 so that it wakes): the button stays on the picture,
+    // and the whole reason is in the card.
+    const reason = 'Living room PS5 did not wake up after 60 s. On the PS5, go to Settings → System → Power Saving → Features Available in Rest Mode and turn on "Stay Connected to the Internet" and "Enable Turning On PS5 from Network". Also check that the computer with the bridge is on the same network as the PS5.';
+    const ended = await page(`(() => { document.dispatchEvent(new CustomEvent('gtp:link', { detail: { state: 'closed', detail: ${JSON.stringify(reason)}, link: 'ps5' } })); const b = document.getElementById('ps5Cta2').getBoundingClientRect(), s = document.getElementById('ps5Stage').getBoundingClientRect(), m = document.getElementById('ps5Msg'); return { inside: b.top >= s.top && b.bottom <= s.bottom, card: !m.hidden && m.textContent === ${JSON.stringify(reason)} }; })()`);
+    say(ended.inside && ended.card, `${at}: after a long reason for the end, the button is still on the picture and the reason is whole in the card`, JSON.stringify(ended));
 
     await click('ps5Cta2');
     say(await until(`!document.getElementById('hud').hidden`, 10000), `${at}: connected, the bar is up`);

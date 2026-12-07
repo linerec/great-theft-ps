@@ -347,10 +347,13 @@ function renderCta(): void {
   b.hidden = !streaming;
   $<HTMLElement>('ps5CtaNote').hidden = !streaming;
   $<HTMLElement>('ps5CtaNote').textContent = c.note;
+  // Why the last stream ended, when it was something wrong, stays in the card too: the hero over the picture has a few
+  // lines on a phone, and what to change on the PS5 to let it wake (the bridge says where the settings are) is longer.
+  const failure = closedWithError(S.link.state, S.link.detail) ? describeClosed(S.link.detail) : '';
   const m = $<HTMLElement>('ps5Msg');
-  m.textContent = S.message;
-  m.dataset.kind = S.messageKind;
-  m.hidden = !S.message;
+  m.textContent = S.message || failure;
+  m.dataset.kind = S.message ? S.messageKind : 'err';
+  m.hidden = !(S.message || failure);
 }
 
 /** One route as nodes joined by links. `step` decides what the links say and how they are coloured. */

@@ -769,6 +769,12 @@ body.stage-full .player .key-guide { order: 0; border-top: 0; border-bottom: 1px
   .hero h2 { font-size: 1.15rem; margin-top: 0; } .btn.big { min-width: 0; padding: 10px 24px; font-size: .95rem; } .overlay { padding: 10px; }
 }
 @media (max-height: 560px) { .hero-note, .hero-meta { display: none; } }
+/* A long reason (what to change on the PS5 so that it wakes) pushed the Reconnect button off a small picture: two lines
+   and no icon here, all of it in the card under the picture (#ps5Msg). */
+@media (pointer: coarse), (max-height: 560px), (max-width: 560px) {
+  .overlay[data-state="closed"] .hero-icon { display: none; }
+  .overlay[data-state="closed"] .hero-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+}
 @media (max-height: 360px) { .hero-icon { display: none; } } /* 568 x 320: a picture 167 px tall holds the name and the button, not the icon too */
 /* Where the menu is the bar at the bottom (67 px, and the home bar under it), the picture and the main button on it stay
    above the bar: the page's header (56), the space over the card (22), the bar and a little air. (:where keeps these as weak

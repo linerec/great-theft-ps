@@ -19,8 +19,8 @@ export const KO_BRIDGE: Record<string, string> = {
   'Waking {name} up ({seconds} s)': '{name} 콘솔을 깨우는 중입니다 ({seconds}초)',
   '{name} is starting up ({seconds} s)': '{name} 콘솔이 켜지는 중입니다 ({seconds}초)',
   'Could not wake {name}. {detail}': '{name} 콘솔을 깨우지 못했습니다. {detail}',
-  '{name} did not wake up after {seconds} s. Check that "Enable Turning On PS5 from Network" is on (PS5 Settings > System > Power Saving > Features Available in Rest Mode) and that you are on the same home network.':
-    '{name} 콘솔이 {seconds}초가 지나도 깨어나지 않았습니다. PS5의 설정 > 시스템 > 절전 > 대기 모드에서 사용할 수 있는 기능에서 "네트워크에서 PS5 켜기 활성화"가 켜져 있는지, 같은 집 네트워크인지 확인하세요.',
+  '{name} did not wake up after {seconds} s. On the PS5, go to Settings → System → Power Saving → Features Available in Rest Mode and turn on "Stay Connected to the Internet" and "Enable Turning On PS5 from Network". Also check that the computer with the bridge is on the same network as the PS5.':
+    '{name} 콘솔이 {seconds}초가 지나도 깨어나지 않았습니다. PS5에서 설정 → 시스템 → 절전 → 대기 모드에서 사용할 수 있는 기능으로 가서 "인터넷에 연결된 상태 유지"와 "네트워크에서 PS5 켜기 활성화"를 켜세요. 브리지 컴퓨터가 PS5와 같은 네트워크에 있는지도 확인하세요.',
   '{name} is on ({seconds} s). Connecting': '{name} 콘솔이 켜졌습니다 ({seconds}초). 연결합니다',
 
   // The session
