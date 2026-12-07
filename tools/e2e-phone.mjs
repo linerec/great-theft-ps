@@ -197,8 +197,10 @@ try {
     say(ended.inside && ended.card, `${at}: after a long reason for the end, the button is still on the picture and the reason is whole in the card`, JSON.stringify(ended));
 
     await click('ps5Cta2');
-    say(await until(`!document.getElementById('hud').hidden`, 10000), `${at}: connected, the bar is up`);
+    // The box over the picture stays until the first frame is shown (or 3 s), and the bar is out of sight until it has
+    // gone (app.css): the pretend console may send its first frame only when poked.
     await poke();
+    say(await until(`!document.getElementById('hud').hidden && document.getElementById('ps5Overlay').hidden`, 10000), `${at}: connected, the box over the picture has gone and the bar is up`);
     await fits('connected, with the bar over the picture');
     say(await onPicture('#hudBar .hb'), `${at}: all eight buttons of the bar are on the picture`);
     await click('hudMore');
@@ -206,9 +208,10 @@ try {
     say(await onPicture('#hudMoreMenu .hm'), `${at}: all four items of "More" are on the picture`);
     await click('hudMore');
     await click('hudStats');
-    await sleep(300); // the panel fades in
+    // The panel rises in (150 ms); on a busy machine that can take longer than any fixed wait.
+    await until(`!document.getElementById('statsPanel').hidden && document.getElementById('statsPanel').getAnimations({ subtree: true }).every((a) => a.playState !== 'running')`, 3000);
     await fits('the status panel open');
-    const panel = await page(`(() => { const p = document.getElementById('statsPanel').getBoundingClientRect(), h = document.getElementById('hud').getBoundingClientRect(); return { height: Math.round(p.height), inside: p.top >= h.top - 1 && p.bottom <= h.bottom + 1 && p.left >= h.left - 1 && p.right <= h.right + 1, close: !!document.elementFromPoint(p.right - 30, p.top + 28)?.closest('[data-close="statsPanel"]') }; })()`);
+    const panel = await page(`(() => { const p = document.getElementById('statsPanel').getBoundingClientRect(), h = document.getElementById('hud').getBoundingClientRect(); return { height: Math.round(p.height), inside: p.top >= h.top - 1 && p.bottom <= h.bottom + 1 && p.left >= h.left - 1 && p.right <= h.right + 1, close: !!document.elementFromPoint(p.right - 30, p.top + 28)?.closest('[data-close="statsPanel"]'), on: (() => { const e = document.elementFromPoint(p.right - 30, p.top + 28); const n = (x) => x.tagName.toLowerCase() + (x.id ? '#' + x.id : '') + (typeof x.className === 'string' && x.className ? '.' + x.className.trim().split(/\\s+/).join('.') : ''); const out = []; for (let x = e; x && out.length < 4; x = x.parentElement) out.push(n(x)); return e ? out.join(' < ') : 'nothing'; })() }; })()`);
     say(panel.inside && panel.height >= 150 && panel.close, `${at}: an open panel has the picture's height to show itself in, and its close button can be reached`, JSON.stringify(panel));
     await click('hudStats');
     await click('hudDisconnect');
