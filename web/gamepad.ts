@@ -22,7 +22,7 @@ export interface PadSample {
   /** 0..255 */
   l2: number;
   r2: number;
-  /** -1..1, down positive; already past the dead zone. */
+  /** -1..1, down positive; as the controller reads it, only a resting stick's noise taken out (see stick). */
   leftX: number;
   leftY: number;
   rightX: number;
@@ -49,20 +49,30 @@ const BUTTON_OF: ReadonlyArray<readonly [number, number]> = [
   [16, BUTTON.ps], [17, BUTTON.touchpad],
 ];
 
-/** A stick's dead zone is round, and what is left of the travel is stretched to the whole range, so there is no jump at its edge. */
-export function stick(x: number, y: number, deadzone: number): { x: number; y: number } {
+/**
+ * The stick goes to the console as the controller reads it. The game applies its own dead zone and response curve to what
+ * it gets, as it does with a pad plugged into the console; a dead zone here as well was a second one in front of the
+ * game's (a 10 % zone that also stretched the rest made a 10 % game ignore the first 19 % of the travel). Only a resting
+ * stick's noise is taken out (`floor`, round), without stretching, so that a stick lying still does not take the camera
+ * from the mouse; the official app and chiaki-ng also send the raw value. A reading outside the circle a stick can reach
+ * (some pads report the corners as (1, 1)) is brought back to its rim, in the same direction.
+ */
+export function stick(x: number, y: number, floor: number): { x: number; y: number } {
   const m = Math.hypot(x, y);
-  if (!(m > deadzone)) return { x: 0, y: 0 };
-  const scaled = Math.min(1, (m - deadzone) / (1 - deadzone));
-  return { x: (x / m) * scaled, y: (y / m) * scaled };
+  if (!(m > floor)) return { x: 0, y: 0 };
+  const k = m > 1 ? 1 / m : 1;
+  return { x: x * k, y: y * k };
 }
+
+/** Below this a stick is taken to be resting (the noise of a DualSense lying on the desk is about 0.01 to 0.02). */
+export const STICK_NOISE = 0.03;
 
 const TRIGGER_ON = 6; // out of 255: a resting trigger that reads a little above zero is not a press
 
 const finite = (n: number | undefined): number => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 
 /** One controller's state as a pad sample, or null for a controller this does not know the layout of. */
-export function samplePad(g: GamepadLike, deadzone = 0.1): PadSample | null {
+export function samplePad(g: GamepadLike, floor = STICK_NOISE): PadSample | null {
   // Only the standard layout is understood. A browser that does not give one (some Firefox builds on some systems) shows an empty mapping.
   if (g.mapping !== 'standard' && g.buttons.length < 16) return null;
   let buttons = 0;
@@ -75,8 +85,8 @@ export function samplePad(g: GamepadLike, deadzone = 0.1): PadSample | null {
   };
   const l2 = trigger(6);
   const r2 = trigger(7);
-  const left = stick(finite(g.axes[0]), finite(g.axes[1]), deadzone);
-  const right = stick(finite(g.axes[2]), finite(g.axes[3]), deadzone);
+  const left = stick(finite(g.axes[0]), finite(g.axes[1]), floor);
+  const right = stick(finite(g.axes[2]), finite(g.axes[3]), floor);
   const active = buttons !== 0 || l2 > 0 || r2 > 0 || left.x !== 0 || left.y !== 0 || right.x !== 0 || right.y !== 0;
   return { buttons, l2, r2, leftX: left.x, leftY: left.y, rightX: right.x, rightY: right.y, active };
 }
@@ -111,7 +121,8 @@ export function padName(id: string): string {
 
 /** Reads the first controller that is there, every time it is asked (once per frame). */
 export class GamepadInput {
-  deadzone = 0.1;
+  /** A resting stick's noise floor (see stick). */
+  floor = STICK_NOISE;
   /** Called when a controller shows up or goes away, with its short name or null. */
   onChange: (name: string | null) => void = () => {};
   #name: string | null = null;
@@ -136,6 +147,6 @@ export class GamepadInput {
       this.#name = name;
       this.onChange(name);
     }
-    return found ? samplePad(found, this.deadzone) : null;
+    return found ? samplePad(found, this.floor) : null;
   }
 }

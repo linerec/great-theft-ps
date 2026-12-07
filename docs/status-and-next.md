@@ -278,7 +278,7 @@ Built and tested here (unit tests and a real browser against the simulator, 1060
   can set it for the others through `POST /api/consoles/profile`), and who has not chosen plays as the first. The
   account ids stay on the server: the page sees a short hash and the last four digits. **Tested against stubs only:**
   not yet seen on the real PS5 that two registrations of one console work side by side.
-- **A real controller** (`web/gamepad.ts`): standard layout, analog triggers, round dead zone; joins keyboard and mouse.
+- **A real controller** (`web/gamepad.ts`): standard layout, analog triggers, the sticks sent as read (only a 0.03 noise floor, no dead zone of its own in front of the game's; 2026-12-07); joins keyboard and mouse.
 - **A server that keeps itself current** (`tools/supervise.mjs`, `deploy/compose.yaml`): a new commit on `main` is
   started on the side and taken only if it answers and nobody is playing; a commit that fails is not retried. Seen
   working against a local repository, including refusing a broken commit, and on the real server (it took a commit by

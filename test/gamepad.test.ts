@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { BUTTON, emptyPadState } from '../src/engine/types.ts';
 import { setLang } from '../src/i18n/index.ts';
-import { GamepadInput, mergeGamepad, padName, samplePad, stick, type GamepadLike } from '../web/gamepad.ts';
+import { GamepadInput, mergeGamepad, padName, samplePad, stick, STICK_NOISE, type GamepadLike } from '../web/gamepad.ts';
 
 /** A DualSense as a browser shows it: 18 buttons (17 is the touchpad), 4 axes, all at rest. */
 function dualsense(o: { down?: number[]; l2?: number; r2?: number; axes?: [number, number, number, number]; mapping?: string; id?: string } = {}): GamepadLike {
@@ -39,18 +39,27 @@ describe('a controller as the console\'s pad', () => {
     assert.equal(samplePad(digital)!.r2, 255);
   });
 
-  it('has a round dead zone whose edge does not jump, and reaches full travel at the end', () => {
-    assert.deepEqual(stick(0.05, 0.05, 0.1), { x: 0, y: 0 });
-    const justOut = stick(0.1001, 0, 0.1);
-    assert.ok(justOut.x > 0 && justOut.x < 0.001, `no jump at the edge: ${justOut.x}`);
-    const half = stick(0.55, 0, 0.1);
-    assert.ok(Math.abs(half.x - 0.5) < 1e-9, 'half of the travel past the zone is half');
-    const full = stick(1, 0, 0.1);
-    assert.equal(full.x, 1);
-    const diagonal = stick(0.8, 0.8, 0.1);
-    assert.ok(Math.hypot(diagonal.x, diagonal.y) <= 1 + 1e-9, 'a corner never goes past 1');
-    assert.ok(Math.abs(diagonal.x - diagonal.y) < 1e-12, 'the direction is kept');
-    assert.ok(Math.abs(stick(-0.6, 0, 0.1).x + 0.5 / 0.9) < 1e-12, 'the other direction is the mirror image');
+  it('sends the stick as it is, so that the game\'s own dead zone is the only one', () => {
+    // A 10 % dead zone that stretched the rest made a game with its own 10 % zone ignore 19 % of the travel: 0.19 came out as 0.1.
+    assert.deepEqual(stick(0.19, 0, STICK_NOISE), { x: 0.19, y: 0 }, 'no second dead zone, no stretching');
+    assert.deepEqual(stick(0.05, -0.5, STICK_NOISE), { x: 0.05, y: -0.5 });
+    assert.equal(stick(1, 0, STICK_NOISE).x, 1, 'full travel is full');
+    assert.equal(samplePad(dualsense({ axes: [0, 0, 0.12, 0] }))!.rightX, 0.12, 'by default too');
+  });
+
+  it('only takes out a resting stick\'s noise, round', () => {
+    assert.ok(STICK_NOISE > 0 && STICK_NOISE <= 0.05, 'a noise floor, not a dead zone');
+    assert.deepEqual(stick(0.02, 0.02, STICK_NOISE), { x: 0, y: 0 });
+    assert.equal(samplePad(dualsense({ axes: [0.02, -0.015, 0.01, 0.02] }))!.active, false, 'a pad lying on the desk does not take the sticks');
+    const just = stick(0.031, 0, STICK_NOISE);
+    assert.equal(just.x, 0.031, 'just above the floor it is the value itself');
+  });
+
+  it('brings a reading outside the circle back to its rim, in the same direction', () => {
+    const diagonal = stick(1, 1, STICK_NOISE);
+    assert.ok(Math.abs(Math.hypot(diagonal.x, diagonal.y) - 1) < 1e-12);
+    assert.ok(Math.abs(diagonal.x - diagonal.y) < 1e-12);
+    assert.ok(Math.abs(stick(-0.6, 0, STICK_NOISE).x + 0.6) < 1e-12, 'the other direction is the mirror image');
   });
 
   it('reads the sticks (down is positive, as in the pad state) and survives odd values', () => {
