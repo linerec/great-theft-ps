@@ -784,6 +784,14 @@
     <div id="usersInvite" class="invitebox" hidden></div>
   </dialog>
 
+  <!-- Once, after a person chose their password (web/invite.ts). -->
+  <dialog id="homeHintDialog" aria-labelledby="homeHintTitle">
+    <div class="dialog-head"><h2 id="homeHintTitle" data-i18n>Keep it on your home screen</h2></div>
+    <p id="homeHintSteps"></p>
+    <p class="muted small" data-i18n>The copy on the home screen may ask you to log in once more: on an iPhone it keeps its own login.</p>
+    <div class="row"><button id="homeHintOk" class="btn primary" type="button" data-i18n>Got it</button></div>
+  </dialog>
+
   <dialog id="studyReportDialog" class="wide" aria-labelledby="studyReportTitle">
     <div class="dialog-head"><h2 id="studyReportTitle" data-i18n>Mouse feel study: analysis</h2><span><button id="studyReportCopy" class="btn small" type="button" data-i18n>Copy</button> <button id="studyReportClose" class="btn ghost small" type="button" data-i18n>Close</button></span></div>
     <pre id="studyReportText" class="study-report"></pre>

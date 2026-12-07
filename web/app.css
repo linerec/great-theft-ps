@@ -927,3 +927,5 @@ html[data-lang-pending] body { visibility: hidden; }
 .more-limits { margin-top: 6px; font-size: .88rem; }
 .more-limits label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .more-limits input[type="number"] { width: 6em; }
+.invite-qr { margin: 12px 0 0; display: grid; justify-items: start; gap: 4px; }
+.invite-qr svg { border-radius: 8px; max-width: 100%; height: auto; }

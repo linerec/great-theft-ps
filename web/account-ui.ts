@@ -12,6 +12,7 @@
 import { N_, onLang, t, type Vars } from '../src/i18n/index.ts';
 import { formatClock, initialOf, sessionActive, timeLeft, warningsCrossed, warningText } from './player-logic.ts';
 import { dismissOnOutside, toast } from './ui.ts';
+import { HOME_HINT_KEY, homeDevice, homeScreenSteps, inviteUrl, renderInvite, wantHomeHint } from './invite.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -145,6 +146,12 @@ $<HTMLFormElement>('loginForm').addEventListener('submit', async (e) => {
       const r = await call('POST', '/api/accept-invite', { code: inviteCode, password });
       if (r.status !== 200) return say(r.data?.error === 'bad-password' ? N_('The password must be at least 8 characters.') : N_('This invitation link can no longer be used.'));
       history.replaceState(null, '', location.pathname + location.search);
+      // Once logged in, the page says how to keep it on the home screen (once; see invite.ts).
+      try {
+        localStorage.setItem(HOME_HINT_KEY, 'pending');
+      } catch {
+        /* a browser that keeps nothing: no hint */
+      }
     } else {
       const r = await call('POST', '/api/login', { name: $<HTMLInputElement>('loginName').value.trim(), password });
       if (r.status === 429) return say(N_('Too many attempts. Try again in {seconds} seconds.'), { seconds: r.data?.retryAfterSeconds ?? 30 });
@@ -344,6 +351,7 @@ function showMe(user: PublicUser, remainingSeconds: number | null): void {
     setInterval(() => void refreshRequests(), 60_000);
   }
   watchRequest();
+  maybeHomeHint();
 }
 
 // The bridge tells the page how much is left (see server.ts): the number it sends wins over what was counted down here.
@@ -382,19 +390,35 @@ let invited: { name: string; code: string } | null = null;
 
 function showInviteLink(name: string, code: string): void {
   invited = { name, code };
-  const url = `${location.origin}/#invite=${code}`;
   const box = $<HTMLElement>('usersInvite');
   box.hidden = false;
-  box.replaceChildren();
-  const p = document.createElement('p');
-  p.textContent = t('Send this link to {name}. It works once, within 48 hours, and opening it lets them choose their own password.', { name });
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.readOnly = true;
-  input.value = url;
-  input.addEventListener('focus', () => input.select());
-  const copy = button(t('Copy'), () => void navigator.clipboard?.writeText(url).then(() => (copy.textContent = t('Copied'))));
-  box.append(p, input, copy);
+  renderInvite(box, name, inviteUrl(location.origin, code), (label, onClick) => button(label, onClick));
+}
+
+// ---------------------------------------------------------------- once, after choosing a password: the home screen
+
+function paintHomeHint(): void {
+  $('homeHintSteps').textContent = homeScreenSteps(homeDevice(navigator.userAgent, navigator.maxTouchPoints ?? 0));
+}
+
+function maybeHomeHint(): void {
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(HOME_HINT_KEY);
+  } catch {
+    return;
+  }
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches === true || (navigator as { standalone?: boolean }).standalone === true;
+  if (!wantHomeHint(stored, standalone)) return;
+  try {
+    localStorage.setItem(HOME_HINT_KEY, 'shown');
+  } catch {
+    /* shown this once anyway */
+  }
+  paintHomeHint();
+  const dialog = $<HTMLDialogElement>('homeHintDialog');
+  $<HTMLButtonElement>('homeHintOk').addEventListener('click', () => dialog.close(), { once: true });
+  dialog.showModal();
 }
 
 /** A number field for minutes, empty for "none". */
@@ -565,6 +589,7 @@ onLang(() => {
   paintLogin();
   paintRole();
   paintTime();
+  if ($<HTMLDialogElement>('homeHintDialog').open) paintHomeHint();
   if (usersDialog.open) {
     void refreshUsers();
     if (invited) showInviteLink(invited.name, invited.code);

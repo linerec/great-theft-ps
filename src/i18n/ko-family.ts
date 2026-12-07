@@ -23,6 +23,18 @@ export const KO_FAMILY: Record<string, string> = {
   '+{minutes} min today': '오늘 +{minutes}분',
   'Dismiss': '넘기기',
 
+  // The invitation, and the home screen afterwards (web/invite.ts)
+  'Share…': '공유…',
+  'Great Theft P.S invitation': 'Great Theft P.S 초대',
+  'Open this to choose your password, {name}.': '{name} 님, 이 링크를 열어 비밀번호를 정하세요.',
+  'Or scan this with the phone\'s camera.': '또는 휴대폰 카메라로 이 코드를 찍으세요.',
+  'Keep it on your home screen': '홈 화면에 두기',
+  'In Safari, tap Share (the square with the arrow), then Add to Home Screen.': 'Safari에서 공유(화살표가 있는 네모)를 누르고 "홈 화면에 추가"를 고르세요.',
+  'In Chrome, open the menu (⋮), then Add to Home screen or Install app.': 'Chrome에서 메뉴(⋮)를 열고 "홈 화면에 추가" 또는 "앱 설치"를 고르세요.',
+  'In your browser\'s menu, choose Install or Add to Home screen, or keep a bookmark.': '브라우저 메뉴에서 "설치"나 "홈 화면에 추가"를 고르거나, 즐겨찾기에 넣어 두세요.',
+  'The copy on the home screen may ask you to log in once more: on an iPhone it keeps its own login.': '홈 화면의 앱은 한 번 더 로그인하라고 할 수 있습니다. iPhone에서는 로그인을 따로 보관하기 때문입니다.',
+  'Got it': '알겠습니다',
+
   // Weekend minutes and hours to play
   'Weekend and hours': '주말·시간대',
   'Weekend and hours (set)': '주말·시간대 (설정됨)',
