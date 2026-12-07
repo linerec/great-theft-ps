@@ -24,6 +24,11 @@ type BindingSet = Partial<Record<Activator, Action[]>>;
 interface CompiledLayer {
   layer: Layer;
   sets: Map<string, BindingSet>;
+  /**
+   * What the layer's own hold key latches ("t:l2" when the aim layer's right click is `latch:l2`): while that is on, the
+   * layer is on, as it would be while the key were held. Aiming as a toggle is aiming, and its lookScale must apply.
+   */
+  holdLatches: string[];
 }
 
 /** A key with a long or a double press: what the press turned out to be is only known as it goes on. */
@@ -189,7 +194,9 @@ export class MappingEngine {
         set[k.activator] = parsed;
         sets.set(k.code, set);
       }
-      return { layer, sets };
+      const holdLatches: string[] = [];
+      for (const a of (layer.holdKey !== null ? sets.get(layer.holdKey)?.regular : undefined) ?? []) if (a.kind === 'latch') holdLatches.push(outputId(a.out));
+      return { layer, sets, holdLatches };
     });
     this.#presses.clear();
     const g = p.inGame;
@@ -207,7 +214,10 @@ export class MappingEngine {
   #activeLayers(): CompiledLayer[] {
     return this.#layers.filter(
       (l, i) =>
-        i > 0 && ((l.layer.holdKey !== null && this.#isHeld(l.layer.holdKey)) || this.#latched.has(l.layer.name)),
+        i > 0 &&
+        ((l.layer.holdKey !== null && this.#isHeld(l.layer.holdKey)) ||
+          this.#latched.has(l.layer.name) ||
+          l.holdLatches.some((id) => this.#latchedOut.has(id))),
     );
   }
 

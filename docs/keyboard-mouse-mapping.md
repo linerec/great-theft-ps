@@ -67,6 +67,12 @@ On which kind of key press (a suffix on the key):
 | `KeyG@start` | the moment the key goes down, as a tap | fires whatever follows |
 | `KeyG@release` | when the key is let go, as a tap | |
 
+A layer whose own hold key is a `latch:` (the aim layer's right click as `latch:l2`) stays on while that latch is on, as it
+would while the key were held, so its `lookScale` applies while aiming by toggle too (before 2026-12-07 the layer went off
+when the key was let go). Settings → Keys has a switch each for aiming (L2) and sprinting (L3) as a toggle, which writes
+`latch:l2` / `latch:l3` on the keys that hold them (`web/press-mode.ts`); it is not shown where no key does the action
+plainly (GTA V sprints by tapping ✕).
+
 When a key has a `@long` or `@double` binding, its plain binding fires as a tap when the key is let go early (and, with
 `@double`, only after the double press time has passed). That is the cost described in point 2, and why the built-in
 layout does not use it.

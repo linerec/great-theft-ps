@@ -11,6 +11,7 @@
 
 import { bindingKey, parseActions, splitBindingKey, validateProfile, type Activator, type Profile } from '../src/engine/profile.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
+import { pressModeOf, setPressMode, type PressAction } from './press-mode.ts';
 
 type Style = 'plain' | 'tap' | 'hold' | 'latch' | 'turbo';
 
@@ -80,6 +81,11 @@ const STYLE_HELP: Record<Style, string> = {
   latch: N_('One press keeps the button down, the next one lets it go. (For example, to turn an aim you have to hold into a toggle.)'),
   turbo: N_('The button is pressed over and over, fast, while you hold the key. (For example, sprinting that needs button mashing.)'),
 };
+/** The hold-or-toggle switches at the top of the editor, with their words (sentences for t()). */
+const PRESS_SWITCHES: ReadonlyArray<readonly [PressAction, string]> = [
+  ['aim', N_('Aim (L2) as a toggle: press once to aim, again to stop')],
+  ['sprint', N_('Sprint (L3) as a toggle: press once to run, again to stop')],
+];
 /** A short word after the key in the layout summary, for the styles that are not a plain press. */
 const STYLE_MARK: Partial<Record<Style, string>> = {
   tap: N_('tap'),
@@ -414,6 +420,22 @@ export function mountKeymap(root: HTMLElement, host: KeymapHost): { refresh(): v
     const p = host.getProfile();
     const { rows: all, other } = rows(p);
     root.textContent = '';
+
+    // Hold or toggle, for the two actions people most often want the other way (press-mode.ts). Shown only where a key does
+    // the action plainly: GTA V sprints by tapping ✕, so it gets no sprint switch.
+    const modes = el('div', 'keymap-modes');
+    for (const [action, label] of PRESS_SWITCHES) {
+      const now = pressModeOf(p, action);
+      if (now === null) continue;
+      const row = el('label', 'switch');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = now === 'toggle';
+      box.addEventListener('change', () => change((next) => void Object.assign(next, setPressMode(next, action, box.checked ? 'toggle' : 'hold'))));
+      row.append(box, el('span', '', t(label)));
+      modes.append(row);
+    }
+    if (modes.childElementCount) root.append(el('h4', 'keymap-group', t('Hold or toggle')), modes);
 
     let group = '';
     let table: HTMLElement | null = null;

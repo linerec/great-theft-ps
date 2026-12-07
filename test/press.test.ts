@@ -155,6 +155,56 @@ describe('a latch', () => {
   });
 });
 
+describe('a layer whose hold key is a latch (aim as a toggle)', () => {
+  /** The general layout with the right click switched from "hold to aim" to "press to aim", and the aim layer turning slower. */
+  const toggled = (): Profile => {
+    const p = defaultProfile();
+    const aim = p.layers.find((l) => l.name === 'aim')!;
+    aim.bindings.Mouse2 = 'latch:l2';
+    aim.lookScale = 0.5;
+    const checked = validateProfile(p);
+    assert.ok(checked.ok);
+    return checked.profile;
+  };
+
+  it('stays on while the latch is on, after the key has been let go, and goes off with it', () => {
+    const r = new Run(toggled()).press('Mouse2', 40).for(200);
+    assert.deepEqual(r.engine.latchedOutputs, ['t:l2']);
+    assert.ok(r.engine.activeLayers.includes('aim'), `the aim layer follows the latched L2: ${r.engine.activeLayers}`);
+    assert.equal(r.log.at(-1)![2], 255, 'L2 is held');
+    r.press('Mouse2', 40).for(40);
+    assert.deepEqual(r.engine.latchedOutputs, []);
+    assert.ok(!r.engine.activeLayers.includes('aim'), 'the second press ends aiming and the layer');
+    assert.equal(r.log.at(-1)![2], 0);
+  });
+
+  it('turns the camera at the aim layer\'s scale while aiming by toggle, as it does while the key is held', () => {
+    const turn = (hold: boolean): number => {
+      const e = new MappingEngine(toggled());
+      e.keyDown('Mouse2');
+      e.tick(TICK);
+      if (!hold) e.keyUp('Mouse2');
+      let most = 0;
+      for (let i = 0; i < 50; i++) {
+        e.mouseMove(2, 0);
+        most = Math.max(most, e.tick(TICK).rightX);
+      }
+      return most;
+    };
+    const held = turn(true);
+    const latched = turn(false);
+    assert.ok(held > 0);
+    assert.ok(Math.abs(latched - held) < 1e-9, `latched ${latched} against held ${held}`);
+  });
+
+  it('is let go with everything else (the window lost focus)', () => {
+    const r = new Run(toggled()).press('Mouse2', 40).for(40);
+    r.engine.releaseAll();
+    r.for(8);
+    assert.ok(!r.engine.activeLayers.includes('aim'));
+  });
+});
+
 describe('one key, different things for short and long presses (@long)', () => {
   const p = (): Profile => profileWith({ KeyF: 'btn:pyramid', 'KeyF@long': 'btn:dpad_left' });
 
