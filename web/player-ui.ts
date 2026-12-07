@@ -10,7 +10,7 @@ import { N_, onLang, t } from '../src/i18n/index.ts';
 import {
   captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, viewportContent, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, type LinkQuality, type PictureLook,
 } from './player-logic.ts';
-import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
+import { convertSensitivity, FEEL_PRESETS, presetOf, SENS_GAMES, stepSensitivity, type SensSource } from './mouse-feel.ts';
 import { BACKDROP_WIDTH, hasPicture, sparkPlan } from './stage-look.ts';
 import { consoleName } from './ps5.ts';
 import { study } from './study-ui.ts';
@@ -338,6 +338,54 @@ function paintFeel(): void {
 }
 document.addEventListener('gtp:profile', paintFeel);
 paintFeel();
+
+// The sensitivity from another game, or from cm/360 and DPI (mouse-feel.ts): it sets the slider above, and says when the
+// console game's top turn speed is below an ordinary quick movement of the hand.
+{
+  const from = $<HTMLSelectElement>('sensFrom');
+  const value = $<HTMLInputElement>('sensValue');
+  const dpi = $<HTMLInputElement>('sensDpi');
+  const note = $<HTMLElement>('sensNote');
+  dpi.value = saved('gtp.dpi') || '800';
+  const options = (): void => {
+    const was = from.value;
+    from.textContent = '';
+    for (const g of SENS_GAMES) from.append(new Option(g.name, g.id));
+    from.append(new Option(t('Centimetres per full turn (cm/360)'), 'cm360'));
+    from.value = was || SENS_GAMES[0]!.id;
+    value.placeholder = from.value === 'cm360' ? 'cm' : t('Sensitivity in that game');
+  };
+  options();
+  from.addEventListener('change', options);
+  onLang(options);
+  let said: (() => string) | null = null;
+  onLang(() => void (said && (note.textContent = said())));
+  $<HTMLButtonElement>('sensApply').addEventListener('click', () => {
+    const n = Number(value.value);
+    const d = Number(dpi.value);
+    const game = SENS_GAMES.find((g) => g.id === from.value);
+    const source: SensSource = game ? { kind: 'game', yaw: game.yaw, sens: n } : { kind: 'cm360', cm: n };
+    const g = mouseFeel.game();
+    const r = value.value.trim() === '' ? null : convertSensitivity(source, d, g.maxTurnRateAtFullStick);
+    if (!r) {
+      said = () => t('Type a number above zero, and the DPI of your mouse.');
+      note.textContent = said();
+      return;
+    }
+    save('gtp.dpi', String(d));
+    mouseFeel.set({ degPerCount: r.degPerCount });
+    said = () =>
+      [
+        t('Sensitivity {value}: a full turn every {cm} cm at {dpi} DPI.', { value: r.degPerCount.toFixed(4), cm: r.cm360.toFixed(1), dpi: d }),
+        r.clamped ? t('That is beyond the slider, so it is set to its end.') : '',
+        r.tooFast
+          ? t("The game turns at most {rate}°/s: a hand faster than {speed} cm/s asks for more, and the rest is turned after the hand stops (carry-over). Raising the game's own look sensitivity raises that limit.", { rate: g.maxTurnRateAtFullStick.toFixed(0), speed: r.ceilingCmPerSec.toFixed(1) })
+          : '',
+        g.measured ? '' : t('This game has not been measured, so the result is only as right as the guess of its turn speed.'),
+      ].filter(Boolean).join(' ');
+    note.textContent = said();
+  });
+}
 
 // ------------------------------------------------------------------ the key layout, a tab of the mouse feel
 

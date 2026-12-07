@@ -67,7 +67,13 @@ from `consoleProfile()`: GTA V's measured response, Crisp, sensitivity 0.053, no
 page's self-test in Chrome (the tabs, the move into the panel and back) and looked at with the pretend console; not yet on the
 real console. The sliders are the sensitivity, the filter, where it fades out and the carry-over; the profile is what
 they change, so the settings page and the saved profile show the same numbers. A profile that is already saved keeps its
-values until a starting point is chosen. The panel also starts the measuring of the game's stick response ("Auto-calibrate to the
+values until a starting point is chosen. Under the sliders, "Sensitivity from another game" sets the sensitivity from a number a person already knows: CS2 / Apex
+(0.022 degrees per count times the game's number), Valorant (0.07), Overwatch 2 (0.0066), or centimetres per full turn
+and the mouse's DPI (`convertSensitivity` in `web/mouse-feel.ts`; Fortnite is left out, its yaw is not settled). It says
+when the console game's top turn speed (the profile's) is reached by a hand slower than 20 cm/s, an ordinary quick
+movement, and that the result is a guess while the game has not been measured. Checked in the tests (the arithmetic)
+and by eye in the preview; whether the turn really matches the other game needs a measured game on a real console.
+The panel also starts the measuring of the game's stick response ("Auto-calibrate to the
 game", see `status-and-next.md`) with the game in view, which is where a safe place for the 40 seconds of turning is chosen.
 
 **The key layout** is the third tab of the mouse feel card ("Keyboard"; in full screen it comes into the `G` panel with the

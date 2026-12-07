@@ -334,6 +334,17 @@
                   <label data-i18n-attr="title" title="When your hand moves faster than the game can turn, this is the longest time the angle that could not be turned keeps turning after you stop. It has no effect on movement at a normal speed; at 0, the faster you swing, the less you turn."><span data-i18n>Fast-swing carry-over (ms)</span> <output id="q_carry"></output>
                     <input id="qCarry" type="range" min="0" max="600" step="20">
                   </label>
+                  <!-- The sensitivity in units a person already knows: another game's number, or cm/360 (player-ui.ts, mouse-feel.ts). -->
+                  <details id="sensConvert" class="sens-convert">
+                    <summary data-i18n>Sensitivity from another game</summary>
+                    <div class="row">
+                      <select id="sensFrom" data-i18n-attr="aria-label" aria-label="Convert from"></select>
+                      <input id="sensValue" type="number" min="0" step="any" inputmode="decimal" data-i18n-attr="aria-label" aria-label="Value">
+                      <label class="inline">DPI <input id="sensDpi" type="number" min="100" max="32000" step="50" inputmode="numeric"></label>
+                      <button id="sensApply" class="btn small" type="button" data-i18n>Set sensitivity</button>
+                    </div>
+                    <p id="sensNote" class="muted small" role="status"></p>
+                  </details>
                   <div class="feel-cal">
                     <button id="feelCal" class="btn small" type="button" data-i18n>Auto-calibrate to the game</button>
                     <button id="feelCalStop" class="btn small" type="button" hidden data-i18n>Stop</button>

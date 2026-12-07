@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { consoleProfile } from '../src/engine/profile.ts';
-import { FEEL_PRESETS, presetOf, RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, stepSensitivity } from '../web/mouse-feel.ts';
+import { ceilingHandSpeed, cm360Of, convertSensitivity, degPerCountFromCm360, degPerCountFromGame, FEEL_PRESETS, presetOf, RawMouseGate, SENS_GAMES, SENSITIVITY_MAX, SENSITIVITY_MIN, stepSensitivity } from '../web/mouse-feel.ts';
 
 describe('the starting points for the mouse feel', () => {
   it('include what the page starts with for a console, so that it can be gone back to', () => {
@@ -75,5 +75,53 @@ describe('RawMouseGate: a movement is counted once', () => {
     g.raw(10);
     g.reset();
     assert.equal(g.ordinary(11), true);
+  });
+});
+
+describe('the sensitivity from another game', () => {
+  const yaw = (id: string): number => SENS_GAMES.find((g) => g.id === id)!.yaw;
+  const near = (a: number, b: number, eps = 1e-9): void => assert.ok(Math.abs(a - b) < eps, `${a} against ${b}`);
+
+  it('uses each game\'s own degrees per count', () => {
+    near(degPerCountFromGame(yaw('source'), 2), 0.044);
+    near(degPerCountFromGame(yaw('valorant'), 0.4), 0.028);
+    near(degPerCountFromGame(yaw('overwatch'), 5), 0.033);
+  });
+
+  it('turns cm/360 and DPI into degrees per count and back', () => {
+    // 800 DPI, 34.6 cm per turn is the well-known CS sensitivity 1.5 (0.033 degrees per count).
+    near(degPerCountFromCm360(34.636, 800), 0.033, 1e-5);
+    near(cm360Of(0.033, 800), 34.636, 1e-3);
+    for (const [cm, dpi] of [[25, 1600], [60, 400]] as const) near(cm360Of(degPerCountFromCm360(cm, dpi), dpi), cm);
+  });
+
+  it('says how fast the hand can go before the game\'s top turn speed is reached', () => {
+    // 0.044 deg/count at 800 DPI is 35.2 degrees per inch; a game that turns 180 deg/s at most is reached at 5.11 in/s.
+    near(ceilingHandSpeed(0.044, 800, 180), (180 / 35.2) * 2.54);
+  });
+
+  it('warns when an ordinary quick movement of the hand would ask for more than the game turns, and not otherwise', () => {
+    const slow = convertSensitivity({ kind: 'game', yaw: yaw('source'), sens: 2 }, 800, 180)!;
+    assert.equal(slow.degPerCount, 0.044);
+    assert.equal(slow.tooFast, true, `${slow.ceilingCmPerSec} cm/s`);
+    const fastGame = convertSensitivity({ kind: 'game', yaw: yaw('source'), sens: 2 }, 800, 1000)!;
+    assert.equal(fastGame.tooFast, false, `${fastGame.ceilingCmPerSec} cm/s`);
+    assert.equal(slow.clamped, false);
+  });
+
+  it('keeps the result within the slider and says so', () => {
+    const huge = convertSensitivity({ kind: 'game', yaw: yaw('valorant'), sens: 10 }, 800, 360)!;
+    assert.equal(huge.degPerCount, SENSITIVITY_MAX);
+    assert.equal(huge.clamped, true);
+    const tiny = convertSensitivity({ kind: 'cm360', cm: 500 }, 3200, 360)!;
+    assert.equal(tiny.degPerCount, SENSITIVITY_MIN);
+    assert.equal(tiny.clamped, true);
+  });
+
+  it('refuses what is not a number above zero', () => {
+    assert.equal(convertSensitivity({ kind: 'game', yaw: 0.022, sens: 0 }, 800, 180), null);
+    assert.equal(convertSensitivity({ kind: 'cm360', cm: NaN }, 800, 180), null);
+    assert.equal(convertSensitivity({ kind: 'cm360', cm: 30 }, 0, 180), null);
+    assert.equal(convertSensitivity({ kind: 'cm360', cm: -3 }, 800, 180), null);
   });
 });

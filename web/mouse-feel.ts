@@ -84,3 +84,68 @@ export class RawMouseGate {
     this.#rawAt = -Infinity;
   }
 }
+
+// ------------------------------------------------------------------ the sensitivity in units a person already knows
+//
+// The sensitivity here is degrees of turn per mouse count, the same unit PC games use under the hood: each multiplies its
+// own number by a fixed "yaw" per count. So a sensitivity from another game carries over exactly (same mouse, same DPI),
+// as long as the profile's idea of the console game is right (a measured game; see calibrate-console.ts). Only yaws that
+// are well established are listed (the engines' own m_yaw and the values the conversion sites agree on); Fortnite's
+// changed with its versions and is left out.
+
+/** PC games whose sensitivity is `yaw × the number in the game's menu` degrees per count. Names of games: not translated. */
+export const SENS_GAMES: ReadonlyArray<{ id: string; name: string; yaw: number }> = [
+  { id: 'source', name: 'CS2 / Apex Legends', yaw: 0.022 },
+  { id: 'valorant', name: 'Valorant', yaw: 0.07 },
+  { id: 'overwatch', name: 'Overwatch 2', yaw: 0.0066 },
+];
+
+const CM_PER_INCH = 2.54;
+
+/** Degrees per count for a sensitivity of `sens` in a game whose yaw is `yaw`. */
+export const degPerCountFromGame = (yaw: number, sens: number): number => yaw * sens;
+
+/** Degrees per count for a full turn every `cm` centimetres at `dpi` counts per inch. */
+export const degPerCountFromCm360 = (cm: number, dpi: number): number => (360 * CM_PER_INCH) / (cm * dpi);
+
+/** Centimetres of mouse travel for a full turn. */
+export const cm360Of = (degPerCount: number, dpi: number): number => (360 * CM_PER_INCH) / (degPerCount * dpi);
+
+/** The hand speed (cm/s) at which the camera reaches `maxDegPerSec`; a faster hand asks for more than the game can turn. */
+export const ceilingHandSpeed = (degPerCount: number, dpi: number, maxDegPerSec: number): number => (maxDegPerSec / degPerCount / dpi) * CM_PER_INCH;
+
+/**
+ * A quick aiming movement of the hand is well over this (cm/s). When the game's top turn speed is reached below it, ordinary
+ * quick turns are cut to the game's speed and finished afterwards by the carry-over: worth a word, not a refusal.
+ */
+export const QUICK_HAND_CM_S = 20;
+
+export type SensSource = { kind: 'game'; yaw: number; sens: number } | { kind: 'cm360'; cm: number };
+
+export interface SensResult {
+  /** What the slider is set to, within its range. */
+  degPerCount: number;
+  /** The conversion fell outside the slider and was brought to its end. */
+  clamped: boolean;
+  /** At this DPI, for the line that says what it means. */
+  cm360: number;
+  /** The hand speed at which the game's top turn speed is reached (cm/s). */
+  ceilingCmPerSec: number;
+  /** That speed is below an ordinary quick movement of the hand. */
+  tooFast: boolean;
+}
+
+/** Turn a sensitivity from another game, or a cm/360, into this page's, and say what the game's top speed makes of it. Null for a value that is not a number above zero. */
+export function convertSensitivity(source: SensSource, dpi: number, maxDegPerSec: number): SensResult | null {
+  const raw = source.kind === 'game' ? degPerCountFromGame(source.yaw, source.sens) : source.kind === 'cm360' ? degPerCountFromCm360(source.cm, dpi) : NaN;
+  if (!(raw > 0) || !Number.isFinite(raw) || !(dpi > 0) || !(maxDegPerSec > 0)) return null;
+  const degPerCount = Math.round(Math.min(SENSITIVITY_MAX, Math.max(SENSITIVITY_MIN, raw)) * 10000) / 10000;
+  const ceilingCmPerSec = ceilingHandSpeed(degPerCount, dpi, maxDegPerSec);
+  return {
+    degPerCount,
+    clamped: Math.abs(degPerCount - raw) > 0.00005,
+    cm360: cm360Of(degPerCount, dpi),
+    ceilingCmPerSec,
+    tooFast: ceilingCmPerSec < QUICK_HAND_CM_S,
+  };
+}
