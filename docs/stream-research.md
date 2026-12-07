@@ -87,7 +87,11 @@ Both tools take part in the handover: connect from a page while one runs and it 
    late as a whole, before they reached this process. Pings from the same computer to the router, with the console not
    involved, showed delays of 42 to 57 ms in the same pattern. So this is the Wi-Fi link of the receiving computer.
    A Wi-Fi adapter that looks for other access points has to leave its channel for a moment, which fits the pattern;
-   what triggers it on that computer has not been identified.
+   what triggers it on that computer has not been identified. The settings say what to try, under "Display mode" ("Short
+   stalls on Wi-Fi?"): on a Windows laptop with Intel Wi-Fi, the adapter's advanced property "Global BG Scan blocking"
+   set to "Always" (Intel's own setting for this; it keeps the adapter on its channel while connected); on any device
+   5 GHz or a cable, and no app that scans for networks left open. Whether that removes the stalls on the measured
+   laptop has **not** been tried.
 
 3. **A client can make this much worse, and this one did.** After a stall of 0.15 to 0.7 s the held-up frames arrive
    together. The player saw a backlog in the decoder, dropped everything and asked for a key frame. The console delivers
@@ -152,6 +156,15 @@ Both tools take part in the handover: connect from a page while one runs and it 
    that is not padded to four bytes, which a size that happened to be a multiple of four hid. **Not checked:** a real
    home network, Wi-Fi, a phone, a tailnet, the real console's H.264 over it, the home server's CPU at 15 Mbit/s, and
    whether a firewall on the server lets UDP 8788 in (if not, the page stays on the WebSocket after 5 s).
+
+   The pads (2026-12-07). The channel sends the page's datagrams once, without retransmits, so a lost pad change waited
+   for the next change or the 100 ms keep-alive: a quick press could vanish, a release could leave a button held for up
+   to 100 ms. Now each change goes twice more, 8 and 25 ms later, under the same sequence number (the bridge passes on
+   only the first pad of a number), unless a newer state has gone out meanwhile (`PAD_REPEAT_MS` in
+   `web/bridge-client.ts`; tests with a fake clock in `test/bridge-client.test.ts`, and the bridge's side in
+   `test/bridge.test.ts`). Not over the WebSocket, which loses nothing. `--rtc-drop` throws away only what the bridge
+   sends, so it cannot show this; it was checked with the unit tests only. A press that is lost and released within 8 ms
+   is still lost (its release supersedes it), which only a bridge that keeps presses could change.
 
 ## Input to picture on a real PS5 (2026-12-03)
 
@@ -221,6 +234,33 @@ outside games, for anybody who wants to feel it with this page on Windows:
   "Picture enhancement" ("Try DLSS 5 on this PC"): the steps from its README, the risks, and whether the PC the page is
   open on can run it (Windows, and the RTX generation of the card WebGL names: `web/pc-check.ts`). Only the guide and
   the check were tried (a Mac, in Chrome: "not a Windows PC"); NeuralScreen itself has not been run with this page.
+
+## The stream numbers over the picture (2026-12-07)
+
+F2 (or "Stream numbers" under More) shows a few lines over the picture, refreshed twice a second: the picture's size,
+frames shown and received, the codec and whether the graphics card decodes it (`VideoDecoder.isConfigSupported` with
+`hardwareAcceleration: 'prefer-hardware'`, asked once per codec), the decoder's typical and slowest time, the pacing delay,
+frames skipped and hitches, the rate and round trip, what the data channel sent again or gave up and what the bridge left
+out, and, with a real console, the console leg's losses, repaired frames and key frame requests (added by the bridge to its
+once-a-second `stats` message: `consoleCounters` in `src/bridge/server.ts`). When the browser says the graphics card does
+not decode the stream, the page says once that a lower quality may run better (5 above). `web/stats-overlay.ts`,
+`test/stats-overlay.test.ts`; seen in `npm run e2e` against the test double. Whether `prefer-hardware` tells the truth
+on every browser is not known (Chrome's answer is what was seen).
+
+## Sound and picture together (2026-12-07)
+
+The sound is held back as long as a frame of the picture takes from arriving to being seen: the pacing delay, plus the
+decoder's typical time (the median of the slowest frame of each of the last ten seconds), plus one refresh, less the sound
+card's own output latency (`AudioContext.outputLatency`, or `baseLatency` where only that exists), plus 10 ms, and never
+under 40 ms (the cushion for a late piece of sound). It is worked out four times a second (`audioTargetMs` in
+`web/audio-schedule.ts`). Before, it was the pacing delay plus 40 ms, once a second, and a higher target only took effect
+at the next gap in the sound. Now the scheduler moves to the target while the sound plays: a short silence (at most 10 ms)
+when it has to lag more, a whole 10 ms frame left out when it has to lag less, at most once every six pieces, with the
+2 ms on either side of the seam faded (no click). How far ahead the sound runs is judged by the most of the last 200 ms,
+so pieces that only came late (jitter) are not taken for a delay. Tests: `test/audio-schedule.test.ts` (a rise of 60 ms
+reached within a second with no underrun, a fall by faded frames with no burst, 15 ms of jitter not chased) and
+`test/audio-player.test.ts` (the faded samples). **Not checked:** hearing it with a real console, whether the result is
+in sync to the eye and ear, and the browsers' output latency figures (Bluetooth headphones report hundreds of ms in some).
 
 ## Not yet looked at
 

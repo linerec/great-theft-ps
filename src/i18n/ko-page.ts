@@ -117,6 +117,8 @@ export const KO_PAGE: Record<string, string> = {
   '{w}x{h} to {ow}x{oh}, {ms} ms a frame on this thread': '{w}x{h} → {ow}x{oh}, 프레임당 {ms}ms (이 스레드)',
   'Smooth: frames are shown at a steady beat, delayed only by the lag seen in the last minute, so late frames do not look like stalls. While you press or steer, only the lag of the last seconds is covered, so the game answers sooner. Balanced: the same, but delayed less. Minimum delay: frames are shown as they arrive.': '부드럽게: 늦게 도착한 프레임이 멈춤으로 보이지 않도록, 최근 1분 동안 본 지연만큼만 늦춰 일정한 박자로 표시합니다. 버튼을 누르거나 조작하는 동안에는 최근 몇 초의 지연만 감안해 게임이 더 빨리 반응합니다. 균형: 같은 방식이되 덜 늦춥니다. 최소 지연: 도착하는 대로 표시합니다.',
   'Display mode': '표시 방식',
+  'Short stalls on Wi-Fi?': 'Wi-Fi에서 잠깐씩 멈추나요?',
+  'Stalls of about 50 ms that come in pairs every 20 seconds or so are usually the Wi-Fi adapter looking for other networks. On a Windows laptop with Intel Wi-Fi: Device Manager, the Wi-Fi adapter, Properties, Advanced, and set "Global BG Scan blocking" to "Always". On any device: use 5 GHz or a cable, and close apps that look for networks.': '20초쯤마다 두 번씩 오는 50 ms 안팎의 멈춤은 보통 Wi-Fi 어댑터가 다른 네트워크를 찾느라 생깁니다. Intel Wi-Fi가 달린 Windows 노트북이라면: 장치 관리자, Wi-Fi 어댑터, 속성, 고급에서 "Global BG Scan blocking"을 "Always"로 바꾸세요. 어떤 기기든: 5 GHz나 유선을 쓰고, 네트워크를 찾는 앱은 닫으세요.',
   'HEVC (H.265) gives a sharper picture for the same data, and is offered only where this browser can decode it. If it does not play, the page goes back to H.264 by itself and keeps to H.264 in this browser.': 'HEVC(H.265)는 같은 데이터로 더 선명한 화면을 줍니다. 이 브라우저가 풀 수 있을 때만 나옵니다. 재생되지 않으면 페이지가 알아서 H.264로 돌아가고, 이 브라우저에서는 계속 H.264를 씁니다.',
   'Video format': '영상 형식',
   'H.264 (plays everywhere)': 'H.264 (어디서나 재생)',

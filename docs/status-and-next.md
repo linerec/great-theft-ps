@@ -244,7 +244,8 @@ next step for keyboard and mouse play.
    untested on a real hand.
 7. Analog values from keys (see `docs/keyboard-mouse-mapping.md`): trigger modifier, time as depth for driving.
 8. Gyro (the phone's sensor as the camera): after touch is settled. iOS asks for permission and needs HTTPS.
-9. Stepping the quality down by itself when the decoder falls behind; the Senkusha RTT/MTU test; HEVC; the login PIN.
+9. Stepping the quality down by itself when the decoder falls behind; the Senkusha RTT/MTU test; the login PIN. (HEVC is
+   built: see "Streaming improvements" below.)
 
 ## Tools that are not obvious
 
@@ -433,8 +434,9 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
   was paced as frame 0).
 - A key held on the picture is let go when the focus moves on inside the page.
 - A picture decoder that throws is made again from the next key frame; a sound decoder that reports an error is made again
-  (three times at most); the canvas says it has no transparency. **Not done:** asking whether the device decodes in hardware,
-  and a `desynchronized` canvas (it can tear on some systems: wants the owner's eyes).
+  (three times at most); the canvas says it has no transparency. **Not done:** a `desynchronized` canvas
+  (it can tear on some systems: wants the owner's eyes). Asking whether the device decodes in hardware was added on
+  2026-12-07 (the stream numbers, "Streaming improvements" below).
 - An error nothing caught is written down and the bridge carries on, unless there are five within a minute
   (`src/bridge/guard.ts`).
 - Ten seconds of nothing at all from the console end the link with a sentence that says so (`CONSOLE_SILENCE_MS`).
@@ -519,3 +521,33 @@ seconds after the mouse had stopped (it passed only when the steps before it wer
     browser but Chrome. Found on the way: the page's count of hitches takes the time the browser gives an animation
     callback, which in headless Chrome does not move when the page's thread was busy, so those standstills are not counted
     (0 hitches reported for the 597 above); PNG frames are not counted at all; `VideoPlayer.error` is shown nowhere.
+
+## Streaming improvements (2026-12-07)
+
+Six changes, each with tests; checked against the test double and in Chrome (`npm run e2e`), **none on a real PS5**.
+
+| Change | Where | Checked | Needs a real PS5 for |
+|---|---|---|---|
+| Pad changes sent twice more (8, 25 ms) on the data channel | `web/bridge-client.ts` `PAD_REPEAT_MS` | unit tests with a fake clock; the bridge drops the copies by sequence number | whether a press lost on Wi-Fi is now felt less (needs a lossy link too) |
+| Rumble to a controller (`vibrationActuator`) or the phone (`navigator.vibrate`), switch "Vibration" | `src/console/takion-transport.ts` `parseRumble`, `MSG.RUMBLE`, `web/rumble.ts` | unit tests: chiaki-ng's byte layout, the bridge, the page | whether the console sends rumble at all to a client that says it is a DUALSHOCK 4 (`CONTROLLERCONNECTION` in `streamconnection.ts`), and how it feels |
+| Stream numbers over the picture (F2) | `web/stats-overlay.ts`, `consoleCounters` in `server.ts` | unit tests, e2e | the console leg's counters with real loss |
+| Sound follows the picture's delay while it plays | `web/audio-schedule.ts`, `web/audio-player.ts` | unit tests | hearing it in sync |
+| HEVC where the browser decodes it ("Video format"), H.264 again when it fails | `src/bridge/hevc.ts`, `web/codec-choice.ts`, `web/video-player.ts` | unit tests on x265 headers; `E2E_GPU=1 npm run e2e` encodes HEVC with Chrome's own encoder on a Mac and plays it through the player (plain `npm run e2e` skips it: headless Chrome without the GPU cannot encode HEVC) | the console's HEVC stream in a browser at all, Safari's behaviour |
+| A tip about Wi-Fi background scans in the settings | `web/index.html` `wifiTip`, `docs/stream-research.md` 2 | the words only | whether it removes the 50 to 63 ms stalls on the measured laptop |
+
+**Next, not built (too risky without a real PS5 to try them on):**
+
+- *Adaptive bitrate from loss reports.* The console is told every 200 ms how many units arrived and how many were lost
+  (`#startCongestionReports` in `src/console/streamconnection.ts`, about lines 507 to 525, clamped to `packetLossMax`), and
+  the PS5 launch spec asks for `"adaptiveStreamMode": "resize"` (`formatLaunchSpec` in `src/console/launchspec.ts`, about
+  lines 33 to 51). What the console does with the reports, whether it lowers its bitrate or resolution by itself in that
+  mode, and how fast, has never been seen: the home network has had no loss. A first step is to watch it: raise the
+  reported loss by hand through `/api/stream/tuning` (or a test build that reports the page leg's losses as well as the
+  console leg's) and see in `/api/stream/stats` whether the bitrate follows. Only then decide whether the page's own losses
+  (the data channel's `givenUp`, the bridge's `dropped`) should be added to what the console is told.
+- *Error correction on the way to the page.* The console's FEC protects only its leg; on the data channel a lost piece is
+  sent again (one round trip) or given up after 400 ms, and a frame given up costs a key frame (about 0.9 s). Parity pieces
+  per frame from the bridge (the same Reed-Solomon code as `src/console/fec.ts`, applied to the `PART` pieces of
+  `encodeParts` in `src/bridge/protocol.ts`, rebuilt in `PartAssembler`) would let the page rebuild a frame without the
+  round trip. It costs bandwidth on every frame, and the right share depends on losses that have not been measured on a
+  real Wi-Fi or mobile line yet.

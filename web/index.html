@@ -247,6 +247,10 @@
                       <option value="immediate" data-i18n>Minimum delay</option>
                     </select>
                   </div>
+                  <details id="wifiTip" class="look">
+                    <summary data-i18n>Short stalls on Wi-Fi?</summary>
+                    <p class="muted small" data-i18n>Stalls of about 50 ms that come in pairs every 20 seconds or so are usually the Wi-Fi adapter looking for other networks. On a Windows laptop with Intel Wi-Fi: Device Manager, the Wi-Fi adapter, Properties, Advanced, and set "Global BG Scan blocking" to "Always". On any device: use 5 GHz or a cable, and close apps that look for networks.</p>
+                  </details>
                   <div class="opt" data-i18n-attr="title" title="An experiment: while you turn the camera, the picture is moved at once by the part of the turn the PS5 was asked for but has not shown yet, and the next frames correct it. It learns from the picture how far a turn moves it, after a few seconds of turning; the edges are stretched while it moves. Not with the picture worker.">
                     <label class="switch"><input id="turnToggle" type="checkbox"><span data-i18n>Predict camera turns (experiment)</span></label>
                     <span id="turnNote" class="muted small"></span>
