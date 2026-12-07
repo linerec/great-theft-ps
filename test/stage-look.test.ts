@@ -226,3 +226,23 @@ describe('tabs and choices', () => {
     assert.match(rule('.seg button[aria-pressed="true"]'), /background: var\(--surface\)/, 'the choices of a value stay pills');
   });
 });
+
+describe('the mark of the app', () => {
+  const icon = readFileSync(path.join(root, 'web', 'icon.svg'), 'utf8');
+  it('is one drawing, in the header and as the icon, in the brand colours', () => {
+    assert.match(html, /<div class="brand"><img class="logo" src="\/web\/icon\.svg" alt=""/, 'the header shows icon.svg');
+    assert.doesNotMatch(html, /class="logo"[^>]*>GTP</, 'not the letters in a pill any more');
+    const brand = css.match(/--brand:\s*linear-gradient\(([^;]+)\);/)![1]!.match(/#[0-9a-f]{6}/gi);
+    assert.deepEqual([...icon.matchAll(/stop-color="(#[0-9a-f]{6})"/gi)].map((m) => m[1]), brand);
+  });
+
+  it('keeps its mark inside the circle a maskable icon may be cut to, and the manifest has such an icon', () => {
+    const r = Number(icon.match(/A(\d+) \d+ 0/)![1]);
+    const stroke = Number(icon.match(/<g id="mark"[^>]*stroke-width="(\d+)"/)![1]);
+    assert.ok(r + stroke / 2 <= 0.4 * 512, `the mark reaches ${r + stroke / 2} px from the middle; the safe circle is ${0.4 * 512}`);
+    const manifest = JSON.parse(readFileSync(path.join(root, 'web', 'manifest.webmanifest'), 'utf8')) as { icons: Array<{ src: string; purpose: string }> };
+    const maskable = manifest.icons.filter((i) => i.purpose.split(' ').includes('maskable'));
+    assert.deepEqual(maskable.map((i) => i.src), ['/web/icon-maskable-512.png'], 'one icon of its own, not the "any" ones marked maskable too');
+    assert.ok(readFileSync(path.join(root, 'web', 'icon-maskable-512.png')).length > 1000);
+  });
+});
