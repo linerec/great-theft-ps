@@ -12,6 +12,7 @@
 
 import { TouchPad, type TouchControl } from '../src/engine/touchpad.ts';
 import { onLang, t } from '../src/i18n/index.ts';
+import { COACH_KEY, COACH_MS, coachDue } from './touch-hints.ts';
 
 interface ControlSpec {
   c: TouchControl;
@@ -93,7 +94,29 @@ export function mountTouch(layer: HTMLElement, host: TouchHost): TouchUi {
   const knob = el('div', 'tc-stick-knob');
   base.hidden = true;
   base.append(knob);
-  layer.append(base);
+  // Faint rings where the stick and the look area are: the stick is drawn only under a thumb, so nothing showed that the
+  // empty halves of the screen do anything. The first time, a word in each says what (coachDue, for three seconds).
+  const ghostMove = el('div', 'tc-ghost tc-ghost-move');
+  const ghostLook = el('div', 'tc-ghost tc-ghost-look');
+  const coachMove = el('span', 'tc-coach');
+  const coachLook = el('span', 'tc-coach');
+  ghostMove.append(coachMove);
+  ghostLook.append(coachLook);
+  layer.append(ghostMove, ghostLook, base);
+  let coachTimer: ReturnType<typeof setTimeout> | undefined;
+  const coach = (): void => {
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(COACH_KEY);
+      if (coachDue(stored)) localStorage.setItem(COACH_KEY, '1');
+    } catch {
+      /* not remembered: then the marks come each time, which does no harm */
+    }
+    if (!coachDue(stored)) return;
+    layer.classList.add('coaching');
+    clearTimeout(coachTimer);
+    coachTimer = setTimeout(() => layer.classList.remove('coaching'), COACH_MS);
+  };
 
   // The menu: the few things needed while playing with no other page element in reach.
   const menuButton = el('button', 'tc-menu', '⋯');
@@ -138,7 +161,7 @@ export function mountTouch(layer: HTMLElement, host: TouchHost): TouchUi {
   });
   if (host.sound) soundRow.append(soundButton, soundNote);
   const actions = el('div', 'tc-row');
-  const disconnect = el('button', 'btn small');
+  const disconnect = el('button', 'btn small tc-danger'); // ends the game: not to be taken for one of the others
   const hide = el('button', 'btn small');
   const close = el('button', 'btn small ghost');
   const full = el('button', 'btn small');
@@ -176,6 +199,8 @@ export function mountTouch(layer: HTMLElement, host: TouchHost): TouchUi {
     hide.textContent = t('Turn off touch pad');
     close.textContent = t('Close');
     full.textContent = t('Full screen');
+    coachMove.textContent = t('Drag here to move');
+    coachLook.textContent = t('Drag here to look');
     tip.textContent = t('Empty left side = left stick; drag on the empty right side to look around. For full screen, in Safari use Share → "Add to Home Screen".');
     if (!panel.hidden) {
       showLook();
@@ -205,6 +230,7 @@ export function mountTouch(layer: HTMLElement, host: TouchHost): TouchUi {
     for (const [c, b] of buttons) b.classList.toggle('on', pressed.has(c));
     const s = pad.stick;
     base.hidden = !s;
+    ghostMove.hidden = !!s; // the real stick is up: its ring would be a second one
     if (s) {
       const box = layer.getBoundingClientRect();
       base.style.left = `${s.cx - box.left}px`;
@@ -277,8 +303,12 @@ export function mountTouch(layer: HTMLElement, host: TouchHost): TouchUi {
       shown = on;
       layer.hidden = !on;
       document.body.classList.toggle('touch-live', on);
-      if (on) void keepAwake();
-      else {
+      if (on) {
+        void keepAwake();
+        coach();
+      } else {
+        clearTimeout(coachTimer);
+        layer.classList.remove('coaching');
         pad.releaseAll();
         panel.hidden = true;
         redraw();

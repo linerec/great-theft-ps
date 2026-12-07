@@ -77,6 +77,8 @@ export const KO_PLAY: Record<string, string> = {
   'Turn sound on': '소리 켜기',
   'Disconnect': '연결 끊기',
   'Turn off touch pad': '터치 패드 끄기',
+  'Drag here to move': '여기를 끌어 이동',
+  'Drag here to look': '여기를 끌어 시점 이동',
   'Close': '닫기',
   'Full screen': '전체 화면',
   'Empty left side = left stick; drag on the empty right side to look around. For full screen, in Safari use Share → "Add to Home Screen".': '왼쪽 빈 곳 = 왼쪽 스틱, 오른쪽 빈 곳을 끌면 시점. 전체 화면으로 쓰려면 Safari의 공유 → "홈 화면에 추가".',

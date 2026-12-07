@@ -93,6 +93,24 @@ const AUDIT = `(() => {
   return out;
 })()`;
 
+// The faint rings of the touch pad (where the stick and the look area are): on the screen, on their own side, on no button,
+// and never taking a finger. And the first time the pad comes up, the words in them.
+const GHOSTS = `(() => {
+  const layer = document.getElementById('touchLayer'), w = layer.clientWidth;
+  const rings = [...document.querySelectorAll('.tc-ghost')].filter((g) => !g.hidden);
+  const buttons = [...document.querySelectorAll('.touch-layer :is(.tc, .tc-menu)')].map((b) => b.getBoundingClientRect());
+  const wrong = [];
+  for (const g of rings) {
+    const r = g.getBoundingClientRect();
+    if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) wrong.push(g.className + ' is off the screen');
+    const move = g.classList.contains('tc-ghost-move');
+    if (move ? r.right > w * 0.45 : r.left < w * 0.45) wrong.push(g.className + ' is on the wrong side');
+    if (buttons.some((b) => r.left < b.right - 1 && b.left < r.right - 1 && r.top < b.bottom - 1 && b.top < r.bottom - 1)) wrong.push(g.className + ' lies on a button');
+    if (getComputedStyle(g).pointerEvents !== 'none') wrong.push(g.className + ' takes the finger');
+  }
+  return { rings: rings.length, coaching: layer.classList.contains('coaching'), words: [...document.querySelectorAll('.tc-coach')].map((c) => c.textContent), wrong };
+})()`;
+
 let failed = false;
 const say = (ok, name, detail = '') => {
   if (!ok) failed = true;
@@ -209,6 +227,13 @@ try {
     await open(true);
     await click('ps5Cta2');
     say(await until(`document.body.classList.contains('touch-live') && !document.getElementById('touchLayer').hidden`, 10000), `${at}: connected, the touch pad is up`);
+    {
+      const g = await page(GHOSTS);
+      const first = phone === PHONES[0]; // the browser is the same for both phones: the marks come for the first only
+      const words = phone.lang === 'en' ? ['Drag here to move', 'Drag here to look'] : null;
+      say(g.rings === 2 && g.wrong.length === 0 && g.coaching === first && (!words || g.words.join('|') === words.join('|')), `${at}: two faint rings show where to move and look${first ? ', with words the first time' : ', without words after the first time'}`, JSON.stringify(g));
+      if (first) say(await until(`!document.getElementById('touchLayer').classList.contains('coaching') && localStorage.getItem('gtp.touch.coached') === '1'`, 4500), `${at}: the words go after about three seconds, and the browser remembers them`);
+    }
     await fits('the touch pad, held upright');
     await page(`document.querySelector('.tc-menu').click()`);
     await fits('the menu of the touch pad');
@@ -273,6 +298,10 @@ try {
         await pictureFits(`${at}, full screen`);
         await page(`document.getElementById('hudFull').click()`);
       } else {
+        const g = await page(GHOSTS);
+        say(g.rings === 2 && g.wrong.length === 0, `${at}: the touch pad's two faint rings are on their own side and on no button`, JSON.stringify(g));
+        const danger = await page(`(() => { const d = [...document.querySelectorAll('.tc-panel button')].find((b) => /Disconnect/.test(b.textContent)), c = [...document.querySelectorAll('.tc-panel button')].find((b) => /Close/.test(b.textContent)); return [d && getComputedStyle(d).color, c && getComputedStyle(c).color, d?.classList.contains('tc-danger')]; })()`);
+        say(danger[2] === true && danger[0] !== danger[1], `${at}: Disconnect in the touch pad's menu looks unlike the others`, JSON.stringify(danger));
         // The touch pad's menu: its full screen button says which way it goes, and comes back.
         const fullButton = `[...document.querySelectorAll('.tc-panel button')].find((b) => /Full screen|Exit full screen/.test(b.textContent))`;
         await page(`document.querySelector('.tc-menu').click()`);

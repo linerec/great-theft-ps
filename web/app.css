@@ -470,6 +470,18 @@ body.touch-live #stageBox .hint, body.touch-live #ps5Overlay { display: none; }
 .tc-panel[hidden] { display: none; }
 .tc-status, .tc-tip { margin: 0 0 8px; font-size: .82rem; line-height: 1.4; }
 .tc-tip { margin: 8px 0 0; color: #9aa5b8; }
+/* Faint rings where the stick and the look area are (touch.ts), the size of the stick; never in the way of a finger. Lying down
+   the stick's ring is right of the d-pad and the look ring left of the face buttons; upright (below) under the d-pad and on the right. */
+.tc-ghost { --gs: min(120px, 28vh); position: absolute; width: var(--gs); height: var(--gs); margin-top: calc(var(--gs) / -2); border-radius: 50%; display: grid; place-items: center; pointer-events: none;
+  border: 2px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .03); transition: border-color .3s; }
+.tc-ghost-move { left: calc(var(--l) + var(--d) * 3 + 24px); top: 62%; }
+.tc-ghost-look { right: calc(var(--r) + var(--b) * 3 + 24px); top: 55%; } /* under the middle row of small buttons, which comes down on a narrow phone */
+@media (orientation: portrait) { .tc-ghost-move { left: var(--l); top: 58%; } .tc-ghost-look { right: var(--r); top: 42%; } }
+.tc-coach { opacity: 0; padding: 4px 9px; border-radius: 999px; color: #fff; background: rgba(16, 20, 28, .78); font: 600 .74rem/1.2 system-ui, sans-serif; white-space: nowrap; transition: opacity .3s; }
+.touch-layer.coaching .tc-ghost { border-color: rgba(255, 255, 255, .55); }
+.touch-layer.coaching .tc-coach { opacity: 1; }
+/* Disconnect ends the game: red, so that it is not taken for one of the buttons beside it. */
+.tc-panel .btn.tc-danger { color: #ffb4ae; background: rgba(255, 90, 80, .2); border-color: rgba(255, 120, 110, .6); }
 .tc-status-detail { display: block; margin-top: 2px; font-size: .74rem; color: #9aa5b8; font-variant-numeric: tabular-nums; } /* the numbers, under the word */
 .tc-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .touch-turn { display: none; position: absolute; left: 50%; bottom: 45%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 999px;

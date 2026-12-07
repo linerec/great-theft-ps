@@ -156,6 +156,14 @@ is now different:
   and on a screen under 560 px tall the hero before connecting is the small one (under 360 px without its icon). Checked by
   `npm run e2e:phone` (the button is above the bar and is what a finger there hits; no key guide, `--kg-h` 0) and by eye in
   pictures; not on a real phone.
+- (2026-12-07) the touch pad: the stick is drawn only under a thumb, so nothing showed that the empty halves do anything.
+  Two faint rings (20 % white) now mark the stick's place (right of the d-pad lying down, under it upright) and the look area
+  (left of the face buttons, or on the right upright); the first time the pad comes up in a browser a word is in each for
+  three seconds ("Drag here to move", "Drag here to look"; remembered as `gtp.touch.coached`). The stick's ring goes while
+  the real stick is up. Disconnect in the pad's menu is red. The menu's first line is one word for the signal ("Signal:
+  Good"), with the numbers under it, and "Receiving picture…" until the first picture (the indicator over the picture said
+  "No signal" then). `npm run e2e:phone` checks that the rings are on their own half, on no button, take no finger, and that
+  the words come once.
 
 ## Where it is
 
