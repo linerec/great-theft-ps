@@ -234,4 +234,15 @@ export const KO_PLAY: Record<string, string> = {
   'Key guide hidden. Press B, or open the key layout (K), to show it again.': '키 안내를 숨겼습니다. 다시 보려면 B를 누르거나 키 배치(K)를 여세요.',
   'This browser cannot draw the picture in a worker. The page draws it itself.': '이 브라우저는 화면을 워커에서 그릴 수 없습니다. 페이지가 직접 그립니다.',
   'The picture worker stopped: {reason}': '화면 워커가 멈췄습니다: {reason}',
+  // The stream numbers over the picture (web/stats-overlay.ts) and the decoder check (tester.ts).
+  '{width}×{height} · {fps} fps shown, {fpsIn} received': '{width}×{height} · 표시 {fps} fps, 수신 {fpsIn}',
+  '{fps} fps shown, {fpsIn} received': '표시 {fps} fps, 수신 {fpsIn}',
+  '{codec} · decoded by the graphics card: {hw}': '{codec} · 그래픽카드 디코딩: {hw}',
+  'Decode {ms} ms (slowest {max}) · pacing +{delay} ms': '디코딩 {ms} ms (최대 {max}) · 표시 지연 +{delay} ms',
+  'Skipped {skipped}, hitches {hitches} this second · {skippedTotal}, {hitchesTotal} in all': '이번 초 건너뜀 {skipped}, 끊김 {hitches} · 누적 {skippedTotal}, {hitchesTotal}',
+  '{kbps} kbps · round trip {rtt} ms · {way}': '{kbps} kbps · 왕복 {rtt} ms · {way}',
+  'To this page: sent again {resent}, given up {givenUp}, pictures lost {lost}, left out {dropped}': '이 페이지까지: 재전송 {resent}, 포기 {givenUp}, 잃은 화면 {lost}, 뺀 프레임 {dropped}',
+  'To this page: left out {dropped}': '이 페이지까지: 뺀 프레임 {dropped}',
+  'From the PS5: packets lost {lost} ({share}%), frames lost {frames}, repaired {fec}, key frames asked {idr}': 'PS5에서: 잃은 패킷 {lost} ({share}%), 잃은 프레임 {frames}, 복구 {fec}, 키 프레임 요청 {idr}',
+  'This browser decodes the picture without the graphics card, which can stutter at a high quality. If it does, choose a lower quality.': '이 브라우저는 그래픽카드 없이 화면을 디코딩합니다. 높은 화질에서는 끊길 수 있으니, 끊기면 화질을 낮추세요.',
 };

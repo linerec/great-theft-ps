@@ -914,3 +914,7 @@ html[data-lang-pending] body { visibility: hidden; }
 .ns-fit[data-fit="yes"], .ns-fit[data-fit="likely"] { color: var(--ok, #4ade80); }
 .ns-fit[data-fit="doubtful"], .ns-fit[data-fit="unknown"] { color: var(--warn, #fbbf24); }
 .ns-fit[data-fit="no"] { color: var(--muted); }
+
+/* The stream's numbers over the picture (F2, player-ui.ts): small, out of the way, never in the way of a click. */
+.stats-overlay { position: absolute; left: 8px; top: 8px; z-index: 4; margin: 0; padding: 6px 8px; max-width: calc(100% - 16px); overflow: hidden; border-radius: 8px; background: rgba(0, 0, 0, .62); color: #e8eef6; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
+.stats-overlay[hidden] { display: none; }

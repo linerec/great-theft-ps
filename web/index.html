@@ -106,6 +106,8 @@
             </div>
           </div>
 
+          <!-- The stream's numbers (F2): stays while the game has the mouse, unlike the bar. Filled in by player-ui.ts. -->
+          <pre id="statsOverlay" class="stats-overlay" aria-hidden="true" hidden></pre>
           <!-- Over the picture while it plays: shown when the mouse moves, gone when the game has the mouse. -->
           <div id="hud" class="hud" hidden data-visible="false">
             <div class="hud-top">
@@ -163,6 +165,7 @@
               <button id="hudShot" class="hm" type="button" data-i18n-attr="title" title="Screenshot (P)"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span data-i18n>Screenshot</span><kbd>P</kbd></button>
               <button id="hudRecBtn" class="hm" type="button" data-i18n-attr="title" title="Record (R)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use id="hudRecIcon" href="#i-record"/></svg><span id="hudRecLabel" data-i18n>Record</span><kbd>R</kbd></button>
               <button id="hudTheater" class="hm" type="button" data-i18n-attr="title" title="Wide view (T)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-wide"/></svg><span data-i18n>Wide view</span><kbd>T</kbd></button>
+              <button id="hudOverlay" class="hm" type="button" data-i18n-attr="title" title="Stream numbers over the picture (F2)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg><span data-i18n>Stream numbers</span><kbd>F2</kbd></button>
               <button id="hudStudy" class="hm" type="button" data-i18n-attr="title" title="Mouse feel study: try settings and score them (L)" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg><span data-i18n>Mouse feel study</span><kbd>L</kbd></button>
             </div>
 
@@ -781,6 +784,7 @@
       <div><dt><kbd>P</kbd></dt><dd data-i18n>Save a screenshot as an image</dd></div>
       <div><dt><kbd>R</kbd></dt><dd data-i18n>Start or stop recording (up to 5 minutes, saved as a file at the end)</dd></div>
       <div><dt><kbd>S</kbd></dt><dd data-i18n>Connection status (delay, frames, graph)</dd></div>
+      <div><dt><kbd>F2</kbd></dt><dd data-i18n>Stream numbers over the picture (resolution, decoding, pacing, losses). Works while the mouse is locked too</dd></div>
       <div><dt><kbd>K</kbd></dt><dd data-i18n>Show the key layout</dd></div>
       <div><dt><kbd>B</kbd></dt><dd data-i18n>Show or hide the key guide beside the picture</dd></div>
       <div><dt><kbd>G</kbd></dt><dd data-i18n>Mouse feel (sensitivity, smoothness) and the key layout (GTA VI, default, your own)</dd></div>

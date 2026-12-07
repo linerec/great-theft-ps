@@ -78,6 +78,7 @@ export const KO_VIEWS: Record<string, string> = {
   'Other actions (edit them in the profile text below)': '그 밖의 동작 (아래 프로필 글에서 고칩니다)',
   'Numpad {key}': '숫자패드 {key}',
   '{key} is used by the browser (refresh, full screen, developer tools).': '{key}는 브라우저가 씁니다 (새로고침, 전체 화면, 개발자 도구).',
+  'F2 shows and hides the stream numbers over the picture.': 'F2는 화면 위 스트림 수치를 켜고 끕니다.',
   'Hold {key} and move': '{key} 누른 채 이동',
   '{layer} layer': '{layer} 레이어',
   'Keys now': '지금 키',

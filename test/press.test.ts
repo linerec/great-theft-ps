@@ -367,12 +367,12 @@ describe('the layouts that come with it', () => {
     for (const t of ['l2', 'r2', 'left:up', 'left:down', 'left:left', 'left:right']) assert.ok(reached.has(t), `no key for ${t}`);
   });
 
-  it('keeps off the keys a browser acts on by itself', () => {
+  it('keeps off the keys a browser acts on by itself, and F2 (the stream numbers over the picture)', () => {
     for (const preset of PRESETS) {
       for (const layer of preset.make().layers) {
         for (const key of [...Object.keys(layer.bindings), layer.holdKey ?? '']) {
           const code = key.split('@')[0]!;
-          assert.ok(!/^(Escape|ControlLeft|ControlRight|MetaLeft|MetaRight|F5|F11|F12)$/.test(code), `${preset.id}: ${code}`);
+          assert.ok(!/^(Escape|ControlLeft|ControlRight|MetaLeft|MetaRight|F2|F5|F11|F12)$/.test(code), `${preset.id}: ${code}`);
         }
       }
     }

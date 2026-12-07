@@ -43,6 +43,9 @@ export class VideoPlayer {
   decoded = 0;
   dropped = 0;
   lastFrameAt = 0;
+  /** The size of the last picture shown (as the worker's player has it). 0 until a frame was shown. */
+  width = 0;
+  height = 0;
   /** Called when `error` changes to a new message: the picture cannot be shown (for now, or in this browser at all). */
   onError: (message: string) => void = () => {};
   #error = '';
@@ -233,6 +236,8 @@ export class VideoPlayer {
     this.#busy = true;
     try {
       const bitmap = await createImageBitmap(new Blob([data], { type: 'image/png' }));
+      this.width = bitmap.width;
+      this.height = bitmap.height;
       // The same as a decoded frame (see #show): the canvas takes the picture's size, and what went on the screen is
       // counted. A pretend console sends these, and the readout and the browser checks showed nothing for them.
       if (this.fitCanvas && (this.#canvas.width !== bitmap.width || this.#canvas.height !== bitmap.height)) {
@@ -264,6 +269,8 @@ export class VideoPlayer {
   /** Put a decoded frame on the canvas. */
   #show(w: Waiting, now: number): void {
     const frame = w.frame;
+    this.width = frame.displayWidth;
+    this.height = frame.displayHeight;
     if (this.fitCanvas && (this.#canvas.width !== frame.displayWidth || this.#canvas.height !== frame.displayHeight)) {
       this.#canvas.width = frame.displayWidth;
       this.#canvas.height = frame.displayHeight;

@@ -56,6 +56,14 @@ const KEYFRAME_REQUEST_TIMEOUT_MS = 1200;
 /** A key frame does not come sooner than this after it was asked for (measured: about 0.9 s). */
 const KEYFRAME_ARRIVES_MS = 800;
 const MAX_PADS_PER_SECOND = 2000;
+
+/** The console leg's loss and repair since the running stream began, for the page's stats overlay; nothing without one. */
+export function consoleCounters(research: StreamResearch | undefined): { console?: { framesLost: number; fecRecovered: number; idrRequests: number; corruptReports: number; unitsLost: number; unitsReceived: number } } {
+  const totals = research?.state === 'streaming' ? research.stats?.totals : undefined;
+  if (!totals || typeof totals !== 'object') return {};
+  const { framesLost, fecRecovered, idrRequests, corruptReports, unitsLost, unitsReceived } = totals;
+  return { console: { framesLost, fecRecovered, idrRequests, corruptReports, unitsLost, unitsReceived } };
+}
 // The page tries at most four times, three seconds apart; a burst must not keep making sockets and certificates.
 const MAX_RTC_OFFERS = 4;
 const RTC_OFFER_WINDOW_MS = 12_000;
@@ -633,6 +641,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
             padsPerSecond: padWindowCount, lastPad: { ...lastPadWire },
             // Since the session began, not per second: how the picture came back after frames were left out (page-refs.ts).
             recovery: { ...recovery },
+            // The console's leg (only a real console has it; since the stream began): the page's stats overlay shows it.
+            ...consoleCounters(opts.research),
           });
           opts.research?.addLeg({ frames: counters.frames, kbps: Math.round((counters.bytes * 8) / 1000), dropped: counters.dropped });
           counters.frames = 0;

@@ -131,6 +131,7 @@ function reserved(code: string): string | null {
   if (/^Control(Left|Right)$/.test(code)) return t('Ctrl is not recommended: pressing W while holding it makes the browser close the tab (Ctrl+W).');
   if (/^Meta(Left|Right)$/.test(code)) return t('The operating system takes the Windows/Command key.');
   if (code === 'F5' || code === 'F11' || code === 'F12') return t('{key} is used by the browser (refresh, full screen, developer tools).', { key: code });
+  if (code === 'F2') return t('F2 shows and hides the stream numbers over the picture.');
   return null;
 }
 

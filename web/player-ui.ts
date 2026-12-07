@@ -14,7 +14,8 @@ import { convertSensitivity, dismissMeasuring, FEEL_PRESETS, offerMeasuring, pre
 import { BACKDROP_WIDTH, hasPicture, sparkPlan } from './stage-look.ts';
 import { consoleName } from './ps5.ts';
 import { study } from './study-ui.ts';
-import { keyLayout, mouseFeel, stage } from './tester.ts';
+import { keyLayout, mouseFeel, stage, streamStats } from './tester.ts';
+import { overlayLines } from './stats-overlay.ts';
 import { KEY_STYLES, type KeyStyle } from './key-style.ts';
 import { save, saved, toast, toastOffer, wireTabs } from './ui.ts';
 
@@ -636,6 +637,36 @@ document.addEventListener('gtp:stats', (e) => {
   }
 });
 
+// ------------------------------------------------------------------ the stream's numbers over the picture (F2)
+
+// Twice a second while it is on and a game is: cheap enough to leave on (a few numbers read, one text node written).
+const overlayEl = $<HTMLElement>('statsOverlay');
+const overlayBtn = $<HTMLButtonElement>('hudOverlay');
+let overlayOn = saved('gtp.statsOverlay', '0') === '1';
+let overlayTimer: ReturnType<typeof setInterval> | null = null;
+function paintOverlay(): void {
+  overlayEl.textContent = overlayLines(streamStats.snapshot()).join('\n');
+}
+function applyOverlay(): void {
+  const show = overlayOn && live;
+  overlayEl.hidden = !show;
+  overlayBtn.setAttribute('aria-pressed', String(overlayOn));
+  if (show && !overlayTimer) {
+    paintOverlay();
+    overlayTimer = setInterval(paintOverlay, 500);
+  } else if (!show && overlayTimer) {
+    clearInterval(overlayTimer);
+    overlayTimer = null;
+  }
+}
+function toggleOverlay(): void {
+  overlayOn = !overlayOn;
+  save('gtp.statsOverlay', overlayOn ? '1' : '0');
+  applyOverlay();
+}
+overlayBtn.addEventListener('click', toggleOverlay);
+onLang(() => overlayTimer && paintOverlay());
+
 // ------------------------------------------------------------------ screenshot and clip
 
 function download(blob: Blob, name: string): void {
@@ -936,6 +967,7 @@ document.addEventListener('gtp:link', (e) => {
     }
   }
   paintHud();
+  applyOverlay();
 });
 
 // ------------------------------------------------------------------ keys (when the game does not have them)
@@ -954,6 +986,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   // The few keys that tune the mouse work while the game has it too (they are not the game's: no layout binds them).
+  // F2 is bound by no layout (keymap.ts keeps it free): the stream's numbers come and go while playing too.
+  if (live && e.code === 'F2' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target)) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    toggleOverlay();
+    return;
+  }
   if (live && stage.locked && !e.ctrlKey && !e.metaKey && !e.altKey && (study.key(e.code) || feelKey(e.code))) {
     e.preventDefault();
     e.stopImmediatePropagation();

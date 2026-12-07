@@ -13,7 +13,7 @@ import { applyMeasuredCalibration, measureCalibration, type GameFactory } from '
 import { renderGame } from '../src/testbed/render.ts';
 import { TpsGame, defaultTpsSettings } from '../src/testbed/tps.ts';
 import { renderTps } from '../src/testbed/tpsrender.ts';
-import { CODEC } from '../src/bridge/protocol.ts';
+import { CODEC, type VideoHeader } from '../src/bridge/protocol.ts';
 import { QUALITY_PRESETS, megabytesPerHour, type QualityPreset } from '../src/bridge/quality.ts';
 import { clearMissing, getLang, LANG_NAMES, missingKeys, N_, onLang, t, translate } from '../src/i18n/index.ts';
 import { BridgeClient, rtcWanted } from './bridge-client.ts';
@@ -35,6 +35,9 @@ import { toast, toastOffer } from './ui.ts';
 import { decodeProfileLink, profileFromHash, profileLink } from './profile-link.ts';
 import { claimTitle, profileForTitle, type RunningTitle } from './game-profile.ts';
 import { Rumble } from './rumble.ts';
+import { HardwareDecode, type OverlaySnapshot } from './stats-overlay.ts';
+import { findSpsCodec } from '../src/bridge/h264.ts';
+import type { DisplaySample } from '../src/bridge/playout.ts';
 
 const TICK = 0.004;
 type Mode = 'fps' | 'tps' | 'console';
@@ -578,6 +581,10 @@ function connectConsole(): void {
   hitchesSeen = 0;
   touchHitches.clear();
   touchSawFrame = false;
+  skippedSeen = 0;
+  lastSample = null;
+  streamCodec = '';
+  streamHardware = null;
   client.connect(bridgeUrl.value, bridgeToken, consoleMac, chosenQuality(), lockToggle.checked);
 }
 $<HTMLButtonElement>('bridgeConnect').addEventListener('click', connectConsole);
@@ -899,11 +906,13 @@ setInterval(followPicture, 250);
 setInterval(() => {
   const sample = player.meter.take();
   typicalDecode.push(sample.decodeMaxMs);
+  lastSample = sample;
   followPicture();
   if (document.hidden) return;
   showSoundNote();
   if (mode !== 'console' || client.state !== 'ready') return;
   hitchesSeen += sample.hitches;
+  skippedSeen += sample.skipped;
   const delay = player.playout.delayMs;
   // The touch menu leads with one plain word (as the signal indicator over the picture judges it), the numbers after it.
   touchHitches.push(sample.hitches);
@@ -1250,7 +1259,51 @@ $<HTMLButtonElement>('profileShare').addEventListener('click', () => {
   });
 });
 
-client.onVideo = (header, payload) => player.push(header, payload);
+// ---------------------------------------------------------------- the numbers over the picture (web/stats-overlay.ts)
+//
+// Gathered here, shown by player-ui.ts (F2). Whether the graphics card decodes the stream is asked once per codec; when
+// it does not, the page says so once, since software decoding is what makes a high quality stutter (stream-research.md 5).
+const hardwareDecode = new HardwareDecode();
+let streamCodec = '';
+let streamHardware: boolean | null = null;
+let toldSoftware = false;
+let lastSample: DisplaySample | null = null;
+let skippedSeen = 0;
+function noteCodec(header: VideoHeader, payload: Uint8Array): void {
+  if (!header.key || header.codec !== CODEC.H264) return;
+  const codec = findSpsCodec(payload);
+  if (!codec || codec === streamCodec) return;
+  streamCodec = codec;
+  streamHardware = null;
+  void hardwareDecode.ask(codec).then((hw) => {
+    if (codec !== streamCodec) return;
+    streamHardware = hw;
+    if (hw === false && !toldSoftware) {
+      toldSoftware = true;
+      toast(t('This browser decodes the picture without the graphics card, which can stutter at a high quality. If it does, choose a lower quality.'), 'warn', 8000);
+    }
+  });
+}
+export const streamStats = {
+  snapshot(): OverlaySnapshot {
+    const rtc = client.serverStats.rtc as { resent?: number; givenUp?: number } | undefined;
+    const c = client.serverStats.console as OverlaySnapshot['console'] | undefined;
+    const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+    return {
+      width: player.width, height: player.height, fpsShown: lastSample?.shown ?? 0, fpsIn: client.fpsIn, kbps: client.kbpsIn,
+      codec: streamCodec, hardware: streamHardware, decodeMs: typicalDecode.ms, decodeMaxMs: lastSample?.decodeMaxMs ?? 0,
+      delayMs: player.playout.delayMs, skipped: lastSample?.skipped ?? 0, hitches: lastSample?.hitches ?? 0, skippedTotal: skippedSeen, hitchesTotal: hitchesSeen,
+      rttMs: client.rttMs, transport: client.transport, resent: num(rtc?.resent), givenUp: num(rtc?.givenUp), partsLost: client.partsLost,
+      bridgeDropped: num(client.serverStats.dropped),
+      console: c && typeof c === 'object' ? { framesLost: num(c.framesLost), fecRecovered: num(c.fecRecovered), idrRequests: num(c.idrRequests), unitsLost: num(c.unitsLost), unitsReceived: num(c.unitsReceived) } : null,
+    };
+  },
+};
+
+client.onVideo = (header, payload) => {
+  noteCodec(header, payload);
+  player.push(header, payload);
+};
 client.onAudioInfo = (info) => void audio.start(info);
 client.onAudio = (lost, payload) => audio.push(lost, payload);
 
@@ -2457,6 +2510,13 @@ async function runE2e(): Promise<void> {
     await sleep(50);
     check('the stats button opens the connection panel', !$<HTMLElement>('statsPanel').hidden && $<HTMLElement>('hudStats').getAttribute('aria-pressed') === 'true');
     click('hudStats');
+    // The stream's numbers over the picture (F2, or the item under More), refreshed twice a second.
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F2', bubbles: true, cancelable: true }));
+    await sleep(600);
+    const numbers = $<HTMLElement>('statsOverlay');
+    check('F2 puts the stream numbers over the picture', !numbers.hidden && /\d+×\d+ · \d+ fps shown/.test(numbers.textContent ?? '') && /Decode .* pacing \+\d+ ms/.test(numbers.textContent ?? ''), numbers.textContent ?? '');
+    click('hudOverlay');
+    check('and the item under More takes them away', numbers.hidden && $<HTMLElement>('hudOverlay').getAttribute('aria-pressed') === 'false');
     // The mouse feel: in a card beside the picture (to be changed with the game in view), and in a panel of its own on the left
     // over the picture (for full screen); the starting points and sliders change the profile the settings page shows.
     check('the mouse feel is in its card beside the picture while its panel is closed', $<HTMLElement>('feelSlot').contains($<HTMLElement>('qSens')));
