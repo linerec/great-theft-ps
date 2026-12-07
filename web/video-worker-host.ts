@@ -19,6 +19,8 @@ export interface HostedPlayer {
   fitCanvas: boolean;
   onNeedKeyframe: () => void;
   onFrame: (header: VideoHeader) => void;
+  onCodecFailed?: (codec: 'hevc', reason: string) => void;
+  hevcPrefix?: 'hev1' | 'hvc1';
   readonly playout: { delayMs: number; intervalMs: number; worstLateMs: number };
   readonly meter: { take(): DisplaySample };
   readonly waiting: number;
@@ -62,6 +64,7 @@ export class WorkerHost<C extends { width: number; height: number }> {
     else if (m.t === 'lost') p.lost();
     else if (m.t === 'active') p.inputActive();
     else if (m.t === 'close') p.close();
+    else if (m.t === 'hevc') p.hevcPrefix = m.prefix;
   }
 
   /** Send the counters. Call every STATS_EVERY_MS. */
@@ -80,6 +83,7 @@ export class WorkerHost<C extends { width: number; height: number }> {
     const p = this.#d.makePlayer(canvas);
     this.#player = p;
     p.onNeedKeyframe = () => this.#d.post({ t: 'keyframe' });
+    p.onCodecFailed = (codec, reason) => this.#d.post({ t: 'codec-failed', codec, reason });
     p.onFrame = (header) =>
       this.#d.post({ t: 'frame', header, at: this.#d.timeOrigin + p.lastFrameAt, width: canvas.width, height: canvas.height, decoded: p.decoded, dropped: p.dropped });
   }

@@ -19,6 +19,8 @@ class FakePlayer implements HostedPlayer {
   fitCanvas = false;
   onNeedKeyframe: () => void = () => {};
   onFrame: (header: VideoHeader) => void = () => {};
+  onCodecFailed?: (codec: 'hevc', reason: string) => void;
+  hevcPrefix?: 'hev1' | 'hvc1';
   playout = { delayMs: 0, intervalMs: 0, worstLateMs: 0 };
   window = emptySample();
   meter = {
@@ -143,5 +145,14 @@ describe('the picture worker\'s side (WorkerHost)', () => {
     p.error = 'EncodingError: the decoder gave up'; // by itself, between two frames
     host.tick();
     assert.deepEqual(posted.filter((m) => m.t === 'error').map((m) => (m as { message: string }).message), ['unsupported codec 2: request H.264 for a browser', 'EncodingError: the decoder gave up']);
+  });
+
+  it('passes how the browser names HEVC to the player, and says when HEVC did not decode', () => {
+    const { host, posted, players, canvas } = setup();
+    host.handle({ t: 'canvas', canvas });
+    host.handle({ t: 'hevc', prefix: 'hvc1' });
+    assert.equal(players[0]!.hevcPrefix, 'hvc1');
+    players[0]!.onCodecFailed!('hevc', 'refused');
+    assert.deepEqual(posted.at(-1), { t: 'codec-failed', codec: 'hevc', reason: 'refused' });
   });
 });

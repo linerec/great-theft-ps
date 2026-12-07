@@ -54,6 +54,16 @@ export class WorkerVideoPlayer {
   height = 0;
   onNeedKeyframe: () => void = () => {};
   onFrame: (header: VideoHeader) => void = () => {};
+  /** As on the page's player: HEVC does not decode in this browser (told by the worker). */
+  onCodecFailed: (codec: 'hevc', reason: string) => void = () => {};
+  #hevcPrefix: 'hev1' | 'hvc1' = 'hev1';
+  get hevcPrefix(): 'hev1' | 'hvc1' {
+    return this.#hevcPrefix;
+  }
+  set hevcPrefix(prefix: 'hev1' | 'hvc1') {
+    this.#hevcPrefix = prefix;
+    this.#post({ t: 'hevc', prefix });
+  }
   /** The worker itself stopped (its script did not load, or something in it was not caught): no picture will come. */
   onFailure: (reason: string) => void = () => {};
   /** The pacing as the worker last reported it. Replaced, never changed, as on the page's player. */
@@ -180,6 +190,7 @@ export class WorkerVideoPlayer {
     const m = readFromWorker(data);
     if (!m) return;
     if (m.t === 'keyframe') this.onNeedKeyframe();
+    else if (m.t === 'codec-failed') this.onCodecFailed(m.codec, m.reason);
     else if (m.t === 'error') this.error = m.message;
     else if (m.t === 'frame') {
       this.decoded = m.decoded;

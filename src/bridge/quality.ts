@@ -3,7 +3,8 @@
 // Video quality requests. Presets are starting points built from the console-side profile fields that the
 // reference client exposes (resolution, frame rate, bitrate, codec). Anything outside the console's own
 // presets (for example 640x360 at 1000 kbps, below its 360p preset of 2000 kbps) is UNVERIFIED against a
-// real console: it may be refused or rounded. A browser needs H.264 (HEVC decoding is not available everywhere).
+// real console: it may be refused or rounded. The presets ask for H.264, which every browser decodes; the page asks for
+// HEVC instead where the browser decodes it and the person chose it (web/codec-choice.ts).
 
 export type QualityPreset = 'saver' | 'balanced' | 'low-latency' | 'quality';
 

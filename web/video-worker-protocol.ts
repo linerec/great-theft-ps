@@ -29,7 +29,9 @@ export type ToWorker =
   /** The player is giving input (VideoPlayer.inputActive), on the worker's clock as it arrives. */
   | { t: 'active' }
   /** A new stream begins (VideoPlayer.close): the decoder and the pace start afresh, the counters go on. */
-  | { t: 'close' };
+  | { t: 'close' }
+  /** How this browser names the HEVC decoder (VideoPlayer.hevcPrefix). */
+  | { t: 'hevc'; prefix: 'hev1' | 'hvc1' };
 
 /** The pacing as the page shows it: what tester.ts reads from `player.playout`. */
 export interface PlayoutView {
@@ -64,7 +66,9 @@ export type FromWorker =
   /** The stream needs a key frame to go on (VideoPlayer.onNeedKeyframe). */
   | { t: 'keyframe' }
   /** VideoPlayer.error changed. '' is never sent: the player does not take an error back either. */
-  | { t: 'error'; message: string };
+  | { t: 'error'; message: string }
+  /** HEVC does not decode in this browser (VideoPlayer.onCodecFailed). */
+  | { t: 'codec-failed'; codec: 'hevc'; reason: string };
 
 /**
  * The message for one encoded frame, and what goes with it by handing over. The bytes are not copied: `data`'s buffer
@@ -107,6 +111,7 @@ export function readFromWorker(data: unknown): FromWorker | null {
   if (!record(data)) return null;
   if (data.t === 'keyframe') return { t: 'keyframe' };
   if (data.t === 'error') return typeof data.message === 'string' && data.message !== '' ? { t: 'error', message: data.message } : null;
+  if (data.t === 'codec-failed') return data.codec === 'hevc' && typeof data.reason === 'string' ? { t: 'codec-failed', codec: 'hevc', reason: data.reason } : null;
   if (data.t === 'frame') {
     const header = readHeader(data.header);
     if (!header || !num(data.at) || !count(data.width) || !count(data.height) || !count(data.decoded) || !count(data.dropped)) return null;

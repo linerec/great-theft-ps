@@ -4,6 +4,8 @@
 // console page, lets the page drive keyboard/mouse input, and waits for the page's report. Also checks what the
 // simulated console itself received (the server-side truth). Needs Chrome or Edge; run with `npm run e2e`.
 // `E2E_WORKER=1 npm run e2e` runs the same checks with the picture decoded and drawn by a worker (the page's ?worker=1).
+// `E2E_GPU=1 npm run e2e` leaves the graphics card on (no --disable-gpu, no SwiftShader): the system's hardware codecs are
+// then there, which the HEVC check needs on a Mac; some of the picture checks may read colours a little differently.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -97,7 +99,8 @@ const bridge = await startBridge({
 
 const profileDir = mkdtempSync(path.join(tmpdir(), 'gtp-e2e-'));
 const url = e2ePageUrl(bridge.url, 'e2e=1'); // the PS5 page is the default view
-const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', `--user-data-dir=${profileDir}`, url], { stdio: 'ignore', windowsHide: true });
+const gpuFlags = process.env.E2E_GPU === '1' ? [] : ['--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const child = spawn(chrome, ['--headless=new', ...gpuFlags, '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', `--user-data-dir=${profileDir}`, url], { stdio: 'ignore', windowsHide: true });
 
 let exitCode = 1;
 try {

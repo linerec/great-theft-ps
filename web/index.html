@@ -232,6 +232,13 @@
                     <span id="qualityNote" class="muted small"></span>
                     <span class="muted small" data-i18n>Changing this while connected briefly disconnects, then reconnects at the new quality.</span>
                   </div>
+                  <div id="codecOpt" class="opt" hidden data-i18n-attr="title" title="HEVC (H.265) gives a sharper picture for the same data, and is offered only where this browser can decode it. If it does not play, the page goes back to H.264 by itself and keeps to H.264 in this browser.">
+                    <label for="videoCodec" data-i18n>Video format</label>
+                    <select id="videoCodec">
+                      <option value="h264" selected data-i18n>H.264 (plays everywhere)</option>
+                      <option value="hevc" data-i18n>HEVC (sharper for the same data)</option>
+                    </select>
+                  </div>
                   <div class="opt" data-i18n-attr="title" title="Smooth: frames are shown at a steady beat, delayed only by the lag seen in the last minute, so late frames do not look like stalls. While you press or steer, only the lag of the last seconds is covered, so the game answers sooner. Balanced: the same, but delayed less. Minimum delay: frames are shown as they arrive.">
                     <label for="playoutMode" data-i18n>Display mode</label>
                     <select id="playoutMode">

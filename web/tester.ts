@@ -31,12 +31,14 @@ import { neuralScreenCheck, platformOfThisDevice, rendererOfThisDevice, type PcC
 import { ENHANCE_MODES, ENHANCE_NAMES, GlUpscaler, outputSize, parseEnhance, VideoElementOutput, videoOutputSupported, type EnhanceMode, type FrameOutput } from './enhance.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
 import { fallbackTextBox, padBusy, pictureFallback, rateConnection, Series, sessionActive, touchStatus } from './player-logic.ts';
-import { toast, toastOffer } from './ui.ts';
+import { save, saved, toast, toastOffer } from './ui.ts';
 import { decodeProfileLink, profileFromHash, profileLink } from './profile-link.ts';
 import { claimTitle, profileForTitle, type RunningTitle } from './game-profile.ts';
+import { codecToAsk, hevcBrokenHere, hevcName, type HevcName } from './codec-choice.ts';
 import { Rumble } from './rumble.ts';
 import { HardwareDecode, type OverlaySnapshot } from './stats-overlay.ts';
 import { findSpsCodec } from '../src/bridge/h264.ts';
+import { findHevcCodec } from '../src/bridge/hevc.ts';
 import type { DisplaySample } from '../src/bridge/playout.ts';
 
 const TICK = 0.004;
@@ -571,8 +573,35 @@ $<HTMLButtonElement>('regGo').addEventListener('click', async () => {
 });
 void refreshRegistered();
 
-/** The quality the page asks for when it connects: a console fixes resolution and frame rate when the stream starts. */
-const chosenQuality = (): { preset: string } => ({ preset: $<HTMLSelectElement>('qualityPreset').value });
+// HEVC where this browser decodes it (web/codec-choice.ts): the choice is shown only then, and taken back for good in
+// this browser when the player finds that it does not play after all.
+const codecSelect = $<HTMLSelectElement>('videoCodec');
+let hevcHere: HevcName | null = null;
+const hevcBroken = (): boolean => hevcBrokenHere(saved('gtp.hevc.broken'), navigator.userAgent);
+codecSelect.value = saved('gtp.codec') === 'hevc' ? 'hevc' : 'h264';
+void hevcName().then((name) => {
+  hevcHere = name;
+  if (name) player.hevcPrefix = name;
+  $<HTMLElement>('codecOpt').hidden = !name || hevcBroken();
+});
+codecSelect.addEventListener('change', () => {
+  save('gtp.codec', codecSelect.value);
+  // Like the quality: the console fixes the codec when the stream starts.
+  if (client.state === 'ready' && client.link === 'ps5') connectConsole();
+});
+player.onCodecFailed = (_codec, reason) => {
+  save('gtp.hevc.broken', navigator.userAgent);
+  codecSelect.value = 'h264';
+  $<HTMLElement>('codecOpt').hidden = true;
+  toast(t('HEVC did not play in this browser ({reason}). Connecting again with H.264, which this browser will keep to.', { reason }), 'warn', 8000);
+  if (sessionActive(client.state)) connectConsole();
+};
+
+/** The quality the page asks for when it connects: a console fixes resolution, frame rate and codec when the stream starts. */
+const chosenQuality = (): { preset: string; codec?: 'hevc' } => ({
+  preset: $<HTMLSelectElement>('qualityPreset').value,
+  ...(codecToAsk(codecSelect.value, hevcHere, hevcBroken()) === 'hevc' ? { codec: 'hevc' as const } : {}),
+});
 function connectConsole(): void {
   // A browser lets a page make sound only after a tap or click, and this runs in one: unlock before anything is awaited.
   audio.unlock();
@@ -1270,8 +1299,8 @@ let toldSoftware = false;
 let lastSample: DisplaySample | null = null;
 let skippedSeen = 0;
 function noteCodec(header: VideoHeader, payload: Uint8Array): void {
-  if (!header.key || header.codec !== CODEC.H264) return;
-  const codec = findSpsCodec(payload);
+  if (!header.key || (header.codec !== CODEC.H264 && header.codec !== CODEC.HEVC)) return;
+  const codec = header.codec === CODEC.H264 ? findSpsCodec(payload) : findHevcCodec(payload, hevcHere ?? 'hev1');
   if (!codec || codec === streamCodec) return;
   streamCodec = codec;
   streamHardware = null;
@@ -2064,6 +2093,73 @@ async function codecChecks(check: (name: string, ok: boolean, detail?: string) =
     );
   } catch (e) {
     check('H.264 from a real encoder decodes through the player', false, String(e));
+  }
+
+  // HEVC from the browser's own encoder, where it has one: the codec string the player reads from the stream's parameter
+  // sets (src/bridge/hevc.ts) has to be one the browser's decoder takes, and the picture has to come through the player.
+  // Skipped (and said so) where the browser cannot encode HEVC; headless Chrome usually cannot.
+  {
+    const name = 'HEVC from a real encoder: the codec string is read from the stream and the picture decodes through the player';
+    try {
+      const w = 320;
+      const h = 180;
+      let encodeAs = '';
+      for (const c of ['hev1.1.6.L93.B0', 'hvc1.1.6.L93.B0']) {
+        const ok = typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: 400_000, framerate: 30, hevc: { format: 'annexb' } } as VideoEncoderConfig).catch(() => ({ supported: false }))).supported;
+        if (ok) {
+          encodeAs = c;
+          break;
+        }
+      }
+      if (!encodeAs) check(`${name} (skipped: this browser cannot encode HEVC)`, true);
+      else {
+        const chunks: { key: boolean; data: Uint8Array; ts: number }[] = [];
+        let encError = '';
+        const enc = new VideoEncoder({
+          output: (c) => {
+            const d = new Uint8Array(c.byteLength);
+            c.copyTo(d);
+            chunks.push({ key: c.type === 'key', data: d, ts: c.timestamp });
+          },
+          error: (e) => (encError = String(e)),
+        });
+        enc.configure({ codec: encodeAs, width: w, height: h, bitrate: 400_000, framerate: 30, hevc: { format: 'annexb' }, latencyMode: 'realtime' } as VideoEncoderConfig);
+        const oc = new OffscreenCanvas(w, h);
+        const o = oc.getContext('2d') as OffscreenCanvasRenderingContext2D;
+        for (let i = 0; i < 12; i++) {
+          o.fillStyle = i < 6 ? '#d02020' : '#2030d0';
+          o.fillRect(0, 0, w, h);
+          const f = new VideoFrame(oc, { timestamp: i * 33333 });
+          enc.encode(f, { keyFrame: i === 0 || i === 6 });
+          f.close();
+        }
+        await enc.flush();
+        const parsed = chunks[0] ? findHevcCodec(chunks[0].data, hevcHere ?? 'hev1') : null;
+        const decodable = parsed !== null && typeof VideoDecoder !== 'undefined' && (await VideoDecoder.isConfigSupported({ codec: parsed }).catch(() => ({ supported: false }))).supported === true;
+        let detail = `encoded as ${encodeAs}, read ${parsed ?? 'nothing'} from the stream, decoder takes it: ${decodable}`;
+        let ok = parsed !== null && /^(hev1|hvc1)\.\d+\.[0-9A-F]+\.[LH]\d+/.test(parsed);
+        if (ok && decodable) {
+          const made = testPlayer(w, h);
+          const p = made.p;
+          if (hevcHere) p.hevcPrefix = hevcHere;
+          let failed = '';
+          p.onCodecFailed = (_c, reason) => (failed = reason);
+          for (const [i, c] of chunks.entries()) {
+            p.push({ codec: CODEC.HEVC, key: c.key, frameId: i + 1, inputSeq: 0, ptsMs: c.ts / 1000 }, c.data);
+            await sleep(15);
+          }
+          await until(() => p.decoded >= chunks.length, 1500);
+          await made.settled();
+          const px = made.pixel(10, 10);
+          made.done();
+          ok = chunks.length >= 10 && p.decoded >= chunks.length - 2 && !failed && px[2]! > px[0]! + 60;
+          detail += `; ${chunks.length} chunks, ${p.decoded} decoded, last pixel rgb ${px[0]},${px[1]},${px[2]}${failed ? `, gave up: ${failed}` : ''}`;
+        }
+        check(name, ok, `${detail}${encError ? `, encoder error ${encError}` : ''}`);
+      }
+    } catch (e) {
+      check(name, false, String(e));
+    }
   }
 
   if (!overlay) {

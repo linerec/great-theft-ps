@@ -307,3 +307,92 @@ describe('a picture enhancement takes the frames instead of the canvas', () => {
     assert.equal(canvasDraws, 1);
   });
 });
+
+describe('the video player and HEVC', () => {
+  // A real encoder's VPS, SPS and PPS (test/hevc.test.ts: x265, Main, level 4) and the start of an IDR picture.
+  const unit = (hex: string): number[] => [0, 0, 0, 1, ...Buffer.from(hex, 'hex')];
+  const KEY = Uint8Array.from([
+    ...unit('40010c01ffff016000000300900000030000030078959809'),
+    ...unit('420101016000000300900000030000030078a00280802d165959a4932bc05a020000030002000003007810'),
+    ...unit('4401c172b46240'), ...unit('2601af'),
+  ]);
+  const hevc = { codec: CODEC.HEVC, key: true, frameId: 1, inputSeq: 0, ptsMs: 0 };
+
+  /** A decoder stand-in: `mode` says whether it gives pictures back, says nothing, or reports an error. */
+  const install = (t: import('node:test').TestContext, mode: 'works' | 'silent' | 'error') => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const g = globalThis as Record<string, unknown>;
+    const saved = { VideoDecoder: g.VideoDecoder, EncodedVideoChunk: g.EncodedVideoChunk, raf: g.requestAnimationFrame, caf: g.cancelAnimationFrame };
+    t.after(() => Object.assign(g, { VideoDecoder: saved.VideoDecoder, EncodedVideoChunk: saved.EncodedVideoChunk, requestAnimationFrame: saved.raf, cancelAnimationFrame: saved.caf }));
+    const made: Array<{ codec: string; decoded: number; closed: boolean }> = [];
+    g.VideoDecoder = class {
+      decodeQueueSize = 0;
+      #o: { output: (f: unknown) => void; error: (e: Error) => void };
+      #me = { codec: '', decoded: 0, closed: false };
+      constructor(o: { output: (f: unknown) => void; error: (e: Error) => void }) {
+        this.#o = o;
+        made.push(this.#me);
+      }
+      configure(c: { codec: string }): void { this.#me.codec = c.codec; }
+      decode(chunk: { timestamp: number }): void {
+        this.#me.decoded++;
+        if (mode === 'works') this.#o.output({ timestamp: chunk.timestamp, displayWidth: 1280, displayHeight: 720, close() {} });
+        if (mode === 'error') this.#o.error(new Error('EncodingError: Decoding error.'));
+      }
+      close(): void { this.#me.closed = true; }
+    };
+    g.EncodedVideoChunk = class { constructor(o: object) { Object.assign(this, o); } };
+    g.requestAnimationFrame = () => 1;
+    g.cancelAnimationFrame = () => {};
+    const p = new VideoPlayer(canvas);
+    p.setPlayout({ mode: 'immediate' });
+    const failed: string[] = [];
+    p.onCodecFailed = (codec, reason) => failed.push(`${codec}: ${reason}`);
+    return { p, made, failed };
+  };
+
+  it('decodes it with the codec string read from the stream, by the name the page says this browser uses', (t) => {
+    const { p, made, failed } = install(t, 'works');
+    p.hevcPrefix = 'hvc1';
+    p.push(hevc, KEY);
+    p.push({ ...hevc, key: false, frameId: 2 }, Uint8Array.from(unit('0201d0')));
+    t.mock.timers.tick(5000);
+    assert.equal(made[0]!.codec, 'hvc1.1.6.L120.90');
+    assert.equal(made[0]!.decoded, 2);
+    assert.deepEqual(failed, []);
+    assert.equal(p.width, 1280);
+  });
+
+  it('gives up, once, when no picture comes out within 3 s of the first key frame (a browser that claims support and decodes nothing)', (t) => {
+    const { p, made, failed } = install(t, 'silent');
+    p.push(hevc, KEY);
+    t.mock.timers.tick(2900);
+    assert.deepEqual(failed, []);
+    t.mock.timers.tick(200);
+    assert.equal(failed.length, 1);
+    assert.match(failed[0]!, /^hevc: no picture came out of the HEVC decoder in 3 s$/);
+    assert.equal(made[0]!.closed, true);
+    p.push({ ...hevc, frameId: 2 }, KEY);
+    t.mock.timers.tick(5000);
+    assert.equal(made.length, 1, 'nothing more is decoded on this stream');
+    assert.equal(failed.length, 1);
+    p.close();
+    p.push({ ...hevc, frameId: 3 }, KEY);
+    assert.equal(made.length, 2, 'a new stream tries again');
+  });
+
+  it('gives up when the decoder reports an error before its first picture', (t) => {
+    const { p, failed } = install(t, 'error');
+    p.push(hevc, KEY);
+    assert.deepEqual(failed, ['hevc: Error: EncodingError: Decoding error.']);
+  });
+
+  it('does not count a hidden tab, which decodes nothing, as a failure', (t) => {
+    const { p, failed } = install(t, 'silent');
+    p.push(hevc, KEY);
+    p.setVisible(false);
+    t.mock.timers.tick(10_000);
+    assert.deepEqual(failed, []);
+  });
+});
+

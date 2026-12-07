@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Draws the frames a bridge sends onto a canvas. Handles PNG (test frames) and H.264 Annex B
-// through WebCodecs (a real console). HEVC is not handled: ask the console for H.264 when using a browser.
+// Draws the frames a bridge sends onto a canvas. Handles PNG (test frames), and H.264 and HEVC Annex B through WebCodecs
+// (a real console). HEVC only where the browser decodes it (web/codec-choice.ts decides whether to ask for it); a
+// browser that says it can and then decodes nothing (Safari has been known to) is reported with onCodecFailed, and the
+// page connects again with H.264.
 //
 // Decoded frames are not drawn the moment they are ready: they go out on the pace the console made them at, a little
 // later than the earliest possible, so that a frame which arrives late does not show as a freeze (see playout.ts).
 // That can be switched off (mode 'immediate'), and what the viewer actually saw is counted either way.
 
 import { findSpsCodec } from '../src/bridge/h264.ts';
+import { findHevcCodec } from '../src/bridge/hevc.ts';
 import { DisplayMeter, Playout, type PlayoutOptions } from '../src/bridge/playout.ts';
 import { CODEC, type VideoHeader } from '../src/bridge/protocol.ts';
 import type { FrameOutput } from './enhance.ts';
@@ -32,6 +35,8 @@ const MAX_BEHIND_MS = 2000;
 const MIN_QUEUE = 30;
 /** Decoded frames waiting for their turn above this count: the oldest goes (a hidden tab draws nothing). */
 const MAX_WAITING = 12;
+/** An HEVC decoder that has given back no picture this long after its first key frame does not decode here. */
+export const HEVC_FIRST_PICTURE_MS = 3000;
 
 interface Waiting {
   frame: VideoFrame;
@@ -64,6 +69,13 @@ export class VideoPlayer {
   onNeedKeyframe: () => void = () => {};
   /** Called for every frame that was drawn, with the header it arrived with. */
   onFrame: (header: VideoHeader) => void = () => {};
+  /**
+   * HEVC did not decode in this browser: the decoder refused the stream, or gave back no picture within
+   * HEVC_FIRST_PICTURE_MS of its first key frame. Called once per stream; nothing more is decoded until close().
+   */
+  onCodecFailed: (codec: 'hevc', reason: string) => void = () => {};
+  /** How this browser names the HEVC decoder for an Annex B stream: 'hev1' (the registration's) or 'hvc1' (codec-choice.ts). */
+  hevcPrefix: 'hev1' | 'hvc1' = 'hev1';
   /** When frames are shown. Replace it with setPlayout(). */
   playout = new Playout();
   /** What went on the screen, for the page's readout and the bridge's measurements. */
@@ -103,6 +115,8 @@ export class VideoPlayer {
   #output: FrameOutput | null = null;
   /** The last time stamp given to the decoder: each frame gets one of its own (see frameStampUs). */
   #lastStampUs = -1;
+  /** HEVC on this stream: has a picture come out yet, has it been given up, and the wait for the first picture. */
+  #hevc: { seen: boolean; failed: boolean; timer: ReturnType<typeof setTimeout> | null } = { seen: false, failed: false, timer: null };
 
   /** The canvas is the page's, or one a page handed to a worker (web/video-worker.ts runs this same class there). */
   constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
@@ -173,6 +187,9 @@ export class VideoPlayer {
   setVisible(visible: boolean): void {
     if (visible === this.#visible) return;
     this.#visible = visible;
+    // A hidden tab decodes nothing: the wait for HEVC's first picture starts again at the next key frame.
+    if (this.#hevc.timer) clearTimeout(this.#hevc.timer);
+    this.#hevc.timer = null;
     for (const w of this.#waiting.splice(0)) w.frame.close();
     this.#waitKey = true;
     this.playout = new Playout(this.#playoutOptions);
@@ -202,7 +219,7 @@ export class VideoPlayer {
   push(header: VideoHeader, data: Uint8Array): void {
     if (!this.#visible && header.codec !== CODEC.PNG) return; // nobody is looking: see setVisible()
     if (header.codec === CODEC.PNG) void this.#png(header, data);
-    else if (header.codec === CODEC.H264) this.#h264(header, data);
+    else if (header.codec === CODEC.H264 || header.codec === CODEC.HEVC) this.#decode(header, data);
     else this.error = `unsupported codec ${header.codec}: request H.264 for a browser`;
   }
 
@@ -218,6 +235,8 @@ export class VideoPlayer {
     this.#pending.clear();
     this.#lastStampUs = -1;
     this.#lastDrawAt = -Infinity;
+    if (this.#hevc.timer) clearTimeout(this.#hevc.timer);
+    this.#hevc = { seen: false, failed: false, timer: null };
     for (const w of this.#waiting.splice(0)) w.frame.close();
     if (this.#raf) cancelAnimationFrame(this.#raf);
     this.#raf = 0;
@@ -404,11 +423,13 @@ export class VideoPlayer {
       output: (frame) => {
         const sent = this.#pending.get(frame.timestamp);
         this.#pending.delete(frame.timestamp);
+        this.#hevc.seen = true;
         if (sent) this.meter.decoded(performance.now() - sent.at, decoder.decodeQueueSize);
         this.#ready(frame, sent?.header);
       },
       error: (e) => {
         this.error = String(e);
+        if (this.#isHevc(codec) && !this.#hevc.seen) return this.#hevcFailed(String(e));
         this.#decoder = null;
         this.#codec = '';
         this.#waitKey = true;
@@ -421,21 +442,53 @@ export class VideoPlayer {
       // A codec string this browser does not take: said in words, and nothing is decoded (the caller asks for a key frame,
       // and the next one tries again).
       this.error = String(e);
+      if (this.#isHevc(codec)) this.#hevcFailed(String(e));
       return;
     }
     this.#decoder = decoder;
     this.#waitKey = true;
   }
 
-  #h264(header: VideoHeader, data: Uint8Array): void {
+  #isHevc(codec: string): boolean {
+    return codec.startsWith('hev1.') || codec.startsWith('hvc1.');
+  }
+
+  /** HEVC does not work here: said once, and nothing more is decoded on this stream. */
+  #hevcFailed(reason: string): void {
+    if (this.#hevc.failed) return;
+    this.#hevc.failed = true;
+    if (this.#hevc.timer) clearTimeout(this.#hevc.timer);
+    this.#hevc.timer = null;
+    try {
+      this.#decoder?.close();
+    } catch {
+      /* already closed */
+    }
+    this.#decoder = null;
+    this.onCodecFailed('hevc', reason);
+  }
+
+  #decode(header: VideoHeader, data: Uint8Array): void {
     if (typeof VideoDecoder === 'undefined') {
       this.error = 'WebCodecs is not available in this browser';
       return;
     }
-    if (header.key) {
-      const codec = findSpsCodec(data);
-      if (codec && (codec !== this.#codec || !this.#decoder)) this.#configure(codec);
+    const hevc = header.codec === CODEC.HEVC;
+    if (hevc && this.#hevc.failed) {
+      this.dropped++;
+      return;
     }
+    if (header.key) {
+      const codec = hevc ? findHevcCodec(data, this.hevcPrefix) : findSpsCodec(data);
+      if (codec && (codec !== this.#codec || !this.#decoder)) this.#configure(codec);
+      if (hevc && this.#decoder && !this.#hevc.seen && !this.#hevc.timer) {
+        this.#hevc.timer = setTimeout(() => {
+          this.#hevc.timer = null;
+          if (!this.#hevc.seen) this.#hevcFailed(`no picture came out of the HEVC decoder in ${HEVC_FIRST_PICTURE_MS / 1000} s`);
+        }, HEVC_FIRST_PICTURE_MS);
+      }
+    }
+    if (this.#hevc.failed) return;
     if (!this.#decoder) {
       this.dropped++;
       this.onNeedKeyframe();

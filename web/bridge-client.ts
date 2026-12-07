@@ -127,7 +127,7 @@ export class BridgeClient {
    * `token` is only needed when the bridge listens beyond its own computer. `quality` is what the stream starts with.
    * `lock`: do not hand this connection over when another of this person's clients asks for the console.
    */
-  connect(url: string, token = '', consoleMac = '', quality?: { preset: string }, lock = false): void {
+  connect(url: string, token = '', consoleMac = '', quality?: { preset: string; codec?: 'h264' | 'hevc' }, lock = false): void {
     this.disconnect();
     this.#set('connecting', url);
     // The bridge answers each person in the language they read: it is told at the time of connecting (a later change of language

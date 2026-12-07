@@ -245,4 +245,5 @@ export const KO_PLAY: Record<string, string> = {
   'To this page: left out {dropped}': '이 페이지까지: 뺀 프레임 {dropped}',
   'From the PS5: packets lost {lost} ({share}%), frames lost {frames}, repaired {fec}, key frames asked {idr}': 'PS5에서: 잃은 패킷 {lost} ({share}%), 잃은 프레임 {frames}, 복구 {fec}, 키 프레임 요청 {idr}',
   'This browser decodes the picture without the graphics card, which can stutter at a high quality. If it does, choose a lower quality.': '이 브라우저는 그래픽카드 없이 화면을 디코딩합니다. 높은 화질에서는 끊길 수 있으니, 끊기면 화질을 낮추세요.',
+  'HEVC did not play in this browser ({reason}). Connecting again with H.264, which this browser will keep to.': '이 브라우저에서 HEVC가 재생되지 않았습니다 ({reason}). H.264로 다시 연결하고, 이 브라우저에서는 앞으로 H.264를 씁니다.',
 };

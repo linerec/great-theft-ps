@@ -189,4 +189,16 @@ describe('whether a browser can hand a canvas to a worker', () => {
     assert.equal(workerPictureSupported({ ...all, HTMLCanvasElement: class {} }), false);
     assert.equal(workerPictureSupported({}), false, 'Node: nothing of it');
   });
+
+  it('tells the worker how the browser names HEVC, and tells the page when HEVC did not decode there', () => {
+    const { worker, player } = setup();
+    const failed: string[] = [];
+    player.onCodecFailed = (codec, reason) => failed.push(`${codec}: ${reason}`);
+    player.hevcPrefix = 'hvc1';
+    assert.deepEqual(worker.sent.at(-1)!.message, { t: 'hevc', prefix: 'hvc1' });
+    assert.equal(player.hevcPrefix, 'hvc1');
+    worker.say({ t: 'codec-failed', codec: 'hevc', reason: 'no picture' });
+    worker.say({ t: 'codec-failed', codec: 'vp9', reason: 'not ours' });
+    assert.deepEqual(failed, ['hevc: no picture']);
+  });
 });
