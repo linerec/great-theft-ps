@@ -153,8 +153,8 @@ export interface BridgeOptions {
   devReload?: DevReload;
   /** What is running, for the page's small version line (GET /api/version). */
   version?: { number?: string; commit: string; subject: string; startedAt: string };
-  /** Replaces network discovery and registration. For tests. */
-  api?: Pick<ApiOptions, 'discover' | 'register' | 'psn' | 'session' | 'network' | 'wake'>;
+  /** Replaces network discovery and registration (for tests); the backups and the home folder of the owner's status view. */
+  api?: Pick<ApiOptions, 'discover' | 'register' | 'psn' | 'session' | 'network' | 'wake' | 'home' | 'backups'>;
   log?: (line: string) => void;
   /**
    * The WebRTC data channel for the picture, sound and pads (on unless `enabled` is false). `dropOutgoing` throws away
@@ -286,7 +286,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         return send(res, 308, { 'Content-Type': 'text/plain', Location: `https://${hostName(req.headers.host)}${req.url ?? '/'}`, 'Cache-Control': 'no-store' }, 'Use https');
       }
       if (opts.store && (req.url ?? '').startsWith('/api/')) {
-        const api: ApiOptions = { store: opts.store, ...(face.token !== undefined ? { token: face.token } : {}), ...(accounts ? { accounts } : {}), ...(opts.version ? { version: opts.version } : {}), ...(opts.research ? { research: opts.research } : {}), ...(opts.handover ? { handover: opts.handover } : {}), ...(opts.study ? { study: opts.study } : {}), ...(opts.settings ? { settings: opts.settings } : {}), ...(face.trusted.length ? { trustedHosts: face.trusted } : {}), ...opts.api, log };
+        const api: ApiOptions = { store: opts.store, ...(face.token !== undefined ? { token: face.token } : {}), ...(accounts ? { accounts } : {}), ...(opts.version ? { version: opts.version } : {}), ...(opts.research ? { research: opts.research } : {}), ...(opts.handover ? { handover: opts.handover } : {}), ...(opts.study ? { study: opts.study } : {}), ...(opts.settings ? { settings: opts.settings } : {}), ...(face.trusted.length ? { trustedHosts: face.trusted } : {}), playing: () => (active && !active.ended ? active.holder() : null), ...opts.api, log };
         void handleApi(req, res, api).catch(() => send(res, 500, { 'Content-Type': 'text/plain' }, 'error'));
         return;
       }

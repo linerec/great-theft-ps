@@ -118,7 +118,7 @@ export const OWNER_ONLY: ReadonlyArray<{ method: string; test: (path: string) =>
   { method: 'POST', test: (p) => p === '/api/register' || p === '/api/session-check' || p.startsWith('/api/psn/') || p === '/api/stream/tuning' },
   { method: 'DELETE', test: (p) => p.startsWith('/api/consoles/') },
 ];
-export const isOwnerOnly = (method: string | undefined, pathname: string): boolean => pathname.startsWith('/api/users') || OWNER_ONLY.some((o) => o.method === method && o.test(pathname));
+export const isOwnerOnly = (method: string | undefined, pathname: string): boolean => pathname.startsWith('/api/users') || pathname.startsWith('/api/owner/') || OWNER_ONLY.some((o) => o.method === method && o.test(pathname));
 
 const str = (v: unknown, max = 200): string => (typeof v === 'string' ? v.slice(0, max) : '');
 

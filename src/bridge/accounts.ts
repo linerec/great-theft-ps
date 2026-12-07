@@ -530,6 +530,38 @@ export class AccountStore {
     this.#save('usage.json', this.#usage);
   }
 
+  /**
+   * What an encrypted backup keeps of the accounts (backups.ts): the people with their password hashes and limits, what
+   * was played, the extra minutes and requests. Not the sessions or open invitations: after a restore people log in again.
+   */
+  backupData(): { users: UserRecord[]; usage: UsageFile; family: FamilyFile } {
+    return JSON.parse(JSON.stringify({ users: this.#users, usage: this.#usage, family: this.#family }));
+  }
+
+  /**
+   * Puts the accounts of a backup into a directory (`npm run consoles -- import-accounts`). Refuses to replace accounts that
+   * are there unless `force`; checks the shape, so a damaged copy cannot leave half a store. Returns how many people.
+   */
+  static restore(dir: string, data: unknown, o: { force?: boolean } = {}): number {
+    const d = data as { users?: unknown; usage?: unknown; family?: unknown } | null;
+    const users = Array.isArray(d?.users) ? (d!.users as UserRecord[]) : null;
+    const ok = users !== null && users.length > 0 && users.every((u) => u && typeof u.name === 'string' && NAME_RE.test(u.name) && (u.role === 'owner' || u.role === 'member') && (u.password === null || (typeof u.password === 'string' && u.password.startsWith('scrypt$'))));
+    if (!ok || !users.some((u) => u.role === 'owner')) throw new AccountError('unknown', 'this backup holds no accounts');
+    if (AccountStore.exists(dir) && !o.force) throw new AccountError('exists', 'accounts are already set up here');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const write = (file: string, value: unknown): void => {
+      const target = path.join(dir, file);
+      writeFileSync(`${target}.tmp`, JSON.stringify(value, null, 2), { mode: 0o600 });
+      renameSync(`${target}.tmp`, target);
+    };
+    write('accounts.json', users);
+    write('usage.json', d!.usage && typeof d!.usage === 'object' ? d!.usage : {});
+    write('family.json', d!.family && typeof d!.family === 'object' ? d!.family : { extra: {}, requests: {} });
+    write('sessions.json', []);
+    write('invites.json', []);
+    return users.length;
+  }
+
   /** For the command line: has anything been set up in this directory? */
   static exists(dir: string): boolean {
     return existsSync(path.join(dir, 'accounts.json'));

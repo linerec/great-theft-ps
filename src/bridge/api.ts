@@ -19,6 +19,10 @@
 //   POST   /api/wake              { mac }  sends the wake-up datagram to a console in rest mode (it does not wait; connecting
 //                                 does: the link wakes a console that is in rest mode before it asks for a session)
 //   GET    /api/version           what is running: the version number, the commit, its subject and when it started
+//   GET    /api/owner/status      (owner) the server at a glance: version and a waiting update, the updater's last lines and
+//                                 refused commits, the consoles' answer, who plays, today's minutes, the backups, and what this
+//                                 request says about the install (HTTPS, the proxy's X-Real-IP, the host name). Read only.
+//   POST   /api/owner/backup      (owner) { passphrase }  an encrypted copy of the registrations and accounts, as a download
 //   GET    /api/busy              (this computer only) whether a stream is running, for the updater
 //   GET    /api/handover          whether this client hands the console over to this project's other clients, and its name
 //   GET    /api/stream/stats      measurements of the running or last stream (totals, one sample per second, events)
@@ -57,6 +61,11 @@ import type { SettingsStore } from './settings-store.ts';
 import { defaultProfile, validateProfile } from '../engine/profile.ts';
 import { originAllowed } from './static.ts';
 import { accountHint, profileIdOf, type ConsoleStore } from '../console/store.ts';
+import { BackupError } from '../console/backup.ts';
+import path from 'node:path';
+import type { Backups } from './backups.ts';
+import { consoleFacts, peopleFacts, readDeploy, requestFacts } from './owner-status.ts';
+import type { Holder } from './server.ts';
 
 export interface ApiOptions {
   store: ConsoleStore;
@@ -86,6 +95,12 @@ export interface ApiOptions {
   settings?: SettingsStore;
   /** This computer's usable network addresses. Replaced by tests. */
   network?: () => NetworkInterfaceInfo[];
+  /** GTP_HOME, where the updater writes deploy.log and bad-commits.txt. Default: the folder of the console store. */
+  home?: string;
+  /** The daily encrypted copies, and the owner's download. Without it the download answers 404. */
+  backups?: Backups;
+  /** Who plays now (server.ts), for the owner's status view. */
+  playing?: () => Holder | null;
   log?: (line: string) => void;
 }
 
@@ -225,6 +240,41 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, opts:
       // Kept for this account: it replaces an earlier registration of the same account and leaves those of other accounts.
       const saved = store.put(result, body.host, { accountId: account, ...(typeof body.label === 'string' ? { label: body.label } : {}) });
       json(res, 200, { console: withProfiles(saved), registered: profileIdOf(account) });
+    } else if (url.pathname.startsWith('/api/owner/')) {
+      // The owner's view of the server. isOwnerOnly refuses members before this; checked again here for the token-less case.
+      if (!isOwner) return json(res, 403, { error: 'owner-only' }), true;
+      if (req.method === 'GET' && url.pathname === '/api/owner/status') {
+        const accounts = opts.accounts;
+        const backups = opts.backups;
+        const last = backups?.list()[0];
+        json(res, 200, {
+          version: opts.version ?? null,
+          deploy: readDeploy(opts.home ?? path.dirname(store.file)),
+          playing: opts.playing?.() ?? null,
+          people: accounts ? peopleFacts(accounts) : null,
+          timeZone: accounts?.timeZone ?? null,
+          backups: backups ? { off: backups.off, last: last ? new Date(last.at).toISOString() : null, count: backups.list().length, keep: backups.keep } : null,
+          consoles: await consoleFacts(store, discover),
+          request: requestFacts(req, opts.trustedHosts ?? []),
+        });
+      } else if (req.method === 'POST' && url.pathname === '/api/owner/backup') {
+        if (!opts.backups) return json(res, 404, { error: 'unknown endpoint' }), true;
+        const body = (await readBody(req)) as { passphrase?: unknown };
+        if (typeof body.passphrase !== 'string') return json(res, 400, { error: 'weak-passphrase' }), true;
+        let text: string;
+        try {
+          text = opts.backups.make(body.passphrase.slice(0, 500));
+        } catch (e) {
+          if (e instanceof BackupError) return json(res, 400, { error: e.code }), true;
+          throw e;
+        }
+        log('the owner downloaded an encrypted backup');
+        const day = new Date().toISOString().slice(0, 10);
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="gtp-backup-${day}.gtpbackup"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Length': Buffer.byteLength(text) });
+        res.end(text);
+      } else {
+        json(res, 404, { error: 'unknown endpoint' });
+      }
     } else if (req.method === 'GET' && url.pathname === '/api/handover') {
       // Whether this client takes part in handing the console over, and under which name the others see it.
       const h = opts.handover?.status();

@@ -20,6 +20,8 @@
 //          --accounts            people log in (see accounts.ts): the owner has no limit, others have minutes per day. Needed for the internet.
 //          --time-zone <name>    where a day ends for those minutes (default: GTP_TIMEZONE or America/New_York)
 //          --owner-name <name>   the name of the owner invited on the first start (default: owner)
+// GTP_BACKUP_PASSPHRASE (environment, at least 10 characters): a daily encrypted copy of the registrations and accounts in
+//          GTP_HOME/backups, the newest 7 kept (backups.ts). Without it there are no automatic copies.
 //          --phone               set up phone access (once): asks Tailscale for the certificate if there is none (see phone.ts)
 //          --no-phone            do not answer on the tailnet address, whatever else is there
 // Phone access is automatic: when Tailscale is running and there is a certificate for this computer's name, the same
@@ -40,6 +42,7 @@ import { locateConsole } from '../console/locate.ts';
 import { ConsoleStore, defaultStorePath } from '../console/store.ts';
 import { readVersion } from './version.ts';
 import { AccountStore } from './accounts.ts';
+import { Backups } from './backups.ts';
 import { DevReload } from './devreload.ts';
 import { makeGuard } from './guard.ts';
 import { CoreLink } from './core-link.ts';
@@ -180,6 +183,16 @@ if (!args['no-runs'] && linkKind === 'ps5') {
 // client's stream. --no-handover leaves it out.
 const handover = args['no-handover'] || linkKind !== 'ps5' ? undefined : new Handover({ store, log, ...(args.name?.[0] ? { name: args.name[0] } : {}) });
 await handover?.start();
+// Daily encrypted copies (backups.ts); they wait while somebody plays.
+const backups = new Backups({
+  dir: path.join(path.dirname(defaultStorePath()), 'backups'),
+  store,
+  ...(accounts ? { accounts } : {}),
+  passphrase: process.env.GTP_BACKUP_PASSPHRASE,
+  busy: () => research.state === 'streaming' || research.state === 'connecting',
+  log,
+});
+backups.start();
 const bridge = await startBridge({
   host,
   port,
@@ -200,6 +213,7 @@ const bridge = await startBridge({
   research,
   pathProbe: probeTailscalePath,
   ...(handover ? { handover } : {}),
+  api: { backups, home: path.dirname(defaultStorePath()) },
   log,
   createLink: () =>
     linkKind === 'ps5' ? new Ps5Link({ store, research, log, ...(handover ? { handover } : {}), ...(args['no-wake'] ? { wake: false } : {}), ...(args['no-locate'] ? {} : { locate: (rec: { mac: string; host: string }) => locateConsole(rec) }) }) : new CoreLink({ command: first('core', ''), args: args['core-arg'] ?? [], log }),
@@ -239,6 +253,7 @@ if (accounts) {
   }
 }
 console.log(`Registered consoles are kept in ${store.file} (secrets: keep that file private).`);
+console.log(backups.off ? `Backups: no daily copy (${backups.off === 'no-passphrase' ? 'set GTP_BACKUP_PASSPHRASE to have one' : 'GTP_BACKUP_PASSPHRASE is shorter than 10 characters'}). The owner can still download one from the page.` : `Backups: an encrypted copy every day in ${backups.dir}, the newest ${backups.keep} kept.`);
 if (handover) console.log(handover.listening ? `Handover: other Great Theft P.S clients with the same console registration can ask this one to let go (UDP ${handover.port}, encrypted; lock it on the page, or start with --no-handover).` : `Handover: UDP ${handover.port} is not available here, so other clients cannot ask this one to let go.`);
 if (linkSim) console.log(`SIMULATED LINK between this bridge and the page: ${linkSimName} (${linkSim.note}). Each way ${linkSim.down.delayMs} ms + up to ${linkSim.down.jitterMs} ms, a ${linkSim.down.stallMs} ms stall about every ${Math.round(linkSim.down.stallEveryMs / 1000)} s, ${linkSim.down.kbps} kbit/s down.`);
 console.log('Ctrl+C to stop.\n');

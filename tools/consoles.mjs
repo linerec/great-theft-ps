@@ -7,6 +7,10 @@
 //   npm run consoles -- path                      where the registrations are kept
 //   npm run consoles -- export <file> [--force]   write a passphrase-protected copy
 //   npm run consoles -- import <file>             add the consoles of such a copy to this computer
+//   npm run consoles -- import-accounts <file> [--force]
+//                                                 put the accounts of a server's backup (GTP_HOME/backups, or the owner's
+//                                                 download from the page) into this computer's accounts folder. Refused when
+//                                                 accounts are already set up here, unless --force. Restart the bridge after.
 //
 // The passphrase is asked for on the terminal (not shown). For scripts, set GTP_PASSPHRASE instead.
 // The copy is encrypted, but it holds the keys to your console: move it by USB stick or a private channel and delete it
@@ -17,6 +21,8 @@ import { createInterface } from 'node:readline';
 
 import { BackupError, decryptBackup, encryptBackup, MIN_PASSPHRASE } from '../src/console/backup.ts';
 import { ConsoleStore, defaultStorePath } from '../src/console/store.ts';
+import { AccountError, AccountStore } from '../src/bridge/accounts.ts';
+import path from 'node:path';
 
 const [command, ...rest] = process.argv.slice(2);
 const flags = new Set(rest.filter((a) => a.startsWith('--')));
@@ -112,8 +118,23 @@ try {
     if (!result.added.length && !result.updated.length && result.accountId !== 'taken') console.log('Nothing new in that copy.');
     console.log('Next: open the PS5 page and connect to the console once. That proves the console accepts this registration from this computer.');
     console.log('Then delete the copy file.');
+  } else if (command === 'import-accounts') {
+    const file = positional[0];
+    if (!file) fail('usage: npm run consoles -- import-accounts <file> [--force]');
+    if (!existsSync(file)) fail(`${file} does not exist.`);
+    const pass = process.env.GTP_PASSPHRASE ?? (await askHidden('Passphrase of the copy: '));
+    const copy = decryptBackup(readFileSync(file, 'utf8'), pass);
+    const dir = path.join(path.dirname(defaultStorePath()), 'accounts');
+    try {
+      const people = AccountStore.restore(dir, copy?.accounts, { force: flags.has('--force') });
+      console.log(`Restored ${people} account(s) into ${dir}. Everybody logs in again (sessions are not kept in a backup).`);
+      console.log('Restart the bridge so that it reads them.');
+    } catch (e) {
+      if (!(e instanceof AccountError)) throw e;
+      fail(e.code === 'exists' ? `Accounts are already set up in ${dir}. Add --force to replace them with the copy's.` : 'That copy holds no accounts (a copy made by `export` has only the consoles).');
+    }
   } else {
-    console.log('usage: npm run consoles -- list | path | export <file> [--force] | import <file>');
+    console.log('usage: npm run consoles -- list | path | export <file> [--force] | import <file> | import-accounts <file> [--force]');
     process.exit(command ? 2 : 0);
   }
 } catch (e) {
