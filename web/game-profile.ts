@@ -5,8 +5,10 @@
 // GET /api/discover. A profile saved while a game is known keeps the game's title id (`game.id`); when that game is seen
 // running again, the page switches to it. This project's own.
 //
-// STATUS: the headers are read the way chiaki-ng reads them and tested against a simulated console only. Whether a PS5
-// still answers with them while a Remote Play session is streaming needs a real PS5 to confirm.
+// STATUS: the headers are read the way chiaki-ng reads them. A real PS5 (system 14.40, 2026-12-07) did NOT send them:
+// with a game running and no stream, its answer had only host-id, host-name, host-type, host-request-port,
+// system-version and the protocol version. So on a PS5 the game is never known and a profile is never switched to by
+// itself; a PS4 may still send them (not tried). Another source (the PSN presence of the account) would be needed.
 
 import type { Profile } from '../src/engine/profile.ts';
 

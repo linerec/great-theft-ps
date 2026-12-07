@@ -580,6 +580,11 @@ the sound against the picture and the pad messages:
   aiming sent **no rumble message** (0 at the bridge, 0 at the page). Still open: whether a PS5 game sends rumble to a
   client that says it is a DUALSHOCK 4 at all (a PS5 game may only speak to a DualSense, whose haptics come as sound),
   or only for stronger events (shooting, a crash). The bridge now counts what arrives (`StreamStats.pad`).
+- *Profile per game (`web/game-profile.ts`):* does not work on a PS5. With a game running, the console's discovery
+  answer had no `running-app-titleid` or `running-app-name` (only host id, name, type, request port, system version,
+  protocol version), so the page never learns the game. A PS4 may still send them (not tried).
+- Not checked yet: the new default mouse values turning the view in a game (walking with W, the pause menu and the
+  in-game phone worked), and a real phone.
 
 **Next, not built (too risky without a real PS5 to try them on):**
 
