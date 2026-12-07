@@ -238,6 +238,23 @@ describe('playing with a login', () => {
     assert.ok(!c.messages.some((m) => m.type === 'ready'));
   });
 
+  it('tells somebody who finds the console taken who is playing, since when, and how long they have left', async () => {
+    const r = await rig(); // kid: 1 minute a day
+    const kid = await r.session('kid', 'kid-password-1');
+    const owner = await r.session('owner', 'owner-password');
+    const before = Date.now();
+    const playing = await open(r.bridge.port, kid);
+    await until(() => playing.messages.some((m) => m.type === 'ready'));
+    const other = await open(r.bridge.port, owner);
+    assert.equal(await other.closed, 4409);
+    const busy = other.messages.find((m) => m.code === 'busy');
+    assert.equal(busy.holder.name, 'kid');
+    assert.ok(busy.holder.since >= before && busy.holder.since <= Date.now());
+    assert.ok(busy.holder.remainingSeconds > 0 && busy.holder.remainingSeconds <= 60, String(busy.holder.remainingSeconds));
+    playing.ws.close();
+    await playing.closed;
+  });
+
   it('keeps the seconds already played when the member leaves early', async () => {
     const r = await rig();
     const kid = await r.session('kid', 'kid-password-1');

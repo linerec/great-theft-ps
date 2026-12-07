@@ -243,9 +243,10 @@ describe('resuming after a lost page connection', () => {
     next.open();
     ws.message({ type: 'ready', resume: secret });
     assert.equal(client.state, 'resuming', 'an old socket cannot change the new connection');
-    next.message({ type: 'error', code: 'busy', message: 'another client is connected' });
+    next.message({ type: 'error', code: 'busy', message: 'another client is connected', holder: { name: 'Jiho', since: 1000, remainingSeconds: 90 } });
     next.drop(4409);
     assert.equal(client.state, 'closed');
+    assert.deepEqual(client.holder, { name: 'Jiho', since: 1000, remainingSeconds: 90 }, 'who holds the console is kept for the page to say');
     const count = FakeSocket.sockets.length;
     ctx.mock.timers.tick(10_000);
     assert.equal(FakeSocket.sockets.length, count);

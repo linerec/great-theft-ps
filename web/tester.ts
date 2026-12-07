@@ -1373,7 +1373,7 @@ client.onChange = () => {
   $<HTMLElement>('cRtt').textContent = client.rttMs > 0 ? `${client.rttMs.toFixed(1)} ms` : '-';
   paintPath();
   paintLatency();
-  document.dispatchEvent(new CustomEvent('gtp:link', { detail: { state: client.state, detail: client.detail, link: String(client.serverStats.link ?? '') } }));
+  document.dispatchEvent(new CustomEvent('gtp:link', { detail: { state: client.state, detail: client.detail, link: String(client.serverStats.link ?? ''), holder: client.holder } }));
   applyTouch();
   if (client.state !== 'ready') rumble.stop(); // no console to say "stop" any more
 };

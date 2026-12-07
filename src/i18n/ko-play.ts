@@ -23,6 +23,9 @@ export const KO_PLAY: Record<string, string> = {
   'Disconnected.': '연결을 끊었습니다.',
   'Could not reach the server. Try again in a moment.': '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.',
   'Another device is using this PS5.': '다른 기기가 이 PS5를 쓰고 있습니다.',
+  'Another device is using this PS5 (since {since}).': '다른 기기가 이 PS5를 쓰고 있습니다 ({since}부터).',
+  '{name} is playing (since {since}).': '{name} 님이 플레이 중입니다 ({since}부터).',
+  '{name} is playing (since {since}, {minutes} min left).': '{name} 님이 플레이 중입니다 ({since}부터, {minutes}분 남음).',
 
   // web/mouse-feel.ts
   'Crisp': '또렷하게',

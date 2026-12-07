@@ -54,6 +54,13 @@ export function rtcWanted(search = typeof location === 'undefined' ? '' : locati
   }
 }
 
+/** The bridge's word on who holds the console, if it is well formed. */
+export function readHolder(v: unknown): BridgeClient['holder'] {
+  const h = v as { name?: unknown; since?: unknown; remainingSeconds?: unknown } | null;
+  if (!h || typeof h !== 'object' || typeof h.since !== 'number') return null;
+  return { name: typeof h.name === 'string' && h.name ? h.name : null, since: h.since, remainingSeconds: typeof h.remainingSeconds === 'number' ? h.remainingSeconds : null };
+}
+
 export class BridgeClient {
   state: BridgeState = 'idle';
   detail = '';
@@ -64,6 +71,8 @@ export class BridgeClient {
   kbpsIn = 0;
   serverStats: Record<string, unknown> = {};
   link = '';
+  /** Who had the console when the bridge said it was taken (see server.ts Holder), for the page to say whom to ask. */
+  holder: { name: string | null; since: number; remainingSeconds: number | null } | null = null;
   /** How the picture comes: 'udp' (the data channel) or 'tcp' (the WebSocket). */
   transport: 'udp' | 'tcp' = 'tcp';
   /** Pictures given up over the data channel (a piece did not come in time). */
@@ -129,6 +138,7 @@ export class BridgeClient {
    */
   connect(url: string, token = '', consoleMac = '', quality?: { preset: string; codec?: 'h264' | 'hevc' }, lock = false): void {
     this.disconnect();
+    this.holder = null;
     this.#set('connecting', url);
     // The bridge answers each person in the language they read: it is told at the time of connecting (a later change of language
     // applies to the next connection).
@@ -507,6 +517,7 @@ export class BridgeClient {
         this.serverStats = m;
       } else if (m.type === 'status' || m.type === 'error') {
         if (m.type === 'error' && ['unauthorized', 'quota-exhausted', 'quota-ended', 'link-closed', 'busy', 'link', 'resume-gone'].includes(String(m.code))) this.#fatalClose = true;
+        if (m.type === 'error' && m.code === 'busy') this.holder = readHolder(m.holder);
         this.detail = `${m.type === 'error' ? 'error' : String(m.state)}: ${String(m.detail ?? m.message ?? '')}`;
         this.onChange();
       }

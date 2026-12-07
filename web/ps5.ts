@@ -5,8 +5,8 @@
 
 import { getBridgeToken, noteRunningTitle, setConsoleMac, stage, whyNoApi } from './tester.ts';
 import { runningTitleOf } from './game-profile.ts';
-import { OVERLAY_FADE_MS, overlayMayFade, SessionTally, sessionSummary, type PlayedSession } from './stage-look.ts';
-import { closedWithError, CONNECTED_KEY, describeClosed, needsLogin, presenceShown, sessionActive, setupSteps, stepsView, type SetupStep, type StepState } from './player-logic.ts';
+import { OVERLAY_FADE_MS, overlayMayFade, type PlayedSession, sessionSummary, SessionTally } from './stage-look.ts';
+import { closedWithError, CONNECTED_KEY, describeClosed, type Holder, needsLogin, presenceShown, sessionActive, setupDone, type SetupStep, setupSteps, type StepState, stepsView } from './player-logic.ts';
 import { parseHash } from './settings-logic.ts';
 import { save, saved } from './ui.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
@@ -70,7 +70,7 @@ const S = {
   /** The PSN account being renamed: `mac/profile`, or '' when none is. */
   renaming: '',
   interfaces: [] as Array<{ address: string; netmask: string }>,
-  link: { state: 'idle', detail: '', name: '' },
+  link: { state: 'idle', detail: '', name: '', holder: null as Holder | null },
   busy: false,
   message: '' as string,
   messageKind: '' as '' | 'ok' | 'err',
@@ -465,7 +465,7 @@ function renderStage(): void {
   $<HTMLElement>('heroTitle').textContent = S.login ? 'PS5' : !S.apiOk ? t('Not connected to the server') : !c ? t('Register your PS5') : state === 'connecting' ? t('Connecting to {name}', { name: c.nickname || 'PS5' }) : state === 'closed' ? t('The connection has ended') : state === 'ended' ? t('Session ended') : c.nickname || 'PS5';
   $<HTMLElement>('heroSub').textContent =
     state === 'connecting' ? (S.link.detail.startsWith('connecting: ') ? S.link.detail.slice(12) : t('Please wait…'))
-    : state === 'closed' ? describeClosed(S.link.detail)
+    : state === 'closed' ? describeClosed(S.link.detail, S.link.holder)
     : state === 'ended' && played ? sessionSummary(played)
     : c && presence ? `${t(presence.text)} · ${c.target.toUpperCase().replace('-', ' ')}`
     : '';
@@ -592,7 +592,7 @@ $<HTMLButtonElement>('routeMore').addEventListener('click', () => {
 });
 $<HTMLButtonElement>('routeClose').addEventListener('click', () => $<HTMLDialogElement>('routeDialog').close());
 document.addEventListener('gtp:link', (e) => {
-  const d = (e as CustomEvent<{ state: string; detail: string; link: string }>).detail;
+  const d = (e as CustomEvent<{ state: string; detail: string; link: string; holder?: Holder | null }>).detail;
   const was = S.link.state;
   if (d.state === 'connecting' && S.link.state !== 'connecting') Object.assign(fade, { connectingAt: performance.now(), frames: stage.frames });
   if (d.state === 'ready' && S.link.state !== 'ready') fade.readyAt = performance.now();
@@ -602,7 +602,7 @@ document.addEventListener('gtp:link', (e) => {
   }
   if (d.state === 'ready' && !sessionActive(S.link.state)) tally.start(performance.now());
   if (d.state === 'closed' && S.link.state !== 'closed') played = tally.end(performance.now());
-  S.link = { state: d.state, detail: d.detail, name: d.link };
+  S.link = { state: d.state, detail: d.detail, name: d.link, holder: d.holder ?? null };
   if (d.state === 'ready') {
     // A stream works in this browser: the setup steps can go (stepsView). And the console is on now, whatever the look
     // before the stream said ("rest mode" before it was woken), so after the stream its card says "On".

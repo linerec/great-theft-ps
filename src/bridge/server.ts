@@ -219,10 +219,20 @@ interface AttachedClient {
   readonly rtcLive: boolean;
 }
 
+/** Who holds the console, for somebody else who finds it taken: their name (null without logins), since when, and their time left. */
+export interface Holder {
+  name: string | null;
+  /** When the session began (ms since 1970). */
+  since: number;
+  /** Seconds left today for a person with a limit; null: no limit (or no logins). */
+  remainingSeconds: number | null;
+}
+
 interface Session {
   client: AttachedClient | null;
   player: PublicUser | null;
   secret: string;
+  holder(): Holder;
   streaming: boolean;
   /** stop() was called: the session is on its way out and only waits for the link to let go. */
   readonly ended: boolean;
@@ -379,10 +389,15 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       if (found) opts.research.notePath(found);
     };
 
+    const startedAt = Date.now();
     const session: Session = {
       client: first,
       player,
       secret: randomBytes(16).toString('hex'),
+      holder() {
+        const left = player && accounts ? accounts.remainingSeconds(player.name) : null;
+        return { name: player?.name ?? null, since: startedAt, remainingSeconds: left === null ? null : Math.max(0, left - unsaved) };
+      },
       streaming: false,
       get ended() {
         return stopped;
@@ -749,7 +764,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
           sendJson({ type: 'error', code: 'resume-gone', message: 'the session cannot be taken back' });
           return conn.close(4410, 'no session to resume');
         } else {
-          sendJson({ type: 'error', code: 'busy', message: 'another client is connected' });
+          // Who has it, so that the person who finds it taken knows whom to ask (the family sees each other's names anyway).
+          sendJson({ type: 'error', code: 'busy', message: 'another client is connected', holder: held.holder() });
           return conn.close(4409, 'busy');
         }
       }
@@ -762,7 +778,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         return conn.close(4410, 'no session to resume');
       }
       if (active) {
-        sendJson({ type: 'error', code: 'busy', message: 'another client is connected' });
+        sendJson({ type: 'error', code: 'busy', message: 'another client is connected', holder: active.holder() });
         return conn.close(4409, 'busy');
       }
       authed = true;

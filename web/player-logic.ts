@@ -291,11 +291,32 @@ export function warningText(seconds: number): string {
   return t('{minutes} min left today.', { minutes: Math.round(seconds / 60) });
 }
 
+/** Who holds the console, as the bridge says when it is taken (src/bridge/server.ts Holder). */
+export interface Holder {
+  name: string | null;
+  since: number;
+  remainingSeconds: number | null;
+}
+
+/** "19:10": a time of day on this device's clock, the way a family says when somebody started. */
+export function timeOfDay(ms: number): string {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Who is playing, for somebody who finds the console taken: "Jiho is playing (since 19:10, 23 min left)." */
+export function describeHolder(h: Holder): string {
+  const since = timeOfDay(h.since);
+  if (h.name === null) return t('Another device is using this PS5 (since {since}).', { since });
+  if (h.remainingSeconds === null) return t('{name} is playing (since {since}).', { name: h.name, since });
+  return t('{name} is playing (since {since}, {minutes} min left).', { name: h.name, since, minutes: Math.ceil(h.remainingSeconds / 60) });
+}
+
 /** What a closed connection's reason is called for the person (the page's own words are English codes). */
-export function describeClosed(detail: string): string {
+export function describeClosed(detail: string, holder: Holder | null = null): string {
   if (detail === '' || detail === 'disconnected') return t('Disconnected.');
   if (detail === 'connection failed') return t('Could not reach the server. Try again in a moment.');
-  if (detail === 'another client is connected') return t('Another device is using this PS5.');
+  if (detail === 'another client is connected') return holder ? describeHolder(holder) : t('Another device is using this PS5.');
   return detail;
 }
 

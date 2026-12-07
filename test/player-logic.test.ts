@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, closedWithError, CONNECTED_KEY, DEFAULT_LOOK, describeClosed, fallbackTextBox, needsLogin, presenceShown, stepsView, viewportContent, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, setupDone, setupSteps, timeLeft, touchStatus, warningsCrossed, warningText,
+  captureName, closedWithError, CONNECTED_KEY, DEFAULT_LOOK, describeClosed, fallbackTextBox, needsLogin, presenceShown, stepsView, viewportContent, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, setupDone, setupSteps, timeLeft, touchStatus, warningsCrossed, warningText, describeHolder, timeOfDay,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -254,6 +254,15 @@ describe('describeClosed', () => {
       assert.match(describeClosed('another client is connected'), /다른 기기/);
       assert.equal(describeClosed('오늘 사용할 수 있는 시간이 끝났습니다'), '오늘 사용할 수 있는 시간이 끝났습니다');
     });
+  });
+  it('says who is playing, since when and how long they have left, when the bridge said who holds the console', () => {
+    const since = new Date(2026, 11, 7, 19, 10).getTime();
+    assert.equal(timeOfDay(since), '19:10');
+    assert.equal(timeOfDay(new Date(2026, 0, 1, 7, 5).getTime()), '07:05');
+    assert.equal(describeClosed('another client is connected', { name: 'Jiho', since, remainingSeconds: 23 * 60 - 20 }), 'Jiho is playing (since 19:10, 23 min left).');
+    assert.equal(describeHolder({ name: 'Dad', since, remainingSeconds: null }), 'Dad is playing (since 19:10).');
+    assert.equal(describeHolder({ name: null, since, remainingSeconds: null }), 'Another device is using this PS5 (since 19:10).');
+    inKorean(() => assert.equal(describeHolder({ name: 'Jiho', since, remainingSeconds: 60 }), 'Jiho 님이 플레이 중입니다 (19:10부터, 1분 남음).'));
   });
 });
 
