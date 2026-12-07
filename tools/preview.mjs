@@ -30,6 +30,7 @@ import { startBridge } from '../src/bridge/server.ts';
 import { AccountStore } from '../src/bridge/accounts.ts';
 import { ConsoleStore } from '../src/console/store.ts';
 import { SettingsStore } from '../src/bridge/settings-store.ts';
+import { Backups } from '../src/bridge/backups.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -69,6 +70,10 @@ if (flag('accounts')) {
   console.log(`Logins: owner or aiden (${minutes} minutes a day), password preview-pass`);
 }
 
+// One daily backup in the temporary folder, so that the owner's status view has one to show (Settings → Advanced).
+const backups = new Backups({ dir: path.join(dir, 'backups'), store, ...(accounts ? { accounts } : {}), passphrase: 'preview backup passphrase' });
+backups.runIfDue();
+
 const bridge = await startBridge({
   host: '127.0.0.1',
   ...(accounts ? { accounts } : {}),
@@ -78,6 +83,8 @@ const bridge = await startBridge({
   settings: new SettingsStore(path.join(dir, 'settings')),
   devReload: new DevReload({ dirs: [path.join(root, 'web'), path.join(root, 'src')] }),
   api: {
+    home: dir,
+    backups,
     discover: async () => ({
       hosts: state === 'absent' ? [] : [{ address: '192.168.1.20', state, statusCode: state === 'ready' ? 200 : 620, hostId: '0123456789AB', hostName: 'Living room PS5', hostType: 'PS5', isPs5: true, target: 'ps5-1', ...(state === 'ready' ? { runningAppTitleId: 'PPSA00001_00', runningAppName: 'Pretend Game' } : {}) }],
     }),

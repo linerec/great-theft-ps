@@ -937,3 +937,13 @@ html[data-lang-pending] body { visibility: hidden; }
 .reg-cards { display: grid; gap: 8px; margin-bottom: 8px; }
 .reg-card { display: grid; gap: 2px; text-align: left; font: inherit; color: var(--ink); background: var(--surface2); border: 2px solid transparent; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
 .reg-card[aria-checked="true"] { border-color: var(--accent); }
+/* The owner's view of the server (web/owner-status.ts). */
+.owner-status h4 { margin: 14px 0 6px; font-size: .92rem; }
+.owner-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 10px 0; font-size: .9rem; }
+.owner-facts dt { color: var(--muted); }
+.owner-facts dd { margin: 0; }
+.owner-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
+.owner-checks li { display: grid; gap: 2px; padding: 6px 10px; border-radius: 8px; background: var(--surface2); border-left: 3px solid var(--muted); }
+.owner-checks li[data-level="ok"] { border-left-color: var(--good); }
+.owner-checks li[data-level="warn"] { border-left-color: var(--warn); }
+.owner-log { white-space: pre-wrap; word-break: break-all; font-size: .78rem; max-height: 10em; overflow: auto; padding: 8px; border-radius: 8px; background: var(--surface2); }

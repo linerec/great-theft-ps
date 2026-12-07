@@ -12,6 +12,7 @@
 import './lang.ts';
 import { locale, onLang, t } from '../src/i18n/index.ts';
 import './account-ui.ts';
+import './owner-status.ts';
 import './dev-reload.ts';
 import { setMode, type Mode } from './tester.ts';
 import './ps5.ts';

@@ -686,6 +686,28 @@
 
           <div id="paneAdvanced" class="pane" hidden>
             <h3 class="pane-title" data-i18n>Advanced</h3>
+            <!-- The owner's view of the server (web/owner-status.ts); hidden for everybody else, and the server refuses them too. -->
+            <h3 id="ownerStatusHead" hidden data-i18n>Server status</h3>
+            <div id="ownerStatus" class="owner-status" hidden>
+              <div class="row"><button id="ownerRefresh" class="btn small" type="button" data-i18n>Refresh</button></div>
+              <dl id="ownerFacts" class="owner-facts"></dl>
+              <h4 data-i18n>Install check</h4>
+              <ul id="ownerChecks" class="owner-checks"></ul>
+              <div id="ownerMinutesBox" hidden>
+                <h4 data-i18n>Today</h4>
+                <div class="tablewrap"><table class="users"><thead><tr><th data-i18n>Name</th><th data-i18n>Played</th><th data-i18n>Allowed today</th><th data-i18n>Left</th></tr></thead><tbody id="ownerMinutes"></tbody></table></div>
+              </div>
+              <h4 data-i18n>Download a backup</h4>
+              <p class="muted small" data-i18n>An encrypted copy of the console registrations and the accounts. Choose a passphrase for it here (at least 10 characters); it is needed to restore the copy with <code>npm run consoles -- import</code> and <code>import-accounts</code> (docs/deploy-nas.md).</p>
+              <form id="ownerBackupForm" class="row wrap">
+                <input id="ownerBackupPass" type="password" autocomplete="new-password" minlength="10" required data-i18n-attr="aria-label placeholder" aria-label="Passphrase for the backup" placeholder="Passphrase for the backup">
+                <button class="btn" type="submit" data-i18n>Download backup</button>
+              </form>
+              <p id="ownerBackupMsg" class="callout" role="status"></p>
+              <h4 data-i18n>Updater</h4>
+              <pre id="ownerLog" class="owner-log"></pre>
+              <p id="ownerRefused" class="muted small"></p>
+            </div>
             <h3 data-i18n>Bridge</h3>
             <label><span data-i18n>Bridge address (WebSocket)</span>
               <input id="bridgeUrl" type="text" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="Bridge WebSocket address">
