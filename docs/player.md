@@ -10,6 +10,11 @@ reason is written in words and the button says "Reconnect". Beside it are two ca
 list of consoles and the steps), the connection options, and the route. The second is the mouse feel (below), so that it can be
 changed with the game in view; it has the sensitivity on top and two tabs, the presets (with the picture delay) and fine-tune
 (the sliders and the measuring of the game). The tab chosen last is remembered (`gtp.tab.side`, `gtp.tab.feel2`).
+The five setup steps are left out once a stream has worked in this browser (`gtp.connectedOnce`), and come back when
+something is wrong (the bridge or the console out of reach, no console, a stream that ended with an error). While a stream
+runs, the console's card says "Playing" (it said "Rest mode" for a console that had been woken), and "On" after it. On a
+bridge with logins, nothing behind the login window says that the bridge cannot be reached: the button says "Log in to
+play". Checked with the pretend console in headless Chrome (`npm run preview -- --standby`, `--accounts`) and unit tests.
 
 **While it plays.** Over the picture, shown when the mouse moves and gone after about three seconds of quiet:
 

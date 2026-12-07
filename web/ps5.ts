@@ -5,7 +5,7 @@
 
 import { getBridgeToken, setConsoleMac, stage, whyNoApi } from './tester.ts';
 import { OVERLAY_FADE_MS, overlayMayFade, SessionTally, sessionSummary, type PlayedSession } from './stage-look.ts';
-import { describeClosed, sessionActive, setupDone, setupSteps, type SetupStep, type StepState } from './player-logic.ts';
+import { closedWithError, CONNECTED_KEY, describeClosed, needsLogin, presenceShown, sessionActive, setupSteps, stepsView, type SetupStep, type StepState } from './player-logic.ts';
 import { parseHash } from './settings-logic.ts';
 import { save, saved } from './ui.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
@@ -55,6 +55,10 @@ async function api(method: string, path: string, body?: unknown): Promise<ApiRep
 
 const S = {
   apiOk: false,
+  /** An account bridge with nobody logged in: the login window is up, and nothing behind it says that something is wrong. */
+  login: false,
+  /** The console the stream was started for (its card says "Playing" while it runs). */
+  liveMac: '',
   /** The last answer from /api/consoles (null: no answer), to explain why the bridge is not usable. */
   lastApi: null as { status: number; data: Record<string, any> } | null,
   consoles: [] as ConsoleInfo[],
@@ -90,6 +94,7 @@ async function probe(c: ConsoleInfo): Promise<void> {
 async function load(): Promise<void> {
   const r = await api('GET', '/api/consoles').catch(() => null);
   S.apiOk = !!r?.ok;
+  S.login = needsLogin(r);
   S.lastApi = r;
   S.consoles = (r?.data.consoles ?? []) as ConsoleInfo[];
   S.owner = r?.data.owner === true;
@@ -123,6 +128,7 @@ type Cta = { label: string; note: string; disabled?: boolean; kind?: 'primary' |
 
 function cta(): Cta {
   const c = selectedConsole();
+  if (S.login) return { label: t('Log in to play'), note: '', disabled: true, run: () => {} };
   if (!S.apiOk) return { label: t('Cannot reach the bridge'), note: whyNoApi(S.lastApi), disabled: true, run: () => {} };
   if (!c) return { label: t('Register a console'), note: t('You only do this once. You need the "Link Device" screen on the console and its 8-digit code.'), run: () => $<HTMLDialogElement>('addDialog').showModal() };
   const p = S.presence[c.mac] ?? 'checking';
@@ -132,6 +138,7 @@ function cta(): Cta {
   if (p === 'checking') return { label: t('Looking for the console…'), note: '', disabled: true, run: () => {} };
   if (p === 'absent') return { label: t('Search again'), note: t('The PS5 does not answer at that address. Check that it is on and on the same network.'), kind: 'quiet', run: () => probe(c) };
   const connect = (): void => {
+    S.liveMac = c.mac;
     setConsoleMac(c.mac);
     $<HTMLButtonElement>('bridgeConnect').click();
   };
@@ -156,12 +163,16 @@ function cta(): Cta {
 // ------------------------------------------------------------------ rendering
 
 /** `text` is a sentence for t(). */
-const PRESENCE: Record<Presence, { text: string; kind: string }> = {
+const PRESENCE: Record<Presence | 'playing', { text: string; kind: string }> = {
   checking: { text: N_('Checking'), kind: 'wait' },
   ready: { text: N_('On'), kind: 'on' },
   standby: { text: N_('Rest mode'), kind: 'idle' },
   absent: { text: N_('No answer'), kind: 'off' },
+  playing: { text: N_('Playing'), kind: 'on' },
 };
+/** What a console's card says now: its answer to the last look, or "Playing" while the stream started for it runs. */
+const presenceOf = (c: ConsoleInfo): { text: string; kind: string } =>
+  PRESENCE[presenceShown(S.presence[c.mac], sessionActive(S.link.state) && c.mac === (S.liveMac || selectedConsole()?.mac))];
 
 /** The zones of a route, for t(). */
 const ZONE_NAMES: Record<Zone, string> = { home: N_('At home'), away: N_('Outside'), cloud: N_('Internet') };
@@ -169,6 +180,7 @@ const ZONE_NAMES: Record<Zone, string> = { home: N_('At home'), away: N_('Outsid
 function renderConsoles(): void {
   const box = $<HTMLElement>('ps5Consoles');
   box.textContent = '';
+  if (S.login) return; // behind the login window: no "not connected" for something that only waits for a password
   if (S.consoles.length === 0) {
     const empty = el('div', 'empty');
     empty.append(
@@ -179,7 +191,7 @@ function renderConsoles(): void {
     return;
   }
   for (const c of S.consoles) {
-    const p = PRESENCE[S.presence[c.mac] ?? 'checking'];
+    const p = presenceOf(c);
     const b = el('button', 'console');
     b.type = 'button';
     b.setAttribute('aria-pressed', String(c.mac === (selectedConsole()?.mac ?? '')));
@@ -291,9 +303,13 @@ function renderSteps(): void {
   const steps: Array<[string, StepState]> = states.map(([key, state]) => [label[key], state]);
   const ol = $<HTMLElement>('ps5Steps');
   ol.textContent = '';
-  // Once everything stands, five dots are noise: one line says so, and the dots come back when something needs attention.
-  const allDone = setupDone(states);
+  // Once a stream has worked in this browser the steps are left out, and they come back when something is wrong (stepsView).
+  // Before that, once everything stands, five dots are noise: one line says so.
+  const view = S.login ? 'hidden' : stepsView({ steps: states, connectedBefore: saved(CONNECTED_KEY) === '1', failed: closedWithError(S.link.state, S.link.detail) });
+  ol.hidden = view === 'hidden';
+  const allDone = view === 'done';
   ol.classList.toggle('steps-done', allDone);
+  if (view === 'hidden') return;
   if (allDone) {
     const li = el('li', 'steps-ok');
     li.append(el('span', 'dot', '✔'), el('span', 'lab', t('Setup complete')));
@@ -425,8 +441,8 @@ function renderStage(): void {
   const c = selectedConsole();
   const state = stageState();
   overlay.dataset.state = state;
-  const presence = c ? PRESENCE[S.presence[c.mac] ?? 'checking'] : null;
-  $<HTMLElement>('heroTitle').textContent = !S.apiOk ? t('Not connected to the server') : !c ? t('Register your PS5') : state === 'connecting' ? t('Connecting to {name}', { name: c.nickname || 'PS5' }) : state === 'closed' ? t('The connection has ended') : state === 'ended' ? t('Session ended') : c.nickname || 'PS5';
+  const presence = c && !S.login ? presenceOf(c) : null;
+  $<HTMLElement>('heroTitle').textContent = S.login ? 'PS5' : !S.apiOk ? t('Not connected to the server') : !c ? t('Register your PS5') : state === 'connecting' ? t('Connecting to {name}', { name: c.nickname || 'PS5' }) : state === 'closed' ? t('The connection has ended') : state === 'ended' ? t('Session ended') : c.nickname || 'PS5';
   $<HTMLElement>('heroSub').textContent =
     state === 'connecting' ? (S.link.detail.startsWith('connecting: ') ? S.link.detail.slice(12) : t('Please wait…'))
     : state === 'closed' ? describeClosed(S.link.detail)
@@ -566,6 +582,13 @@ document.addEventListener('gtp:link', (e) => {
   if (d.state === 'ready' && !sessionActive(S.link.state)) tally.start(performance.now());
   if (d.state === 'closed' && S.link.state !== 'closed') played = tally.end(performance.now());
   S.link = { state: d.state, detail: d.detail, name: d.link };
+  if (d.state === 'ready') {
+    // A stream works in this browser: the setup steps can go (stepsView). And the console is on now, whatever the look
+    // before the stream said ("rest mode" before it was woken), so after the stream its card says "On".
+    save(CONNECTED_KEY, '1');
+    const mac = S.liveMac || selectedConsole()?.mac;
+    if (mac) S.presence[mac] = 'ready';
+  }
   render();
 });
 document.addEventListener('gtp:stats', (e) => {

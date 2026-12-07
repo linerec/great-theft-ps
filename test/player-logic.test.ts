@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, describeClosed, fallbackTextBox, viewportContent, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, setupDone, setupSteps, timeLeft, touchStatus, warningsCrossed, warningText,
+  captureName, closedWithError, CONNECTED_KEY, DEFAULT_LOOK, describeClosed, fallbackTextBox, needsLogin, presenceShown, stepsView, viewportContent, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, setupDone, setupSteps, timeLeft, touchStatus, warningsCrossed, warningText,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -287,6 +287,53 @@ describe('the setup steps', () => {
     assert.equal(setupDone(setupSteps({ apiOk: true, hasConsole: true, presence: 'ready', linkState: 'resuming' })), true, 'a brief interruption does not unfold setup again');
     assert.equal(setupDone(setupSteps({ apiOk: true, hasConsole: true, presence: 'ready', linkState: 'connecting' })), false);
     assert.equal(setupDone(setupSteps({ apiOk: false, hasConsole: true, presence: 'ready', linkState: 'ready' })), false, 'the bridge going away brings the dots back');
+  });
+
+  it('are left out once a stream has worked in this browser, and come back when something is wrong', () => {
+    const steps = (o: Partial<Parameters<typeof setupSteps>[0]>) => setupSteps({ apiOk: true, hasConsole: true, presence: 'standby', linkState: 'idle', ...o });
+    // The first time: the steps, then the one line while it streams.
+    assert.equal(stepsView({ steps: steps({}), connectedBefore: false, failed: false }), 'steps');
+    assert.equal(stepsView({ steps: steps({ presence: 'ready', linkState: 'ready' }), connectedBefore: false, failed: false }), 'done');
+    // Afterwards: nothing, before connecting ("Connect" being next is no trouble), while streaming, and after a plain disconnect.
+    assert.equal(stepsView({ steps: steps({}), connectedBefore: true, failed: false }), 'hidden');
+    assert.equal(stepsView({ steps: steps({ presence: 'ready', linkState: 'ready' }), connectedBefore: true, failed: false }), 'hidden');
+    assert.equal(stepsView({ steps: steps({ linkState: 'closed' }), connectedBefore: true, failed: closedWithError('closed', 'disconnected') }), 'hidden');
+    // Something wrong: the steps again.
+    assert.equal(stepsView({ steps: steps({ linkState: 'closed' }), connectedBefore: true, failed: closedWithError('closed', 'connection failed') }), 'steps');
+    assert.equal(stepsView({ steps: steps({ presence: 'absent' }), connectedBefore: true, failed: false }), 'steps');
+    assert.equal(stepsView({ steps: steps({ apiOk: false }), connectedBefore: true, failed: false }), 'steps');
+    assert.equal(stepsView({ steps: steps({ hasConsole: false }), connectedBefore: true, failed: false }), 'steps');
+    assert.equal(CONNECTED_KEY, 'gtp.connectedOnce');
+  });
+
+  it('knows a stream that ended with something wrong from one that was ended', () => {
+    assert.equal(closedWithError('closed', ''), false);
+    assert.equal(closedWithError('closed', 'disconnected'), false);
+    assert.equal(closedWithError('closed', 'another client is connected'), true);
+    assert.equal(closedWithError('ready', 'connection failed'), false, 'only a closed stream');
+  });
+});
+
+describe('what the console card says (presenceShown)', () => {
+  it('says "playing" while the stream runs, whatever the look before it said', () => {
+    assert.equal(presenceShown('standby', true), 'playing');
+    assert.equal(presenceShown(undefined, true), 'playing');
+  });
+  it('says what the console answered otherwise', () => {
+    assert.equal(presenceShown('standby', false), 'standby');
+    assert.equal(presenceShown('ready', false), 'ready');
+    assert.equal(presenceShown('absent', false), 'absent');
+    assert.equal(presenceShown(undefined, false), 'checking');
+    assert.equal(presenceShown('checking', false), 'checking');
+  });
+});
+
+describe('a bridge that asks for a login (needsLogin)', () => {
+  it('is an answer 401 that says login, and nothing else', () => {
+    assert.equal(needsLogin({ status: 401, data: { error: 'unauthorized', login: true } }), true);
+    assert.equal(needsLogin({ status: 401, data: { error: 'unauthorized' } }), false, 'a token bridge: the token is what is missing');
+    assert.equal(needsLogin({ status: 200, data: { consoles: [] } }), false);
+    assert.equal(needsLogin(null), false, 'no answer at all is not a login');
   });
 });
 

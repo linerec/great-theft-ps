@@ -319,6 +319,8 @@ export const KO_VIEWS: Record<string, string> = {
   'On': '켜짐',
   'Rest mode': '대기 모드',
   'No answer': '응답 없음',
+  'Playing': '플레이 중',
+  'Log in to play': '로그인하면 플레이할 수 있습니다',
   'No PS5 registered': '등록된 PS5가 없습니다',
   'Not connected to the bridge': '브리지에 연결되지 않았습니다',
   'Register it once with the button below.': '아래 버튼으로 한 번만 등록하면 됩니다.',
