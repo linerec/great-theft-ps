@@ -128,10 +128,13 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .consoles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* as wide as the card: see .tab-pane */
 /* Tabs in a card: the PS5 card (console, options, route) and the mouse feel (presets, fine-tune). */
-.ctabs { display: flex; gap: 2px; padding: 3px; margin-bottom: 12px; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; }
-.ctabs [role="tab"] { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; font-size: .8rem; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 9px; padding: 7px 4px; cursor: pointer; white-space: nowrap; }
-.ctabs [role="tab"][aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-s); }
-.ctabs [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Underlined, not pills: they looked the same as the choices of a value (Crisp / Balanced / Smooth, .seg), which stay pills.
+   A tab says where you are; a pill says what is chosen. */
+.ctabs { display: flex; gap: 4px; padding: 0; margin-bottom: 12px; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.ctabs [role="tab"] { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; padding: 8px 4px 7px; cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s; }
+.ctabs [role="tab"]:hover { color: var(--ink); }
+.ctabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.ctabs [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm) var(--r-sm) 0 0; }
 /* On the narrowest phones three names do not fit on a line: they fold onto two instead of ending in "…". */
 @media (max-width: 400px) { .ctabs [role="tab"] { white-space: normal; line-height: 1.2; } }
 .tab-pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* minmax(0, …): the column is the card's width, not that of the longest thing in it (a list of accounts pushed the card's content out of it on a phone) */

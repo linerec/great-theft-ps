@@ -212,3 +212,17 @@ describe('type and corners', () => {
     assert.match(rule('.link .lab'), /font: 600 var\(--fs-xs\)/);
   });
 });
+
+describe('tabs and choices', () => {
+  it('look different: a tab is underlined, a chosen value is a pill', () => {
+    const tab = rule('.ctabs [role="tab"]');
+    assert.match(tab, /background: none/);
+    assert.match(tab, /border-bottom: 2px solid transparent/);
+    assert.match(tab, /border-radius: 0/);
+    const chosen = rule('.ctabs [role="tab"][aria-selected="true"]');
+    assert.match(chosen, /border-bottom-color: var\(--accent\)/);
+    assert.doesNotMatch(chosen, /background|box-shadow/, 'no pill under the chosen tab');
+    assert.match(rule('.ctabs'), /background: none/);
+    assert.match(rule('.seg button[aria-pressed="true"]'), /background: var\(--surface\)/, 'the choices of a value stay pills');
+  });
+});
