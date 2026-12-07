@@ -11,6 +11,7 @@ import {
   captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, viewportContent, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, type PictureLook,
 } from './player-logic.ts';
 import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
+import { sparkPlan } from './stage-look.ts';
 import { consoleName } from './ps5.ts';
 import { study } from './study-ui.ts';
 import { keyLayout, mouseFeel, stage } from './tester.ts';
@@ -249,6 +250,7 @@ function openPanel(id: PanelId, open: boolean): void {
       paintFeel();
     }
     if (id === 'studyPanel') study.paint();
+    if (id === 'statsPanel') paintSparks();
     if (id === 'optPanel') moveOptions('panel');
   } else if (id === 'optPanel' && !panelEl(id).hidden) moveOptions('card');
   else if (id === 'feelPanel' && !panelEl(id).hidden) moveFeel('card');
@@ -475,22 +477,41 @@ function spark(c: HTMLCanvasElement, values: readonly number[], size: number, to
   const w = c.width;
   const h = c.height;
   g.clearRect(0, 0, w, h);
-  if (values.length < 2) return;
-  const max = Math.max(top, ...values, 1);
-  const step = w / (size - 1);
-  const x0 = w - (values.length - 1) * step; // the newest value at the right edge
-  const y = (v: number): number => h - 6 - (v / max) * (h - 12);
+  const plan = sparkPlan(values, size, top, w, h);
+  // The base line always, so that a chart with nothing in it yet is a chart waiting for numbers, not an empty box.
   g.beginPath();
-  values.forEach((v, i) => (i === 0 ? g.moveTo(x0, y(v)) : g.lineTo(x0 + i * step, y(v))));
+  g.moveTo(0, plan.baseline);
+  g.lineTo(w, plan.baseline);
+  g.lineWidth = 2;
+  g.strokeStyle = 'rgba(163, 180, 197, .35)';
+  g.stroke();
+  if (plan.points.length === 0) {
+    g.fillStyle = '#a3b4c5';
+    g.font = `${Math.round(h * 0.34)}px system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(t('Measuring…'), w / 2, h / 2 - 4);
+    return;
+  }
+  const [first, ...rest] = plan.points;
+  g.beginPath();
+  g.moveTo(first![0], first![1]);
+  for (const [x, y] of rest) g.lineTo(x, y);
   g.lineJoin = 'round';
   g.lineWidth = 3;
   g.strokeStyle = '#5b9bff';
   g.stroke();
-  g.lineTo(x0 + (values.length - 1) * step, h);
-  g.lineTo(x0, h);
+  g.lineTo(plan.points.at(-1)![0], h);
+  g.lineTo(first![0], h);
   g.closePath();
   g.fillStyle = 'rgba(91, 155, 255, .18)';
   g.fill();
+}
+/** Both charts of the status panel, drawn when it opens too: they were empty boxes until the next second's numbers came. */
+function paintSparks(): void {
+  const preset = $<HTMLSelectElement>('qualityPreset').value as QualityPreset;
+  spark($<HTMLCanvasElement>('sparkRtt'), rtt.values, rtt.size, 60);
+  spark($<HTMLCanvasElement>('sparkFps'), fpsSeries.values, fpsSeries.size, QUALITY_PRESETS[preset]?.fps ?? 60);
 }
 
 // A line that cannot carry the picture: the offer of a lighter one (see StepDownAdvisor for when).
@@ -527,8 +548,7 @@ document.addEventListener('gtp:stats', (e) => {
   if (!panelEl('statsPanel').hidden) {
     $('sparkRttNow').textContent = s.rttMs > 0 ? `${Math.round(s.rttMs)} ms` : '';
     $('sparkFpsNow').textContent = `${s.fps} fps · ${s.kbps} kbps`;
-    spark($<HTMLCanvasElement>('sparkRtt'), rtt.values, rtt.size, 60);
-    spark($<HTMLCanvasElement>('sparkFps'), fpsSeries.values, fpsSeries.size, QUALITY_PRESETS[preset]?.fps ?? 60);
+    paintSparks();
   }
 });
 

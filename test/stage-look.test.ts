@@ -9,6 +9,8 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { sparkPlan } from '../web/stage-look.ts';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = readFileSync(path.join(root, 'web', 'app.css'), 'utf8');
 const html = readFileSync(path.join(root, 'web', 'index.html'), 'utf8');
@@ -83,5 +85,33 @@ describe('the colour of the browser\'s bar', () => {
       delete g.document;
       delete g.getComputedStyle;
     }
+  });
+});
+
+/** The rules inside `@media (prefers-reduced-motion: reduce)` blocks, as one text. */
+const reducedMotion = (): string => [...css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+
+describe('the bar and panels over the picture', () => {
+  it('hide the tip while a panel or the More menu is open (it lay across the panel)', () => {
+    assert.match(css, /\.hud:has\(\.panel:not\(\[hidden\]\), \.hud-more:not\(\[hidden\]\)\) \.hud-tip \{ display: none; \}/);
+  });
+
+  it('let a panel rise into place when it opens, and not for someone who asks for less motion', () => {
+    assert.match(css, /\.panel:not\(\[hidden\]\), \.hud-more:not\(\[hidden\]\) \{ animation: panel-in \.15s/);
+    assert.match(css, /@keyframes panel-in \{ from \{ opacity: 0; transform: translateY\(6px\); \} \}/);
+    assert.match(reducedMotion(), /\.panel, \.hud-more \{ animation: none !important; \}/);
+  });
+});
+
+describe('a chart of the connection', () => {
+  it('has only its base line until there are two numbers, so it reads as waiting rather than broken', () => {
+    assert.deepEqual(sparkPlan([], 60, 60, 480, 80), { baseline: 74, points: [] });
+    assert.deepEqual(sparkPlan([30], 60, 60, 480, 80).points, []);
+  });
+
+  it('puts the newest number at the right edge and the top value at the top of the box', () => {
+    const p = sparkPlan([0, 60], 61, 60, 480, 80);
+    assert.deepEqual(p.points, [[472, 74], [480, 6]]);
+    assert.equal(sparkPlan([0, 120], 61, 60, 480, 80).points[1]![1], 6, 'more than the top: the box grows to it');
   });
 });

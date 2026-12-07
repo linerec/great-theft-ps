@@ -614,6 +614,12 @@ button.hud-pill { cursor: pointer; }
   .hud .panel, #keysPanel { left: 4px; right: 4px; top: 4px; bottom: 4px; width: auto; max-height: none; z-index: 2; padding: 10px 12px; } /* ".hud .panel": the panel's own rule comes later in this file */
 }
 .hud-top, .hud-tip, .hud-bar, .panel { transition: opacity .22s, transform .22s; }
+/* An open panel or the More menu: the tip ("Click the screen…") lay across the top of the panel. */
+.hud:has(.panel:not([hidden]), .hud-more:not([hidden])) .hud-tip { display: none; }
+/* A panel rises into place instead of appearing at once. An animation, not a transition: it runs again every time the
+   hidden attribute lets the panel be drawn (display: none to block), in every browser. */
+.panel:not([hidden]), .hud-more:not([hidden]) { animation: panel-in .15s ease-out; }
+@keyframes panel-in { from { opacity: 0; transform: translateY(6px); } }
 .hud[data-visible="false"] :is(.hud-bar, .panel, .hud-more, .hud-tip, #hudConn, #hudQuality) { opacity: 0; pointer-events: none; }
 .hud[data-visible="false"] .hud-bar { transform: translateX(-50%) translateY(10px); }
 .hud[data-visible="false"] .panel { transform: translateY(6px); }
@@ -742,7 +748,7 @@ body.theater .player:fullscreen, body.theater .player:-webkit-full-screen, body.
 /* Playing by touch has its own controls: the bar over the picture would be in their way. */
 body.touch-live .hud { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .toast, .menu, .hero-icon, .hero-icon .spinner, .hud-pill.rec .dot { animation: none !important; }
+  .toast, .menu, .hero-icon, .hero-icon .spinner, .hud-pill.rec .dot, .panel, .hud-more { animation: none !important; }
   .hud-bar, .panel, .hud-tip, .hud::before, .hud::after { transition: none; }
 }
 

@@ -263,6 +263,7 @@ export const KO_PAGE: Record<string, string> = {
   'Log out': '로그아웃',
   'Round-trip delay': '왕복 지연',
   'Frames per second': '초당 프레임',
+  'Measuring…': '측정 중…',
   'Sensitivity': '감도',
   'Smoothness (ms)': '부드러움 (ms)',
   'Release smoothness at speed (°/s)': '속도 오르면 부드러움 해제 (°/s)',
