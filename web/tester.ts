@@ -1029,12 +1029,16 @@ export function noteRunningTitle(mac: string, title: RunningTitle | null): void 
   runningTitle = title;
   if (!title || mode !== 'console' || title.id === titleChosenFor) return;
   titleChosenFor = title.id;
-  const saved = savedProfiles();
-  const name = profileForTitle(saved, title.id);
-  if (!name || profile.game.id === title.id) return;
-  useProfile(saved[name]!);
-  toast(t('Switched to the profile "{profile}" for {game}', { profile: name, game: title.name }), 'ok');
-  message(() => t('Switched to the profile "{profile}" for {game}', { profile: name, game: title.name }), 'ok');
+  // Only once the account's own settings are here: they are put in force when they come, and would undo the choice.
+  void settingsPulled.then(() => {
+    if (runningTitle?.id !== title.id || mode !== 'console') return;
+    const saved = savedProfiles();
+    const name = profileForTitle(saved, title.id);
+    if (!name || profile.game.id === title.id) return;
+    useProfile(saved[name]!);
+    toast(t('Switched to the profile "{profile}" for {game}', { profile: name, game: title.name }), 'ok');
+    message(() => t('Switched to the profile "{profile}" for {game}', { profile: name, game: title.name }), 'ok');
+  });
 }
 $<HTMLButtonElement>('profileDelete').addEventListener('click', () => {
   const name = profileName.value.trim();
@@ -1183,26 +1187,28 @@ const settingsPulled = pullSettings();
 // A profile sent as a link (#profile=…, profile-link.ts). The address is cleaned at once, before the shell reads it for the
 // view and so that a reload does not ask again; the profile is offered once the account's own settings have come (else
 // they would replace it a moment after it was taken). Someone else's data: checked like a file, and only used when asked.
-{
+// A link pasted into a tab that already shows the page only changes the hash: that is caught too.
+function offerLinkedProfile(): void {
   const payload = profileFromHash(location.hash);
-  if (payload) {
-    history.replaceState(null, '', location.pathname + location.search);
-    void Promise.all([decodeProfileLink(payload), settingsPulled]).then(([r]) => {
-      if (!r.ok) return toast(t('The profile in this link cannot be used: {why}', { why: r.errors.slice(0, 2).join(' / ') }), 'warn');
-      const name = r.profile.game.name;
-      toastOffer(
-        t('This link carries the key and mouse profile "{name}". Use it instead of the one in use?', { name }),
-        t('Use it'),
-        () => {
-          useProfile(r.profile);
-          message(() => t('Using the profile "{name}" from a link. Save it under a name to keep it beside your own.', { name }), 'ok');
-          toast(t('Using the profile "{name}".', { name }), 'ok');
-        },
-        30_000,
-      );
-    });
-  }
+  if (!payload) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  void Promise.all([decodeProfileLink(payload), settingsPulled]).then(([r]) => {
+    if (!r.ok) return toast(t('The profile in this link cannot be used: {why}', { why: r.errors.slice(0, 2).join(' / ') }), 'warn');
+    const name = r.profile.game.name;
+    toastOffer(
+      t('This link carries the key and mouse profile "{name}". Use it instead of the one in use?', { name }),
+      t('Use it'),
+      () => {
+        useProfile(r.profile);
+        message(() => t('Using the profile "{name}" from a link. Save it under a name to keep it beside your own.', { name }), 'ok');
+        toast(t('Using the profile "{name}".', { name }), 'ok');
+      },
+      30_000,
+    );
+  });
 }
+offerLinkedProfile();
+window.addEventListener('hashchange', offerLinkedProfile);
 $<HTMLButtonElement>('profileShare').addEventListener('click', () => {
   void profileLink(profile, location).then(async (link) => {
     try {
@@ -2327,6 +2333,7 @@ async function runE2e(): Promise<void> {
     useProfile(defaultProfile());
     // A profile per game (game-profile.ts): saved while a game runs, it is that game's, and comes back by itself when it runs again.
     noteRunningTitle(consoleMac, { id: 'PPSA00002_00', name: 'Second E2E Game' });
+    await sleep(30);
     check('a game with no saved profile changes nothing', profile.game.name === 'Default', profile.game.name);
     profileName.value = 'E2E for a game';
     $<HTMLButtonElement>('profileSave').click();
@@ -2334,6 +2341,7 @@ async function runE2e(): Promise<void> {
     useProfile(defaultProfile());
     noteRunningTitle(consoleMac, { id: 'PPSA00003_00', name: 'Third' });
     noteRunningTitle(consoleMac, { id: 'PPSA00002_00', name: 'Second E2E Game' });
+    await until(() => profile.game.name === 'E2E for a game', 1000);
     check('when the game runs again its profile is used, and a toast says so', profile.game.name === 'E2E for a game' && [...document.querySelectorAll('#toasts .toast')].some((e) => /Second E2E Game/.test(e.textContent ?? '')), profile.game.name);
     noteRunningTitle(consoleMac, null);
     useProfile(defaultProfile());
