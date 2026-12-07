@@ -192,6 +192,12 @@
         </section>
 
         <aside class="side">
+          <!-- On a touch screen, in place of what is for a keyboard and a mouse (the key guide, the mouse feel): app.css shows it. -->
+          <section id="touchCard" class="card touch-card" aria-labelledby="h-touch">
+            <div class="card-head"><h2 id="h-touch" data-i18n>Playing by touch</h2></div>
+            <p data-i18n>Touch pad: left side moves, right side looks; ⋯ for the menu.</p>
+            <p id="homeHint" class="muted small" data-i18n>Add this page to the home screen to play in full screen (iPhone: Share → Add to Home Screen).</p>
+          </section>
           <section class="card" aria-label="PS5">
             <!-- One card with tabs, so that the mouse feel under it stays in sight beside the picture. -->
             <div class="ctabs" role="tablist" data-tabs="side" aria-label="PS5">
@@ -288,7 +294,7 @@
             </div>
           </section>
 
-          <section class="card" aria-labelledby="h-feel">
+          <section class="card feel-card" aria-labelledby="h-feel">
             <div class="card-head"><h2 id="h-feel" data-i18n>Mouse feel</h2></div>
             <div id="feelSlot">
               <div id="feelBody" class="feel">

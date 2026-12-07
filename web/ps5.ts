@@ -10,6 +10,7 @@ import { parseHash } from './settings-logic.ts';
 import { save, saved } from './ui.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
 import { detectRoute, PATHS, pathById, STEPS, VERDICTS, type PathId, type RoutePath, type StepId, type Zone } from './routes.ts';
+import { paintHomeHint } from './touch-hints.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -585,5 +586,6 @@ onLang(() => {
   if ($<HTMLDialogElement>('routeDialog').open) renderExplorer();
 });
 
+paintHomeHint($<HTMLElement>('homeHint'));
 render();
 void load();

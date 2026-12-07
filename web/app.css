@@ -755,11 +755,38 @@ body.stage-full .player { position: fixed; inset: 0; z-index: 60; width: 100vw; 
 body.stage-full .player .stagebox { width: 100%; flex: 1 1 0; min-height: 0; }
 body.stage-full .player #game, body.stage-full .player .picture-over { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: #000; }
 body.stage-full .player .key-guide { order: 0; border-top: 0; border-bottom: 1px solid #1c2a3b; background: rgba(8, 13, 20, .94); }
-/* On a touch screen, or a screen this short, full screen is for the picture: the key guide (keys of a keyboard) took 145 px
-   of a phone's 360 to 430, and left the picture under two thirds of the height. B still shows it on a computer. */
+/* On a touch screen, or a screen this short, the key guide (keys of a keyboard) is not shown, before connecting too: in full
+   screen it took 145 px of a phone's 360 to 430 and left the picture under two thirds of the height, and on the page it was
+   423 px tall on a 390 x 844 phone, under a button that has nothing to do with keys. Hidden this way it is 0 px tall, so
+   --kg-h (player-ui.ts measures it) is 0 too, and the picture leaves no room for it. B still shows it on a taller computer screen. */
 @media (pointer: coarse), (max-height: 560px) {
-  .player:fullscreen .key-guide, .player:-webkit-full-screen .key-guide, body.stage-full .player .key-guide { display: none; }
+  .key-guide, .player:fullscreen .key-guide, body.stage-full .player .key-guide { display: none; }
+  .player:where(:not(:fullscreen))[data-guide="true"] { max-width: calc((100dvh - 56px - 44px) * 16 / 9); }
+  /* The hero before connecting, small: lying down a phone has 375 to 430 px, and "Wake and connect" was under the tab bar. */
+  .hero-icon { width: 52px; height: 52px; border-radius: 16px; } .hero-icon .ic.xl { width: 26px; height: 26px; } .hero-icon .spinner { inset: -5px; border-radius: 21px; }
+  .hero h2 { font-size: 1.15rem; margin-top: 0; } .btn.big { min-width: 0; padding: 10px 24px; font-size: .95rem; } .overlay { padding: 10px; }
 }
+@media (max-height: 560px) { .hero-note, .hero-meta { display: none; } }
+@media (max-height: 360px) { .hero-icon { display: none; } } /* 568 x 320: a picture 167 px tall holds the name and the button, not the icon too */
+/* Where the menu is the bar at the bottom (67 px, and the home bar under it), the picture and the main button on it stay
+   above the bar: the page's header (56), the space over the card (22), the bar and a little air. (:where keeps these as weak
+   as the rules they replace, so that the covering full screen and the touch pad, body.stage-full and body.touch-live, still win.) */
+@media (max-width: 860px) {
+  .player:where(:not(:fullscreen)) { max-width: calc((100dvh - 56px - 22px - 75px - env(safe-area-inset-bottom, 0px)) * 16 / 9); }
+  .player:where(:not(:fullscreen))[data-guide="true"] { max-width: calc((100dvh - 56px - 22px - 75px - 146px - env(safe-area-inset-bottom, 0px)) * 16 / 9); }
+}
+@media (max-width: 860px) and (pointer: coarse), (max-width: 860px) and (max-height: 560px) {
+  .player:where(:not(:fullscreen))[data-guide="true"] { max-width: calc((100dvh - 56px - 22px - 75px - env(safe-area-inset-bottom, 0px)) * 16 / 9); }
+}
+/* A touch screen gets one short card about playing by touch instead of the mouse feel (that card is for a mouse). The hint
+   about the home screen goes once the page runs from there (touch-hints.ts also asks an iPhone, which has a flag of its own). */
+.touch-card { display: none; }
+.touch-card p + p { margin-top: 8px; }
+@media (pointer: coarse) {
+  .touch-card { display: block; }
+  .feel-card { display: none; }
+}
+@media (display-mode: standalone) { #homeHint { display: none; } }
 /* A wider picture on a computer: the cards beside it fold away. */
 body.theater main { max-width: none; padding-top: 12px; }
 body.theater .ps5grid { grid-template-columns: minmax(0, 1fr); }

@@ -34,7 +34,9 @@ and R1 over the four face buttons in their diamond. A button with no key is draw
 no button (walking by holding a key) is a line above the sticks. It is taken from the profile in use, so it follows a
 changed layout and the language. In full screen it is on top of the picture, which is made smaller to make room (whatever is
 over the picture, the bar and the panels, starts under it). It is about 145 px tall where the three wings fit side by side
-(about 740 px of width); narrower, the middle goes under the other two and it is taller. Not shown on a touch screen. A key
+(about 740 px of width); narrower, the middle goes under the other two and it is taller. Not shown on a touch screen
+(`pointer: coarse`) or a screen under 560 px tall, before connecting as well as while playing (it was 423 px tall on a 390 × 844
+phone, under the Connect button); there the card beside the picture says how the touch pad works instead (below). A key
 that presses a button and also switches a layer (`F`: get in the car and switch to driving) is at its button. The same
 drawing is in the key layout panel (`K`; `renderPadMap` in `web/keymap.ts`). The card under the player that used to repeat it was taken away (2026-12-03).
 
@@ -136,11 +138,19 @@ is now different:
   the picture), and it zooms again afterwards. A phone lying down covers the screen with the picture as soon as a game is
   on (in the card it had 254 × 143 px of 844 × 390, under the page's header and the key guide); that is the window-covering
   full screen, so the bar's full screen button shows it as on and takes the picture back to the card (held upright again,
-  it goes back by itself). The touch pad's menu says "Exit full screen" in full screen (it said "Full screen" either way). In full screen on a
-  touch screen or a screen under 560 px tall the key guide is not shown (it took 145 px and left the picture two thirds of
-  the height). The tip over the picture goes when the picture is under 260 px tall (it lay on the bar). The touch pad's
+  it goes back by itself). The touch pad's menu says "Exit full screen" in full screen (it said "Full screen" either way). On a
+  touch screen or a screen under 560 px tall the key guide is not shown, in full screen (it took 145 px and left the picture
+  two thirds of the height) and before connecting (2026-12-07). The tip over the picture goes when the picture is under 260 px tall (it lay on the bar). The touch pad's
   sizes follow the width too, lying down (its menu lay on R1 at 667 × 375 and 1024 × 768), and on the narrowest phones
   (320 × 568) its middle row is laid out by the words' widths.
+- (2026-12-07, from a review of the preview) the first screen on a phone: with a finger the mouse feel card is not shown
+  either, and one short card says how the touch pad works ("left side moves, right side looks; ⋯ for the menu") with a hint to
+  add the page to the home screen, left out when the page runs from there (`display-mode: standalone`, or an iPhone's
+  `navigator.standalone`; `web/touch-hints.ts`). Lying down (667 × 375, 844 × 390, 568 × 320) "Connect" / "Wake and connect" was
+  under the menu bar at the bottom: where that bar is (860 px wide or less) the picture is made small enough to stay above it,
+  and on a screen under 560 px tall the hero before connecting is the small one (under 360 px without its icon). Checked by
+  `npm run e2e:phone` (the button is above the bar and is what a finger there hits; no key guide, `--kg-h` 0) and by eye in
+  pictures; not on a real phone.
 
 ## Where it is
 

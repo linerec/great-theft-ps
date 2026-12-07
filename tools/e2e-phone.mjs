@@ -164,6 +164,9 @@ try {
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await open(false);
     say(await page(`matchMedia('(pointer: coarse)').matches && innerWidth === ${phone.width}`), `${at}: the browser is a phone (a finger, this width)`);
+    // What is for a keyboard and a mouse is not shown to a finger, before connecting too; one card about touch is instead.
+    const keyboardOnly = await page(`(() => { const shown = (el) => !!el && el.getBoundingClientRect().height > 0; return { guide: shown(document.getElementById('keyGuide')), kgH: getComputedStyle(document.getElementById('ps5Stage')).getPropertyValue('--kg-h').trim(), feel: shown(document.querySelector('.feel-card')), touch: shown(document.getElementById('touchCard')), home: shown(document.getElementById('homeHint')) }; })()`);
+    say(!keyboardOnly.guide && keyboardOnly.kgH === '0px' && !keyboardOnly.feel && keyboardOnly.touch && keyboardOnly.home, `${at}: no key guide and no mouse feel card before connecting, the touch card with the home screen hint instead`, JSON.stringify(keyboardOnly));
     await fits('the PS5 view before connecting');
     for (const tab of ['sideTabOpts', 'sideTabRoute', 'sideTabConsole']) {
       await page(`document.querySelector('[role=tab][aria-controls=${tab}]').click()`);
@@ -238,6 +241,12 @@ try {
       await page(`localStorage.setItem('gtp.touch', '${touchPad ? 1 : 0}'); localStorage.removeItem('gtp.keyGuide'); localStorage.setItem('gtp.look', JSON.stringify({ fit: 'cover' }))`);
       await send('Page.navigate', { url: `${bridge.url}?lang=en` });
       await until(`document.readyState === 'complete' && !!document.querySelector('#ps5Consoles .console')`, 8000);
+      if (!touchPad) {
+        // Before connecting, the main button is whole, on the screen and above the menu bar at the bottom (it was under it).
+        await sleep(300);
+        const b = await page(`(() => { const r = document.getElementById('ps5Cta2').getBoundingClientRect(), nav = document.querySelector('.nav').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), nav: Math.round(nav.top), hit: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id }; })()`);
+        say(b.top >= 0 && b.bottom <= b.nav && b.hit === 'ps5Cta2', `${at}: the main button before connecting is above the menu bar and can be pressed`, JSON.stringify(b));
+      }
       await page(`document.getElementById('ps5Cta2').click()`);
       await until(`!document.getElementById('hud').hidden && document.getElementById('game').width > 640`, 10000);
       await sleep(400);
