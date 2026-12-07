@@ -510,10 +510,59 @@ describe('pads waiting for the page transport', () => {
     assert.equal(pads(w.socket.binary).length, 0, 'an overloaded channel does not spill stale pads onto TCP');
     w.channel.bufferedAmount = 0;
     w.advance(100);
-    assert.equal(pads(w.channel.sent)[1]!.state.buttons, BUTTON.moon);
+    // Copies of a change (PAD_REPEAT_MS) carry its number: one of each number is what the bridge takes.
+    const distinct = () => pads(w.channel.sent).filter((p, i, all) => all.findIndex((q) => q.seq === p.seq) === i);
+    assert.equal(distinct()[1]!.state.buttons, BUTTON.moon);
     w.advance(100);
-    assert.equal(pads(w.channel.sent)[2]!.state.buttons, 0);
-    assert.equal(pads(w.channel.sent)[2]!.state.rightY, 1);
+    assert.equal(distinct()[2]!.state.buttons, 0);
+    assert.equal(distinct()[2]!.state.rightY, 1);
+  });
+
+  it('sends a change over the data channel twice more with the same number, unless a newer state went out', async (test) => {
+    const w = await connectedChannel(test);
+    const state = emptyPadState();
+    state.buttons = BUTTON.cross;
+    w.client.sendPad(state, false, 0);
+    assert.equal(pads(w.channel.sent).length, 1);
+    w.advance(8);
+    w.advance(17);
+    let sent = pads(w.channel.sent);
+    assert.deepEqual(sent.map((p) => p.seq), [1, 1, 1], 'the press goes at 0, 8 and 25 ms under one number (the bridge drops copies by it)');
+    assert.ok(sent.every((p) => p.state.buttons === BUTTON.cross));
+    w.advance(100);
+    sent = pads(w.channel.sent);
+    assert.equal(sent.length, 4, 'the keep-alive is not repeated');
+    assert.equal(sent[3]!.seq, 2);
+    w.advance(1000);
+    const before = pads(w.channel.sent).length;
+    state.buttons = 0;
+    w.client.sendPad(state, false, 0);
+    w.advance(4);
+    state.rightX = 1;
+    w.client.sendPad(state, false, 0);
+    w.advance(30);
+    sent = pads(w.channel.sent).slice(before);
+    assert.deepEqual(sent.map((p) => p.state.rightX), [0, 1, 1, 1], 'the release is superseded after 4 ms: only the newer state is sent again');
+    assert.equal(new Set(sent.slice(1).map((p) => p.seq)).size, 1);
+  });
+
+  it('does not repeat pads on the WebSocket, which loses nothing', (test) => {
+    const w = connectedSocket(test);
+    const state = emptyPadState();
+    state.buttons = BUTTON.cross;
+    w.send(state);
+    w.advance(30);
+    assert.equal(pads(w.socket.binary).length, 1);
+  });
+
+  it('sends no copies over a channel that closed', async (test) => {
+    const w = await connectedChannel(test);
+    const state = emptyPadState();
+    state.buttons = BUTTON.cross;
+    w.client.sendPad(state, false, 0);
+    w.channel.onclose();
+    w.advance(30);
+    assert.equal(pads(w.channel.sent).length, 1);
   });
 
   it('flushes pending input through the socket after channel closure and respects that buffer too', async (test) => {

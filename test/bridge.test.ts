@@ -561,6 +561,19 @@ describe('bridge with a simulated console', () => {
     c.close();
   });
 
+  it('passes a pad on once when the page sends copies of it under the same number (web/bridge-client.ts PAD_REPEAT_MS)', async () => {
+    const { bridge, mocks } = await mockBridge();
+    const c = await Client.open(bridge.port);
+    await c.json('ready');
+    const press = encodePad(3, padWith((p) => (p.buttons = BUTTON.cross)), false);
+    for (let i = 0; i < 3; i++) c.ws.send(press);
+    c.ws.send(encodePad(2, emptyPadState(), false)); // an older one coming late
+    await sleep(150);
+    assert.equal(mocks[0]!.padCount, 1);
+    assert.equal(mocks[0]!.lastPad.buttons, BUTTON.cross);
+    c.close();
+  });
+
   it('limits how fast pads are accepted', async () => {
     const { bridge, mocks } = await mockBridge();
     const c = await Client.open(bridge.port);

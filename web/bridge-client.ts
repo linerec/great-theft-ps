@@ -23,6 +23,12 @@ const PAD_DC_BACKLOG_BYTES = 4 * 64;
 // A press that was kept for a button already let go stays pressed this long before the release may follow: sent
 // 4 ms apart, a game may not see the press at all.
 const PAD_TAP_HOLD_MS = 40;
+// The data channel sends each datagram once (unordered, no retransmits): a lost pad change waited for the next change
+// or the 100 ms keep-alive, so a quick press could vanish and a release could leave a button held for 100 ms. A change
+// is therefore sent twice more, with the same sequence number (the bridge keeps only the first copy of a number), unless
+// a newer state went out meanwhile. Not on the WebSocket, which loses nothing. 8 ms is past a burst loss of the Wi-Fi's
+// own retries; 25 ms is past a short stall. Three pads a change stay far under the bridge's 2000 a second.
+export const PAD_REPEAT_MS = [8, 25] as const;
 const RTC_OPEN_MS = 5000;
 /** Over an open channel something comes at least once a second (a pong, the picture); silence this long means it is gone. */
 const RTC_QUIET_MS = 2500;
@@ -90,6 +96,7 @@ export class BridgeClient {
   #bytes = 0;
   #timer: ReturnType<typeof setInterval> | null = null;
   #padTimer: ReturnType<typeof setInterval> | null = null;
+  #repeatTimers = new Set<ReturnType<typeof setTimeout>>();
   #pc: RTCPeerConnection | null = null;
   #dc: RTCDataChannel | null = null;
   #rtcTimer: ReturnType<typeof setTimeout> | null = null;
@@ -270,6 +277,7 @@ export class BridgeClient {
     view.setUint32(1, this.#seq + 1, true);
     if (!this.#sendBinary(bytes, true)) return;
     this.#seq++;
+    if (!same) this.#repeatPad(bytes, this.#seq);
     this.#last = bytes;
     this.#lastSendAt = now;
     this.#pendingButtons = 0;
@@ -278,6 +286,24 @@ export class BridgeClient {
     if (kept) this.#holdUntil = now + PAD_TAP_HOLD_MS;
     this.#sentAt.set(this.#seq, now);
     if (this.#sentAt.size > 512) this.#sentAt.delete(this.#sentAt.keys().next().value as number);
+  }
+
+  /** A changed pad that went over the data channel goes again at PAD_REPEAT_MS, unless a newer one has gone since. */
+  #repeatPad(bytes: Uint8Array, seq: number): void {
+    const dc = this.#dc;
+    if (!dc || dc.readyState !== 'open') return;
+    for (const ms of PAD_REPEAT_MS) {
+      const timer = setTimeout(() => {
+        this.#repeatTimers.delete(timer);
+        if (this.#seq !== seq || this.#dc !== dc || dc.readyState !== 'open' || dc.bufferedAmount > PAD_DC_BACKLOG_BYTES) return;
+        try {
+          dc.send(bytes as Uint8Array<ArrayBuffer>);
+        } catch {
+          /* closing: the next change or the keep-alive goes over the WebSocket */
+        }
+      }, ms);
+      this.#repeatTimers.add(timer);
+    }
   }
 
   /** Over the data channel when it is open, otherwise over the WebSocket. */
@@ -309,8 +335,8 @@ export class BridgeClient {
     try {
       const pc = new RTCPeerConnection({ iceServers: [] });
       attempt = pc;
-      // Agreed in advance (no opening handshake), unordered and with no retransmits of the page's own: a pad is sent
-      // again anyway every 100 ms with the whole state, and a stale one is worse than none.
+      // Agreed in advance (no opening handshake), unordered and with no retransmits of the page's own: a pad change is
+      // sent twice more by itself (PAD_REPEAT_MS) and the whole state every 100 ms, and a stale one is worse than none.
       const dc = pc.createDataChannel('gtp', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
       dc.binaryType = 'arraybuffer';
       this.#pc = pc;
@@ -421,6 +447,8 @@ export class BridgeClient {
     this.#timer = null;
     if (this.#padTimer) clearInterval(this.#padTimer);
     this.#padTimer = null;
+    for (const timer of this.#repeatTimers) clearTimeout(timer);
+    this.#repeatTimers.clear();
     this.#pendingPad = null;
     this.#pendingButtons = 0;
     this.#pendingL2 = 0;
