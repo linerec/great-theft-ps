@@ -86,6 +86,8 @@ export interface StreamTransport {
     onAv?: (packet: TakionAvPacket) => void;
     /** The console's rumble (data type 7): the strong (left) and weak (right) motor, 0..255 each. */
     onRumble?: (left: number, right: number) => void;
+    /** Pad info (data type 9) or trigger effects (11): the DualSense's, not used, only counted. */
+    onPadData?: (kind: 'padInfo' | 'triggerEffects') => void;
     onClosed?: (reason: string) => void;
   };
 }
@@ -227,8 +229,11 @@ export class StreamConnection {
     t.events.onProtobuf = (payload) => this.#protobuf(payload);
     t.events.onAv = (packet) => this.#av(packet);
     t.events.onRumble = (left, right) => {
+      this.stats.pad.rumble++;
+      this.stats.pad.strongest = Math.max(this.stats.pad.strongest, left, right);
       if (this.#state !== 'closed') this.#o.onRumble?.(left, right);
     };
+    t.events.onPadData = (kind) => void this.stats.pad[kind]++;
     t.events.onClosed = (reason) => this.#ended(new StreamError('transport', reason));
   }
 

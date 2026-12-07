@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { codecToAsk, hevcBrokenHere, hevcName } from '../web/codec-choice.ts';
+import { codecChoice, codecToAsk, hevcBrokenHere, hevcName } from '../web/codec-choice.ts';
 
 describe('choosing HEVC', () => {
   it('finds the name this browser decodes HEVC under: hev1 first, then hvc1, else none', async () => {
@@ -30,5 +30,14 @@ describe('choosing HEVC', () => {
     assert.equal(codecToAsk('hevc', null, false), 'h264');
     assert.equal(codecToAsk('hevc', 'hev1', true), 'h264');
     assert.equal(codecToAsk('h264', 'hev1', false), 'h264');
+  });
+});
+
+describe('codecChoice', () => {
+  it('takes ?codec= before what was remembered, and only the two codecs', () => {
+    assert.equal(codecChoice('hevc', ''), 'hevc');
+    assert.equal(codecChoice('h264', 'hevc'), 'h264');
+    assert.equal(codecChoice(null, 'hevc'), 'hevc');
+    assert.equal(codecChoice('av1', ''), 'h264');
   });
 });

@@ -39,6 +39,12 @@ export function hevcBrokenHere(remembered: string, userAgent: string): boolean {
   return remembered !== '' && remembered === userAgent;
 }
 
+/** The codec chosen: ?codec=hevc|h264 (for measuring a real console with the other one) before what was remembered. */
+export function codecChoice(param: string | null, remembered: string): 'h264' | 'hevc' {
+  if (param === 'hevc' || param === 'h264') return param;
+  return remembered === 'hevc' ? 'hevc' : 'h264';
+}
+
 /** The codec to ask the console for. */
 export function codecToAsk(choice: string, name: HevcName | null, broken: boolean): 'h264' | 'hevc' {
   return choice === 'hevc' && name !== null && !broken ? 'hevc' : 'h264';

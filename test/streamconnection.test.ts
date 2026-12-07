@@ -145,6 +145,22 @@ const connection = (transport: StreamTransport, over: Partial<ConstructorParamet
 const types = (f: FakeConsole, channel?: number): number[] => f.messages.filter((m) => channel === undefined || m.channel === channel).map((m) => m.msg.type);
 
 describe('stream connection: set-up against a simulated console', () => {
+  it('counts what the console sent for the pad: rumble with its strongest motor, pad info, trigger effects', async () => {
+    const fake = new FakeConsole();
+    const got: Array<[number, number]> = [];
+    const c = connection(fake, { onRumble: (l, r) => got.push([l, r]) });
+    await c.start();
+    try {
+      fake.events.onRumble!(30, 200);
+      fake.events.onRumble!(0, 0);
+      fake.events.onPadData!('triggerEffects');
+      assert.deepEqual(got, [[30, 200], [0, 0]]);
+      assert.deepEqual(c.stats.snapshot(0).pad, { rumble: 2, strongest: 200, padInfo: 0, triggerEffects: 1 });
+    } finally {
+      c.stop();
+    }
+  });
+
   it('sends BIG, completes the key exchange, answers the stream info and keeps the stream alive', async () => {
     const fake = new FakeConsole();
     const lines: string[] = [];

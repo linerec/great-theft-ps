@@ -59,7 +59,8 @@ export function takionTransport(o: TakionTransportOptions): StreamTransport & { 
     else if (dataType === TAKION_MESSAGE_DATA_TYPE.RUMBLE) {
       const r = parseRumble(payload);
       if (r) transport.events.onRumble?.(r.left, r.right);
-    }
+    } else if (dataType === TAKION_MESSAGE_DATA_TYPE.PAD_INFO) transport.events.onPadData?.('padInfo');
+    else if (dataType === TAKION_MESSAGE_DATA_TYPE.TRIGGER_EFFECTS) transport.events.onPadData?.('triggerEffects');
     // Pad info and trigger effects (the DualSense's adaptive triggers) are for a physical controller that a browser
     // cannot drive: no page API sets a trigger's resistance. They are left out.
   };

@@ -34,7 +34,8 @@ import { fallbackTextBox, padBusy, pictureFallback, rateConnection, Series, sess
 import { save, saved, toast, toastOffer } from './ui.ts';
 import { decodeProfileLink, profileFromHash, profileLink } from './profile-link.ts';
 import { claimTitle, profileForTitle, type RunningTitle } from './game-profile.ts';
-import { codecToAsk, hevcBrokenHere, hevcName, type HevcName } from './codec-choice.ts';
+import { latestThatFit, parseKeyScript } from './snap-script.ts';
+import { codecChoice, codecToAsk, hevcBrokenHere, hevcName, type HevcName } from './codec-choice.ts';
 import { Rumble } from './rumble.ts';
 import { HardwareDecode, type OverlaySnapshot } from './stats-overlay.ts';
 import { findSpsCodec } from '../src/bridge/h264.ts';
@@ -603,8 +604,9 @@ void refreshRegistered();
 const codecSelect = $<HTMLSelectElement>('videoCodec');
 let hevcHere: HevcName | null = null;
 const hevcBroken = (): boolean => hevcBrokenHere(saved('gtp.hevc.broken'), navigator.userAgent);
-codecSelect.value = saved('gtp.codec') === 'hevc' ? 'hevc' : 'h264';
-void hevcName().then((name) => {
+codecSelect.value = codecChoice(params.get('codec'), saved('gtp.codec'));
+/** Settled once the browser has said whether it decodes HEVC (a measuring run waits for it before connecting). */
+const hevcChecked = hevcName().then((name) => {
   hevcHere = name;
   if (name) player.hevcPrefix = name;
   $<HTMLElement>('codecOpt').hidden = !name || hevcBroken();
@@ -3046,6 +3048,7 @@ async function runSnap(): Promise<void> {
   };
   try {
     setMode('console', false);
+    await hevcChecked; // ?codec=hevc asks for it only once the browser has said it can play it
     connectConsole();
     await until(() => client.state === 'ready' || client.state === 'closed', 25000);
     lines.push(`link state: ${client.state}${client.detail ? ` (${client.detail})` : ''}`);
@@ -3115,12 +3118,35 @@ async function runSnap(): Promise<void> {
       const meanDelay = delays.length ? delays.reduce((a, b) => a + b, 0) / delays.length : 0;
       lines.push(`  with playout '${player.playout.mode}'${params.get('quick') === '0' ? ' (the minute\'s delay kept while pressing)' : ''}: pacing delay when the change was seen ${meanDelay.toFixed(1)} ms on average, ${player.playout.delayMs.toFixed(0)} ms at the end; the page's own round trip to the bridge ${client.rttMs.toFixed(0)} ms`);
     }
+    // ?keys=...: a script of inputs for reaching a scene on a real console (a game, for its rumble): web/snap-script.ts.
+    for (const step of parseKeyScript(params.get('keys'))) {
+      if (step.kind === 'wait') await sleep(step.ms);
+      else if (step.kind === 'shot') shot();
+      else if (step.kind === 'mouse') {
+        engine.mouseButton(step.button, true);
+        await sleep(150);
+        engine.mouseButton(step.button, false);
+        await sleep(400);
+      } else {
+        engine.keyDown(step.code);
+        await sleep(step.kind === 'hold' ? step.ms : 150);
+        engine.keyUp(step.code);
+        await sleep(step.kind === 'hold' ? 300 : 600);
+      }
+    }
+    if (params.has('keys')) lines.push(`keys done; rumble so far: ${rumble.received} messages, strongest motor ${rumble.strongest} of 255`);
     // ?watch=N: keep watching for N seconds. The page reports what went on the screen to the bridge once a second.
     const watch = Number(params.get('watch') ?? 0);
     if (watch > 0 && pass) {
       await sleep(watch * 1000);
       lines.push(`watched ${watch} s with playout '${player.playout.mode}'${player.playoutOptions.fixedDelayMs !== undefined ? ' (fixed delay)' : ''}: delay in use ${player.playout.delayMs.toFixed(1)} ms, frame interval ${player.playout.intervalMs.toFixed(3)} ms, latest frame in the last minute ${player.playout.worstLateMs.toFixed(1)} ms late`);
       lines.push(`hitches seen on the screen: ${hitchesSeen}; frames decoded ${player.decoded}, dropped ${player.dropped}`);
+      // What can only be seen with a real console: which codec it sent, the sound against the picture, its rumble.
+      lines.push(`codec ${streamCodec || '?'}, hardware decoding ${streamHardware === null ? 'unknown' : streamHardware ? 'yes' : 'no'}`);
+      const a = audio.stats;
+      const target = audioTargetMs({ pacingMs: player.playout.delayMs, decodeMs: typicalDecode.ms, refreshMs: player.refreshMs, ...audio.outputLatency });
+      lines.push(`sound: ${a.state}${a.reason ? ` (${a.reason})` : ''}, ${a.decoded} decoded, ${a.frames} frames, ${a.concealed} concealed, ${a.dropped} dropped, ${a.underruns} underruns, ${a.errors} errors; held ${a.delayMs.toFixed(0)} ms against a target of ${target.toFixed(0)} ms (picture pacing ${player.playout.delayMs.toFixed(0)} ms, decode ${typicalDecode.ms.toFixed(1)} ms, output latency ${((audio.outputLatency.outputLatencySec ?? audio.outputLatency.baseLatencySec ?? 0) * 1000).toFixed(0)} ms)`);
+      lines.push(`rumble: ${rumble.received} messages from the console, strongest motor ${rumble.strongest} of 255`);
     }
     if (params.has('nudge') && pass) {
       const tap = async (code: string): Promise<void> => {
@@ -3149,8 +3175,8 @@ async function runSnap(): Promise<void> {
   } catch (e) {
     lines.push(`error: ${String(e)}`);
   }
-  const fits = frames.reduce((n, f) => n + f.length, 0) < 56000;
-  client.sendJson({ type: 'e2e', pass, lines, frames: fits ? frames : frames.slice(0, 1) });
+  // The message to the bridge has room for about 56 kB of pictures: the latest ones are kept (where a ?keys script got to).
+  client.sendJson({ type: 'e2e', pass, lines, frames: latestThatFit(frames, 56000) });
 }
 
 // ?touchpreview=1 shows the touch controls without a console, for looking at the layout on a phone or in a small window.

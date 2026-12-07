@@ -29,15 +29,18 @@ describe('the rumble message from the console', () => {
     assert.equal(parseRumble(Uint8Array.of(0, 1)), null, 'too short (chiaki-ng logs and drops it)');
   });
 
-  it('is passed on by the real transport; trigger effects and pad info are not', () => {
+  it('is passed on by the real transport; trigger effects and pad info only as counts', () => {
     const transport = takionTransport({ host: '127.0.0.1', protocolVersion: 12 });
     const got: Array<[number, number]> = [];
+    const other: string[] = [];
     transport.events.onRumble = (l, r) => got.push([l, r]);
+    transport.events.onPadData = (kind) => other.push(kind);
     transport.takion.events.onData!(TAKION_MESSAGE_DATA_TYPE.RUMBLE, Uint8Array.of(0, 128, 255));
     transport.takion.events.onData!(TAKION_MESSAGE_DATA_TYPE.TRIGGER_EFFECTS, new Uint8Array(25));
     transport.takion.events.onData!(TAKION_MESSAGE_DATA_TYPE.PAD_INFO, new Uint8Array(8));
     transport.takion.events.onData!(TAKION_MESSAGE_DATA_TYPE.RUMBLE, Uint8Array.of(0));
     assert.deepEqual(got, [[128, 255]]);
+    assert.deepEqual(other, ['triggerEffects', 'padInfo']);
   });
 });
 
@@ -92,6 +95,16 @@ describe('playing the rumble in the page', () => {
     });
     return { rumble, effects, pulses, setTouch: (on: boolean) => (touch = on), tick: (ms: number) => test.mock.timers.tick(ms) };
   };
+
+  it('counts what the console sent and the strongest motor, also with vibration off (for measuring a real console)', (test) => {
+    const r = rig(test);
+    r.rumble.setEnabled(false);
+    r.rumble.set(40, 200);
+    r.rumble.set(0, 0);
+    assert.equal(r.rumble.received, 2);
+    assert.equal(r.rumble.strongest, 200);
+    assert.deepEqual(r.effects, [], 'nothing shakes while it is off');
+  });
 
   it('plays both motors on a connected controller, again before its 5 s effect runs out, and stops on 0 0', (test) => {
     const r = rig(test);

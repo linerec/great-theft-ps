@@ -8,6 +8,8 @@
 //   node tools/snap-console.mjs --watch 60 [--playout smooth|immediate|<ms>] [--quality quality] [--stats run.json]
 //   node tools/snap-console.mjs --latency 20 [--link-sim lte-average] [--steady]
 //   node tools/snap-console.mjs --watch 60 --drop-every 5 [--page-recovery corrupt-report]
+//   node tools/snap-console.mjs --watch 30 --codec hevc     (the watch also says the codec, the sound and the rumble)
+//   node tools/snap-console.mjs --keys ArrowRight,Enter,wait:30000,shot --watch 10   (inputs first, to reach a scene)
 //
 // --drop-every makes the bridge leave one frame out on purpose every that many seconds, and the summary says how the
 // picture came back each time: how many frames were left out and for how long. --page-recovery corrupt-report tries the
@@ -112,13 +114,17 @@ const pageOptions = [
   arg('quality') ? `&quality=${encodeURIComponent(arg('quality'))}` : '',
   process.argv.includes('--steady') ? '&quick=0' : '',
   process.argv.includes('--turn') ? '&turn=1' : '',
+  arg('codec') ? `&codec=${encodeURIComponent(arg('codec'))}` : '',
+  arg('keys') ? `&keys=${encodeURIComponent(arg('keys'))}` : '',
 ].join('');
 const profileDir = mkdtempSync(path.join(tmpdir(), 'gtp-snap-'));
-const child = spawn(chrome, ['--headless=new', ...(process.argv.includes('--no-gpu') ? ['--disable-gpu'] : []), '--no-first-run', `--user-data-dir=${profileDir}`, `${bridge.url}?snap=1${process.argv.includes('--nudge') ? '&nudge=1' : ''}${pageOptions}`], { stdio: 'ignore', windowsHide: true });
+const child = spawn(chrome, ['--headless=new', ...(process.argv.includes('--no-gpu') ? ['--disable-gpu'] : []), '--no-first-run', '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${profileDir}`, `${bridge.url}?snap=1${process.argv.includes('--nudge') ? '&nudge=1' : ''}${pageOptions}`], { stdio: 'ignore', windowsHide: true });
 
 let exitCode = 1;
 try {
-  const limit = 60 + watchSeconds + latencyTries * 4;
+  // A --keys script takes as long as its waits and holds, and about a second a tap.
+  const keySeconds = (arg('keys') ?? '').split(',').filter(Boolean).reduce((n, k) => n + (k.startsWith('wait:') || k.startsWith('hold:') ? Number(k.split(':').pop()) / 1000 : 1), 0);
+  const limit = 60 + watchSeconds + latencyTries * 4 + keySeconds;
   if (linkSim) console.log(`simulated link: ${arg('link-sim')} (${linkSim.note})`);
   if (dropEverySeconds > 0) console.log(`leaving one frame out on purpose every ${dropEverySeconds} s; the picture is to come back by: ${pageRecovery}`);
   const report = await Promise.race([reported, new Promise((_, rej) => setTimeout(() => rej(new Error(`no report from the browser within ${limit} s`)), limit * 1000))]);
@@ -144,6 +150,8 @@ try {
   if (s.stream) {
     const t = s.stream.totals;
     console.log(`bridge side: ${t.frames} frames, ${t.keyFrames} key, lost ${t.framesLost}, FEC rebuilt ${t.fecRecovered}, corrupt reports ${t.corruptReports}, longest gap ${t.maxFrameGapMs} ms`);
+    const pad = s.stream.pad;
+    if (pad) console.log(`from the console for the pad: ${pad.rumble} rumble messages (strongest motor ${pad.strongest} of 255), ${pad.padInfo} pad info, ${pad.triggerEffects} trigger effects`);
     console.log(`set-up times (ms): ${Object.entries(s.stream.stages).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   }
   if (s.lastError) console.log(`link: ${s.lastError}`);

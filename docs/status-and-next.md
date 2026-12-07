@@ -565,6 +565,22 @@ Six changes, each with tests; checked against the test double and in Chrome (`np
 | HEVC where the browser decodes it ("Video format"), H.264 again when it fails | `src/bridge/hevc.ts`, `web/codec-choice.ts`, `web/video-player.ts` | unit tests on x265 headers; `E2E_GPU=1 npm run e2e` encodes HEVC with Chrome's own encoder on a Mac and plays it through the player (plain `npm run e2e` skips it: headless Chrome without the GPU cannot encode HEVC) | the console's HEVC stream in a browser at all, Safari's behaviour |
 | A tip about Wi-Fi background scans in the settings | `web/index.html` `wifiTip`, `docs/stream-research.md` 2 | the words only | whether it removes the 50 to 63 ms stalls on the measured laptop |
 
+**Checked on a real PS5 afterwards (2026-12-07, a PS5 game in free roam, Chrome on a Mac, 960x540 30 fps).**
+`node tools/snap-console.mjs --watch 20 --codec hevc|h264` and `--keys ...` (inputs to reach a scene) report the codec,
+the sound against the picture and the pad messages:
+
+- *HEVC:* the console sends it (`hev1.1.6.L120.B0`), Chrome decodes it in hardware, no decoder errors, no key-frame
+  restarts. Against H.264 in the same scene: 424 against 463 frames shown in 20 s, 11 against 10 hitches, decode 3.3
+  against 3.9 ms, 2.2 against 1.1 Mbit/s (the console spends more on HEVC at the same setting). Not looked at: whether
+  it looks sharper, 1080p and 60 fps, Safari.
+- *Sound against the picture:* in every run the sound was held 4 to 14 ms longer than its target (target = picture
+  pacing + decode + refresh - output latency + 10 ms, 39 to 116 ms as the pacing changed), 0 underruns, about 10
+  pieces left out at the start. That is the page's own account; it was not heard or filmed (lip-sync by ear: not done).
+- *Rumble:* the console's pad channel works (a pad info message, data type 9, arrived), but walking, melee, jumping and
+  aiming sent **no rumble message** (0 at the bridge, 0 at the page). Still open: whether a PS5 game sends rumble to a
+  client that says it is a DUALSHOCK 4 at all (a PS5 game may only speak to a DualSense, whose haptics come as sound),
+  or only for stronger events (shooting, a crash). The bridge now counts what arrives (`StreamStats.pad`).
+
 **Next, not built (too risky without a real PS5 to try them on):**
 
 - *Adaptive bitrate from loss reports.* The console is told every 200 ms how many units arrived and how many were lost

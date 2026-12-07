@@ -12,7 +12,8 @@
 //    a game that rumbles all the time does not buzz the phone without a pause.
 //
 // STATUS: tested with stand-ins (test/rumble.test.ts). The console is told the pad is a DUALSHOCK 4
-// (streamconnection.ts, CONTROLLERCONNECTION); whether a PS5 sends rumble for it at all has not been seen yet.
+// (streamconnection.ts, CONTROLLERCONNECTION); whether a PS5 sends rumble for it at all has not been seen yet: in a
+// first try with a PS5 game (walking, melee, jumping, aiming) the console sent pad info but no rumble message.
 
 export interface ActuatorLike {
   playEffect(type: 'dual-rumble', params: { startDelay: number; duration: number; strongMagnitude: number; weakMagnitude: number }): Promise<unknown>;
@@ -61,6 +62,9 @@ export class Rumble {
   #pulseTimer: ReturnType<typeof setTimeout> | null = null;
   #actuator: ActuatorLike | null = null;
   #phoneOn = false;
+  /** Rumble messages from the console since the page opened, and the strongest motor value among them (for measuring). */
+  received = 0;
+  strongest = 0;
 
   constructor(deps: Partial<RumbleDeps> = {}) {
     this.#deps = { ...realDeps(), ...deps };
@@ -78,6 +82,8 @@ export class Rumble {
 
   /** The console's new motor strengths, 0..255 each. */
   set(strong: number, weak: number): void {
+    this.received++;
+    this.strongest = Math.max(this.strongest, strong, weak);
     this.#strong = strong;
     this.#weak = weak;
     if (!this.#enabled) return;
