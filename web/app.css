@@ -9,7 +9,8 @@
   --ok-bg: #15291f; --likely-bg: #162338; --direct-bg: #2d2412; --plan-bg: #212a2e; --no-bg: #2e1a18;
   --home: #2a2619; --away: #172431; --cloud: #1b232c;
   --radius: 14px; --radius-lg: 20px;
-  --brand: linear-gradient(135deg, #4a90ff, #6d6bff); --glass: rgba(14, 20, 30, .74);
+  /* White words sit on it (Connect, the chosen menu item, the logo): both ends are dark enough for 4.5:1 (test/stage-look.test.ts). */
+  --brand: linear-gradient(135deg, #2f6fe6, #5b5bf0); --glass: rgba(14, 20, 30, .74);
   --shadow: 0 14px 44px rgba(0, 0, 0, .38); --shadow-s: 0 1px 2px rgba(0, 0, 0, .28);
   --sans: system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
   --mono: ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace;
