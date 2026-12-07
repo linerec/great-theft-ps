@@ -63,7 +63,8 @@ What it explains: the profile assumed a dead zone of 0.10 and a straight line to
 for a stick of about 0.21, inside the real dead zone: no turn at all. Only the fast part of a swipe got past 0.37, which is
 "the view turns a little and then stands still". Raising the sensitivity helped because it pushes the stick deeper.
 
-Applied to the owner's working profile in that browser (the old one is kept in `gtp.profile.backup-before-calibration`). Not
+Applied to the owner's working profile in that browser (the old one is kept in `gtp.profile.backup-before-calibration`). (2026-12-07: these numbers were also what every new browser started with, for every game; they are now only in
+the "GTA V, measured on a PS5" preset, `gta5ConsoleProfile()`, and the page starts generic and offers the measuring.) Not
 yet known: how it feels; the sensitivity (0.2 deg/count at the time) probably wants lowering now. To do next: run it again
 after setting GTA's look sensitivity high, its dead zone low and its acceleration high, and see whether the full turn is
 recognised then.

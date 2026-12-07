@@ -149,3 +149,19 @@ export function convertSensitivity(source: SensSource, dpi: number, maxDegPerSec
     tooFast: ceilingCmPerSec < QUICK_HAND_CM_S,
   };
 }
+
+// ------------------------------------------------------------------ the offer to measure the game
+
+/**
+ * Is "this game has not been measured yet" shown? Only while the profile in use has no measured table (then the engine
+ * works from a guess of the game, and a slow turn may sit inside its dead zone), and not for a profile whose offer was
+ * put away: the person decides, the note does not come back for that profile.
+ */
+export function offerMeasuring(measured: boolean, profileName: string, dismissed: readonly string[]): boolean {
+  return !measured && !dismissed.includes(profileName);
+}
+
+/** The list of profiles whose offer was put away, with this one added (the newest 50, so that it cannot grow without end). */
+export function dismissMeasuring(dismissed: readonly string[], profileName: string): string[] {
+  return [...dismissed.filter((n) => n !== profileName), profileName].slice(-50);
+}

@@ -411,6 +411,7 @@ export const KO_VIEWS: Record<string, string> = {
   'Shooter example (short and long press on different keys)': '슈터 예시 (짧게/길게를 다른 키로)',
   'GTA V style': 'GTA V 스타일',
   'GTA VI style': 'GTA VI 스타일',
+  'GTA V, measured on a PS5 (general keys)': 'GTA V, PS5에서 측정한 값 (일반 키 배치)',
 
   // src/testbed: what the practice game draws
   'Driving': '운전',

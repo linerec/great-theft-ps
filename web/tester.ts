@@ -50,7 +50,8 @@ const fps = new FpsGame(defaultGameSettings());
 const tps = new TpsGame(defaultTpsSettings());
 /** The test game the readouts refer to. In console mode there is no game, so this is only a placeholder. */
 const active = (): FpsGame | TpsGame => (mode === 'tps' ? tps : fps);
-// The console starts from the measured game and the chosen feel; the test beds from their own plain presets.
+// The console starts from a generic game (measured per game, see mouseFeel and the offer to measure) and the chosen feel;
+// the test beds from their own plain presets.
 const presetProfile = (m: Mode): Profile => (m === 'tps' ? gtaProfile() : m === 'console' ? consoleProfile() : defaultProfile());
 
 const client = new BridgeClient();
@@ -1304,9 +1305,9 @@ export const stage = {
  */
 export const mouseFeel = {
   /** What the engine believes about how the game answers a stick (a measured table makes the three numbers a rough guide only). */
-  game(): { innerDeadzone: number; maxTurnRateAtFullStick: number; responseCurve: number; measured: boolean } {
+  game(): { name: string; innerDeadzone: number; maxTurnRateAtFullStick: number; responseCurve: number; measured: boolean } {
     const g = profile.inGame;
-    return { innerDeadzone: g.innerDeadzone, maxTurnRateAtFullStick: g.maxTurnRateAtFullStick, responseCurve: g.responseCurve, measured: profile.calibration.horizontal !== null };
+    return { name: profile.game.name, innerDeadzone: g.innerDeadzone, maxTurnRateAtFullStick: g.maxTurnRateAtFullStick, responseCurve: g.responseCurve, measured: profile.calibration.horizontal !== null };
   },
   read(): Feel {
     const m = profile.mouse;

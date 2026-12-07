@@ -10,7 +10,7 @@ import { N_, onLang, t } from '../src/i18n/index.ts';
 import {
   captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, viewportContent, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, type LinkQuality, type PictureLook,
 } from './player-logic.ts';
-import { convertSensitivity, FEEL_PRESETS, presetOf, SENS_GAMES, stepSensitivity, type SensSource } from './mouse-feel.ts';
+import { convertSensitivity, dismissMeasuring, FEEL_PRESETS, offerMeasuring, presetOf, SENS_GAMES, stepSensitivity, type SensSource } from './mouse-feel.ts';
 import { BACKDROP_WIDTH, hasPicture, sparkPlan } from './stage-look.ts';
 import { consoleName } from './ps5.ts';
 import { study } from './study-ui.ts';
@@ -486,6 +486,36 @@ paintKeys();
     $<HTMLButtonElement>(mine).addEventListener('click', () => $<HTMLButtonElement>(theirs).click());
   }
   sync();
+}
+
+// "This game has not been measured yet": while the profile in use has no measured table the engine works from a guess of
+// the game, so the measuring is offered at the top of the mouse feel. "Measure now" opens the tab with the measuring (where
+// its progress is said) and starts it; "Not now" puts the offer away for this profile, in this browser.
+{
+  const note = $<HTMLElement>('measureNote');
+  const KEY = 'gtp.measure.dismissed';
+  const dismissed = (): string[] => {
+    try {
+      const v: unknown = JSON.parse(saved(KEY, '[]'));
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  const paint = (): void => {
+    const g = mouseFeel.game();
+    note.hidden = !offerMeasuring(g.measured, g.name, dismissed());
+  };
+  $<HTMLButtonElement>('measureNoteGo').addEventListener('click', () => {
+    document.querySelector<HTMLButtonElement>('[role="tab"][aria-controls="feelTabFine"]')?.click();
+    $<HTMLButtonElement>('feelCal').click();
+  });
+  $<HTMLButtonElement>('measureNoteClose').addEventListener('click', () => {
+    save(KEY, JSON.stringify(dismissMeasuring(dismissed(), mouseFeel.game().name)));
+    paint();
+  });
+  document.addEventListener('gtp:profile', paint);
+  paint();
 }
 
 /** The keys that work while the game has the mouse: sensitivity up and down, the next starting point. */

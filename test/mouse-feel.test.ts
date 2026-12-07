@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { consoleProfile } from '../src/engine/profile.ts';
-import { ceilingHandSpeed, cm360Of, convertSensitivity, degPerCountFromCm360, degPerCountFromGame, FEEL_PRESETS, presetOf, RawMouseGate, SENS_GAMES, SENSITIVITY_MAX, SENSITIVITY_MIN, stepSensitivity } from '../web/mouse-feel.ts';
+import { ceilingHandSpeed, cm360Of, convertSensitivity, degPerCountFromCm360, degPerCountFromGame, dismissMeasuring, FEEL_PRESETS, offerMeasuring, presetOf, RawMouseGate, SENS_GAMES, SENSITIVITY_MAX, SENSITIVITY_MIN, stepSensitivity } from '../web/mouse-feel.ts';
 
 describe('the starting points for the mouse feel', () => {
   it('include what the page starts with for a console, so that it can be gone back to', () => {
@@ -123,5 +123,27 @@ describe('the sensitivity from another game', () => {
     assert.equal(convertSensitivity({ kind: 'cm360', cm: NaN }, 800, 180), null);
     assert.equal(convertSensitivity({ kind: 'cm360', cm: 30 }, 0, 180), null);
     assert.equal(convertSensitivity({ kind: 'cm360', cm: -3 }, 800, 180), null);
+  });
+});
+
+describe('the offer to measure the game', () => {
+  it('is shown while the profile has no measured table, and not once it has one', () => {
+    assert.equal(offerMeasuring(false, 'Default', []), true);
+    assert.equal(offerMeasuring(true, 'Default', []), false);
+  });
+
+  it('stays away for a profile whose offer was put away, and only for that one', () => {
+    const away = dismissMeasuring([], 'Default');
+    assert.equal(offerMeasuring(false, 'Default', away), false);
+    assert.equal(offerMeasuring(false, 'Elden Ring', away), true);
+  });
+
+  it('keeps the list short and without repeats', () => {
+    let list: string[] = [];
+    for (let i = 0; i < 80; i++) list = dismissMeasuring(list, `game ${i}`);
+    list = dismissMeasuring(list, 'game 79');
+    assert.equal(list.length, 50);
+    assert.equal(new Set(list).size, 50);
+    assert.equal(list.at(-1), 'game 79');
   });
 });

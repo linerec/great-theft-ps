@@ -298,6 +298,14 @@
             <div class="card-head"><h2 id="h-feel" data-i18n>Mouse feel</h2></div>
             <div id="feelSlot">
               <div id="feelBody" class="feel">
+                <!-- While the profile has no measured table: an offer to measure the game, which can be put away (player-ui.ts). -->
+                <div id="measureNote" class="callout" role="note" hidden>
+                  <p data-i18n>This game has not been measured yet. Measure it (about 40 s) so that the view turns as far as your hand does.</p>
+                  <div class="row">
+                    <button id="measureNoteGo" class="btn small primary" type="button" data-i18n>Measure now</button>
+                    <button id="measureNoteClose" class="btn ghost small" type="button" data-i18n>Not now</button>
+                  </div>
+                </div>
                 <label><span data-i18n>Sensitivity</span> <output id="q_sens"></output>
                   <input id="qSens" type="range" min="0.005" max="0.3" step="0.001">
                 </label>

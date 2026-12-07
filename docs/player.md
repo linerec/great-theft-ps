@@ -63,7 +63,13 @@ shown with the delay it has now, and sliders, so that what a mouse feels like ca
 instead of read about in the settings. The starting points differ in the low-pass filter only: "Crisp" none (what the page
 starts with for a console, chosen by the owner in GTA V on 2026-11-29), "Balanced" 12 ms that fades out between 20 and 40
 degrees a second (`mouse.smoothingFadeRate`), "Smooth" 12 ms at every speed; all three carry over 100 ms. A new browser starts
-from `consoleProfile()`: GTA V's measured response, Crisp, sensitivity 0.053, no ramp on a key's stick direction. Checked by the
+from `consoleProfile()`: a generic game (a 10 % dead zone, 180 degrees a second at full stick, a curve of 1.5: guesses, the same
+for every game), Crisp, sensitivity 0.053, no ramp on a key's stick direction. Until 2026-12-07 it was GTA V's measured response
+for every game; that is now a profile of its own ("GTA V, measured on a PS5" with the presets, `gta5ConsoleProfile()`). A
+profile that was saved before keeps its numbers. While the profile in use has no measured table, the top of the mouse feel
+says "This game has not been measured yet" with "Measure now" (opens the Fine-tune tab and starts the measuring) and "Not
+now" (the offer stays away for that profile, in this browser). Checked by the
+
 page's self-test in Chrome (the tabs, the move into the panel and back) and looked at with the pretend console; not yet on the
 real console. The sliders are the sensitivity, the filter, where it fades out and the carry-over; the profile is what
 they change, so the settings page and the saved profile show the same numbers. A profile that is already saved keeps its
