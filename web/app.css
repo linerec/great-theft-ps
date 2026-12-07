@@ -929,3 +929,11 @@ html[data-lang-pending] body { visibility: hidden; }
 .more-limits input[type="number"] { width: 6em; }
 .invite-qr { margin: 12px 0 0; display: grid; justify-items: start; gap: 4px; }
 .invite-qr svg { border-radius: 8px; max-width: 100%; height: auto; }
+/* The registration in three steps (web/index.html #addDialog). */
+.reg-steps { list-style: none; counter-reset: regstep; margin: 10px 0 0; padding: 0; display: grid; gap: 14px; }
+.reg-step { counter-increment: regstep; position: relative; padding-left: 34px; }
+.reg-step::before { content: counter(regstep); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .85rem; font-weight: 700; background: var(--surface2); color: var(--ink); }
+.reg-step h3, .reg-step summary { margin: 0 0 8px; font-size: 1rem; }
+.reg-cards { display: grid; gap: 8px; margin-bottom: 8px; }
+.reg-card { display: grid; gap: 2px; text-align: left; font: inherit; color: var(--ink); background: var(--surface2); border: 2px solid transparent; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.reg-card[aria-checked="true"] { border-color: var(--accent); }

@@ -147,7 +147,7 @@ function cta(): Cta {
   const c = selectedConsole();
   if (S.login) return { label: t('Log in to play'), note: '', disabled: true, run: () => {} };
   if (!S.apiOk) return { label: t('Cannot reach the bridge'), note: whyNoApi(S.lastApi), disabled: true, run: () => {} };
-  if (!c) return { label: t('Register a console'), note: t('You only do this once. You need the "Link Device" screen on the console and its 8-digit code.'), run: () => $<HTMLDialogElement>('addDialog').showModal() };
+  if (!c) return { label: t('Register a console'), note: t('You only do this once. You need the "Link Device" screen on the console and its 8-digit code.'), run: openAdd };
   const p = S.presence[c.mac] ?? 'checking';
   if (sessionActive(S.link.state) || S.link.state === 'connecting') {
     return { label: t('Disconnect'), note: S.link.state === 'resuming' ? t('Reconnecting…') : S.link.state === 'connecting' ? t('Connecting…') : t('Connected'), kind: 'quiet', run: () => $<HTMLButtonElement>('bridgeDisconnect').click() };
@@ -583,7 +583,14 @@ function matrix(): HTMLElement {
   box.addEventListener('change', () => save('gtp.autoconnect', box.checked ? '1' : '0'));
 }
 $<HTMLButtonElement>('ps5Refresh').addEventListener('click', () => void load());
-$<HTMLButtonElement>('addConsole').addEventListener('click', () => $<HTMLDialogElement>('addDialog').showModal());
+/** Opens the registration, and looks for the console at once: the first step is picking it from what was found. */
+export function openAdd(): void {
+  const dialog = $<HTMLDialogElement>('addDialog');
+  if (dialog.open) return;
+  dialog.showModal();
+  $<HTMLButtonElement>('regScan').click();
+}
+$<HTMLButtonElement>('addConsole').addEventListener('click', openAdd);
 for (const id of ['addClose', 'addClose2']) $<HTMLButtonElement>(id).addEventListener('click', () => $<HTMLDialogElement>('addDialog').close());
 $<HTMLButtonElement>('routeMore').addEventListener('click', () => {
   EX.path = currentGuess().id;
@@ -624,7 +631,7 @@ document.addEventListener('gtp:consoles', () => {
   // After a successful registration the form has said so; give the person a moment to read it, then close it.
   if ($<HTMLDialogElement>('addDialog').open && $<HTMLElement>('regMsg').dataset.kind === 'ok') setTimeout(() => $<HTMLDialogElement>('addDialog').close(), 1600);
 });
-document.addEventListener('gtp:open-add', () => $<HTMLDialogElement>('addDialog').showModal());
+document.addEventListener('gtp:open-add', openAdd);
 document.addEventListener('gtp:open-routes', () => {
   renderExplorer();
   $<HTMLDialogElement>('routeDialog').showModal();

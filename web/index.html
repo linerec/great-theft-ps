@@ -701,40 +701,57 @@
   <p id="versionLine" class="muted small versionline"></p>
 
   <!-- ============================================================ dialogs -->
+  <!-- In the order a person can do it in: the PS5 is found by itself, the PSN account (once), and last the 8-digit code,
+       which the console changes after a few minutes. -->
   <dialog id="addDialog" aria-labelledby="addTitle">
     <div class="dialog-head"><h2 id="addTitle" data-i18n>Register console</h2><button id="addClose" class="btn ghost small" type="button" data-i18n>Close</button></div>
-    <p class="muted small" data-i18n>You only do this once. Keep the console <b>on</b>, open the <b>Settings → System → Remote Play → Link Device</b> screen (PS5), and enter the 8-digit code shown there. The code changes within a few minutes.</p>
-    <div class="row"><button id="regScan" class="btn small" type="button" data-i18n>Find console</button></div>
-    <label><span data-i18n>Consoles found</span>
-      <select id="regHost" data-i18n-attr="aria-label" aria-label="Consoles found"><option value="" data-i18n>(press Find)</option></select>
-    </label>
-    <label><span data-i18n>Console IP address <span class="muted small">(type it in if it is not in the list)</span></span>
-      <input id="regAddr" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="Console IP address">
-    </label>
-    <label><span data-i18n>8-digit code</span>
-      <input id="regPin" type="text" inputmode="numeric" maxlength="9" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="8-digit code shown on the console">
-    </label>
-    <details id="psnBox">
-      <summary data-i18n>If you do not know your PSN account ID, get it here</summary>
-      <p class="muted small" data-i18n>Log in on Sony's own login page, then use the one-time code in the address you land on to fetch <b>the account ID number only</b> and store it on this computer.
-        This works by exchanging the code with <b>the credentials of Sony's official Remote Play app</b> (values from the public chiaki-ng source). An unofficial client using those credentials is a gray area under Sony's terms, so use it only with your own account.
-        The access token you receive is neither stored nor logged; it is discarded at once. The <code>code=</code> in the address is a one-time login code, so do not paste it anywhere except this box.</p>
-      <label class="check"><input id="psnAck" type="checkbox"> <span data-i18n>I understand the above and will proceed with my own account</span></label>
-      <p class="muted small" data-i18n>If Sony's page says “Something went wrong”, open the link in a private window, turn off any VPN, and sign in as the account you want to add. Paste the address within a minute or two: the code works once.</p>
-      <p><a id="psnLogin" href="#" target="_blank" rel="noopener noreferrer" data-i18n>1. Open Sony login (new tab)</a></p>
-      <label><span data-i18n>2. After logging in, paste <b>the whole address from the address bar</b> of the page that says “redirect”</span>
-        <input id="psnUrl" type="password" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="Address after login">
-      </label>
-      <div class="row"><button id="psnGo" class="btn small" type="button" disabled data-i18n>3. Get account ID</button></div>
-    </details>
-    <label><span data-i18n>PSN account ID</span> <span class="muted small" id="regAccountNote" data-i18n>(number or Base64. Needed only the first time)</span>
-      <input id="regAccount" type="password" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="PSN account ID">
-    </label>
-    <label><span data-i18n>Name for this PSN account <span class="muted small">(optional, for example “Dad”)</span></span>
-      <input id="regLabel" type="text" maxlength="40" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="Name for this PSN account">
-    </label>
-    <p class="muted small" data-i18n>A console is registered once for each PSN account. To add <b>another account of the same console</b>: switch to that user on the PS5, open Link Device there, put that account's ID above (or get it with the Sony login as that account), and register. It is added next to the first, and each person picks theirs under “Play as”.</p>
-    <div class="row"><button id="regGo" class="btn primary" type="button" data-i18n>Register</button><button id="addClose2" class="btn ghost" type="button" data-i18n>Close</button></div>
+    <p class="muted small" data-i18n>You only do this once. Keep the PS5 <b>on</b>, in the same home network as the server.</p>
+    <ol class="reg-steps">
+      <li id="regStepConsole" class="reg-step">
+        <h3 data-i18n>Choose your PS5</h3>
+        <div id="regHost" class="reg-cards" role="radiogroup" data-i18n-attr="aria-label" aria-label="Consoles found"></div>
+        <div class="row"><button id="regScan" class="btn small" type="button" data-i18n>Search again</button></div>
+        <details id="regAddrBox">
+          <summary data-i18n>Not in the list? Type its IP address</summary>
+          <label><span data-i18n>Console IP address</span>
+            <input id="regAddr" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="Console IP address">
+          </label>
+        </details>
+      </li>
+      <li id="regStepAccount" class="reg-step">
+        <details id="regAccountStep" open>
+          <summary><span data-i18n>PSN account</span> <span class="muted small" id="regAccountNote" data-i18n>(number or Base64. Needed only the first time)</span></summary>
+          <label><span data-i18n>PSN account ID</span>
+            <input id="regAccount" type="password" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="PSN account ID">
+          </label>
+          <details id="psnBox">
+            <summary data-i18n>If you do not know your PSN account ID, get it here</summary>
+            <p class="muted small" data-i18n>Log in on Sony's own login page, then use the one-time code in the address you land on to fetch <b>the account ID number only</b> and store it on this computer.
+              This works by exchanging the code with <b>the credentials of Sony's official Remote Play app</b> (values from the public chiaki-ng source). An unofficial client using those credentials is a gray area under Sony's terms, so use it only with your own account.
+              The access token you receive is neither stored nor logged; it is discarded at once. The <code>code=</code> in the address is a one-time login code, so do not paste it anywhere except this box.</p>
+            <label class="check"><input id="psnAck" type="checkbox"> <span data-i18n>I understand the above and will proceed with my own account</span></label>
+            <p class="muted small" data-i18n>If Sony's page says “Something went wrong”, open the link in a private window, turn off any VPN, and sign in as the account you want to add. Paste the address within a minute or two: the code works once.</p>
+            <p><a id="psnLogin" href="#" target="_blank" rel="noopener noreferrer" data-i18n>1. Open Sony login (new tab)</a></p>
+            <label><span data-i18n>2. After logging in, paste <b>the whole address from the address bar</b> of the page that says “redirect”</span>
+              <input id="psnUrl" type="password" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="Address after login">
+            </label>
+            <div class="row"><button id="psnGo" class="btn small" type="button" disabled data-i18n>3. Get account ID</button></div>
+          </details>
+          <label><span data-i18n>Name for this PSN account <span class="muted small">(optional, for example “Dad”)</span></span>
+            <input id="regLabel" type="text" maxlength="40" spellcheck="false" autocomplete="off" data-i18n-attr="aria-label" aria-label="Name for this PSN account">
+          </label>
+          <p class="muted small" data-i18n>A console is registered once for each PSN account. To add <b>another account of the same console</b>: switch to that user on the PS5, open Link Device there, put that account's ID above (or get it with the Sony login as that account), and register. It is added next to the first, and each person picks theirs under “Play as”.</p>
+        </details>
+      </li>
+      <li id="regStepCode" class="reg-step">
+        <h3 data-i18n>Enter the code from the PS5</h3>
+        <p class="muted small" data-i18n>Now open <b>Settings → System → Remote Play → Link Device</b> on the PS5 and enter the 8-digit code it shows. The code changes after a few minutes, so this step comes last.</p>
+        <label><span data-i18n>8-digit code</span>
+          <input id="regPin" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="9" spellcheck="false" data-i18n-attr="aria-label" aria-label="8-digit code shown on the console">
+        </label>
+        <div class="row"><button id="regGo" class="btn primary" type="button" data-i18n>Register</button><button id="addClose2" class="btn ghost" type="button" data-i18n>Close</button></div>
+      </li>
+    </ol>
     <p id="regMsg" class="callout" role="status"></p>
   </dialog>
 

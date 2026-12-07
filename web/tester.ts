@@ -408,6 +408,8 @@ export function whyNoApi(r: { status: number; data: Record<string, any> } | null
     : t('The bridge returned an error (HTTP {status}).', { status: r.status });
 }
 
+/** Whether a PSN account id was saved at the last look (null: not looked yet). */
+let accountWasSaved: boolean | null = null;
 async function refreshRegistered(): Promise<void> {
   const list = $<HTMLElement>('regList');
   const r = await api('GET', '/api/consoles').catch(() => null);
@@ -436,6 +438,11 @@ async function refreshRegistered(): Promise<void> {
   }
   const hint = String(r.data.accountHint ?? '');
   $<HTMLElement>('regAccountNote').textContent = r.data.accountIdSaved ? t('(Using the saved account ending in {hint}. Enter another ID to register another account)', { hint }) : t('(Digits or Base64. Needed only the first time)');
+  // The account step of the registration is folded away once an id is saved (it is needed only the first time), and only
+  // when that changes: a person who opened it to add another account keeps it open.
+  const saved = r.data.accountIdSaved === true;
+  if (saved !== accountWasSaved) $<HTMLDetailsElement>('regAccountStep').open = !saved;
+  accountWasSaved = saved;
   document.dispatchEvent(new CustomEvent('gtp:consoles'));
 }
 // The list is drawn from what the bridge says, so it is asked again to be drawn in the new language.
@@ -450,28 +457,43 @@ interface FoundHost {
 }
 /** What the last search found (null: none yet, or it failed), so that the list can be drawn again in another language. */
 let foundHosts: FoundHost[] | null = null;
+/** The console picked from the cards: its address goes into the address field, which is what is registered. */
+function pickHost(address: string): void {
+  $<HTMLInputElement>('regAddr').value = address;
+  paintHosts();
+}
+/** One card per console found; the one whose address is in the address field is the chosen one. */
 function paintHosts(): void {
   if (!foundHosts) return;
-  const select = $<HTMLSelectElement>('regHost');
-  const chosen = select.value;
-  select.textContent = '';
+  const box = $<HTMLElement>('regHost');
+  const chosen = $<HTMLInputElement>('regAddr').value.trim();
+  box.replaceChildren();
   for (const h of foundHosts) {
-    const o = document.createElement('option');
-    o.value = h.address;
-    o.textContent = t('{name} ({address}) · {state} · {registered}', {
-      name: h.name || h.type,
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'reg-card';
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', String(h.address === chosen));
+    card.dataset.address = h.address;
+    const name = document.createElement('strong');
+    name.textContent = h.name || h.type;
+    const line = document.createElement('span');
+    line.className = 'muted small';
+    line.textContent = t('{address} · {state} · {registered}', {
       address: h.address,
       state: h.state === 'ready' ? t('Powered on') : t('Standby'),
       registered: h.registered ? t('Registered') : t('Not registered'),
     });
-    select.append(o);
+    card.append(name, line);
+    card.addEventListener('click', () => pickHost(h.address));
+    box.append(card);
   }
   if (foundHosts.length === 0) {
-    const o = document.createElement('option');
-    o.value = '';
-    o.textContent = t('(none found)');
-    select.append(o);
-  } else if (foundHosts.some((h) => h.address === chosen)) select.value = chosen;
+    const none = document.createElement('p');
+    none.className = 'muted small';
+    none.textContent = t('(none found)');
+    box.append(none);
+  }
 }
 onLang(paintHosts);
 
@@ -479,19 +501,22 @@ $<HTMLButtonElement>('regScan').addEventListener('click', async () => {
   say(() => t('Searching…'));
   const r = await api('GET', '/api/discover').catch(() => null);
   foundHosts = null;
-  $<HTMLSelectElement>('regHost').textContent = '';
+  $<HTMLElement>('regHost').replaceChildren();
   if (!r || !r.ok) return say(() => t('Could not find a console. {reason}', { reason: whyNoApi(r) }), 'err');
   const hosts = (r.data.hosts ?? []) as FoundHost[];
   foundHosts = hosts;
-  paintHosts();
-  if (hosts.length === 0) return say(() => t('The console is not responding. Check that it is on and on the same network; you can also enter the IP address yourself.'), 'err');
-  $<HTMLInputElement>('regAddr').value = hosts[0]!.address;
+  if (hosts.length === 0) {
+    paintHosts();
+    $<HTMLDetailsElement>('regAddrBox').open = true;
+    return say(() => t('The console is not responding. Check that it is on and on the same network; you can also enter the IP address yourself.'), 'err');
+  }
+  // A console that is on and not registered yet is the likely one; otherwise the first.
+  const likely = hosts.find((h) => h.state === 'ready' && !h.registered) ?? hosts[0]!;
+  pickHost(likely.address);
   say(() => (hosts.some((h) => h.state !== 'ready') ? t('A console is in standby. Turn it on to register it.') : t('Consoles found: {count}.', { count: hosts.length })), 'ok');
 });
-$<HTMLSelectElement>('regHost').addEventListener('change', (e) => {
-  const v = (e.target as HTMLSelectElement).value;
-  if (v) $<HTMLInputElement>('regAddr').value = v;
-});
+// The address typed by hand: the card with that address (if any) shows as chosen.
+$<HTMLInputElement>('regAddr').addEventListener('input', paintHosts);
 
 // Getting the account id from Sony. The page only shows Sony's login link and takes the pasted address; the exchange
 // happens in the bridge, and nothing but the last four digits of the id ever comes back.
@@ -542,7 +567,7 @@ $<HTMLButtonElement>('regGo').addEventListener('click', async () => {
   const accountInput = $<HTMLInputElement>('regAccount');
   const address = $<HTMLInputElement>('regAddr').value.trim();
   const pin = pinInput.value.replace(/[\s-]/g, '');
-  if (!address) return say(() => t('Enter the console\'s IP address or press “Find console”.'), 'err');
+  if (!address) return say(() => t('Pick your PS5 in the first step, or type its IP address.'), 'err');
   if (!/^\d{8}$/.test(pin)) return say(() => t('The code is the 8-digit number shown on the console.'), 'err');
   const body: Record<string, string> = { host: address, pin };
   pinInput.value = ''; // a PIN is single use: off the page as soon as it is sent
@@ -2462,6 +2487,15 @@ async function runE2e(): Promise<void> {
     await sleep(300);
     check('and taking it moves the quality one step down', quality.value === 'saver', quality.value);
 
+    // The registration opens on its first step and looks for the console by itself: a card per console, the likely one chosen.
+    document.dispatchEvent(new CustomEvent('gtp:open-add'));
+    await until(() => document.querySelector('#regHost .reg-card') !== null, 4000);
+    const card = document.querySelector<HTMLElement>('#regHost .reg-card');
+    check('opening the registration finds the console by itself and offers it as a card', card?.dataset.address === '192.168.1.50' && card.getAttribute('aria-checked') === 'true', card?.outerHTML ?? 'no card');
+    check('and the address of the chosen card is the one to register', $<HTMLInputElement>('regAddr').value === '192.168.1.50');
+    const inDialog = (id: string): number => [...document.querySelectorAll('#addDialog input')].findIndex((e) => e.id === id);
+    check('the steps come in the order a person can do them: console, account, then the code', inDialog('regAddr') < inDialog('regAccount') && inDialog('regAccount') < inDialog('regPin'));
+
     // Getting the PSN account id: the button stays off until the notice is accepted, then the pasted address is sent.
     const psnGo = $<HTMLButtonElement>('psnGo');
     check('the account id button is off until the notice is accepted', psnGo.disabled);
@@ -2472,6 +2506,8 @@ async function runE2e(): Promise<void> {
     await until(() => (regMsg.textContent ?? '').includes('saved'), 12000); // generous: this is about the result, and a busy machine is slow
     check('the account id is fetched and saved through the page', (regMsg.textContent ?? '').includes('saved'), regMsg.textContent ?? '');
     check('the one-time login code is cleared from the page afterwards', $<HTMLInputElement>('psnUrl').value === '');
+    await until(() => !$<HTMLDetailsElement>('regAccountStep').open, 3000);
+    check('once an account id is saved, its step is folded away', !$<HTMLDetailsElement>('regAccountStep').open);
 
     // The registration form: fill it in like a person would and press the button (no account id typed: the saved one is used).
     $<HTMLInputElement>('regAddr').value = '192.168.1.50';
@@ -2481,6 +2517,7 @@ async function runE2e(): Promise<void> {
     check('registration form registers a console and lists it', ($<HTMLElement>('regList').textContent ?? '').includes('E2E console'), regMsg.textContent ?? '');
     check('the PIN is cleared from the page after the attempt', $<HTMLInputElement>('regPin').value === '');
     check('the registration key never reaches the page', !document.body.innerText.includes('00112233445566778899aabbccddeeff'));
+    $<HTMLDialogElement>('addDialog').close(); // a modal window left open would take the touches of the next checks
 
     // The key layout editor: a row per pad control, a key added by pressing it, the press style changed with the select.
     const padRow = (label: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('#keymap .keymap-row')].find((r) => r.querySelector('.keymap-pad')?.textContent === label);
