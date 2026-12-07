@@ -109,3 +109,22 @@ export function sessionSummary(p: PlayedSession): string {
   parts.push(p.hitches === 0 ? t('no picture stalls') : p.hitches === 1 ? t('1 picture stall') : t('{count} picture stalls', { count: p.hitches }));
   return parts.join(' · ');
 }
+
+/** The width of the copy of the last frame kept for the backdrop: it is blurred, so a small one is all it needs. */
+export const BACKDROP_WIDTH = 320;
+
+/**
+ * Whether a small copy of the picture shows anything: a canvas that had no frame yet, or that a browser would not let be
+ * read (a WebGL one), copies as black or as nothing. At least 2 % of the pixels (every fourth one looked at) must be
+ * clearly lit and drawn.
+ */
+export function hasPicture(rgba: Uint8ClampedArray): boolean {
+  let lit = 0;
+  let seen = 0;
+  for (let i = 0; i + 3 < rgba.length; i += 16) {
+    seen++;
+    const luma = 0.2126 * rgba[i]! + 0.7152 * rgba[i + 1]! + 0.0722 * rgba[i + 2]!;
+    if (rgba[i + 3]! > 128 && luma > 24) lit++;
+  }
+  return seen > 0 && lit / seen >= 0.02;
+}

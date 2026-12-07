@@ -11,7 +11,7 @@ import {
   captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, viewportContent, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, type PictureLook,
 } from './player-logic.ts';
 import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
-import { sparkPlan } from './stage-look.ts';
+import { BACKDROP_WIDTH, hasPicture, sparkPlan } from './stage-look.ts';
 import { consoleName } from './ps5.ts';
 import { study } from './study-ui.ts';
 import { keyLayout, mouseFeel, stage } from './tester.ts';
@@ -761,6 +761,59 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void keepAwake();
 });
 
+// ------------------------------------------------------------------ the last frame, behind the box after the stream
+
+// While it plays, a small copy of the picture is kept now and then (only in this page, and in this tab's sessionStorage so
+// that a reload keeps it: never sent anywhere). When the stream ends it lies blurred and darkened behind the box over the
+// picture, as a console's own menus lie over the game: only if there was a picture to keep.
+const BACKDROP_KEY = 'gtp.lastFrame';
+const backdrop = document.createElement('div');
+backdrop.className = 'stage-backdrop';
+backdrop.setAttribute('aria-hidden', 'true');
+backdrop.hidden = true;
+$<HTMLElement>('ps5Overlay').prepend(backdrop);
+const snap = document.createElement('canvas');
+snap.width = BACKDROP_WIDTH;
+snap.height = Math.round((BACKDROP_WIDTH * 9) / 16);
+const kept = document.createElement('canvas');
+kept.width = snap.width;
+kept.height = snap.height;
+let keptAny = false;
+function showBackdrop(url: string): void {
+  backdrop.style.backgroundImage = `url("${url}")`;
+  backdrop.hidden = false;
+}
+function snapFrame(): void {
+  if (!live || view !== 'ps5' || document.hidden) return;
+  try {
+    const g = snap.getContext('2d', { willReadFrequently: true });
+    if (!g) return;
+    g.drawImage(picture, 0, 0, snap.width, snap.height);
+    if (!hasPicture(g.getImageData(0, 0, snap.width, snap.height).data)) return;
+    kept.getContext('2d')?.drawImage(snap, 0, 0);
+    keptAny = true;
+  } catch {
+    /* a canvas this browser will not copy: no backdrop, the plain box */
+  }
+}
+setInterval(snapFrame, 1500);
+function keepLastFrame(): void {
+  if (!keptAny) return;
+  const url = kept.toDataURL('image/jpeg', 0.7);
+  showBackdrop(url);
+  try {
+    sessionStorage.setItem(BACKDROP_KEY, url);
+  } catch {
+    /* full or blocked: it lasts until the page is closed */
+  }
+}
+try {
+  const url = sessionStorage.getItem(BACKDROP_KEY);
+  if (url?.startsWith('data:image/jpeg;base64,')) showBackdrop(url);
+} catch {
+  /* blocked: no backdrop until a stream has played */
+}
+
 // ------------------------------------------------------------------ the connection starts and ends
 
 document.addEventListener('gtp:link', (e) => {
@@ -775,6 +828,7 @@ document.addEventListener('gtp:link', (e) => {
   // After the touch pad has been put up or not for this game (on the same event): it covers the screen itself.
   setTimeout(autoCover, 0);
   if (live) {
+    keptAny = false; // a new stream: its own frames, not the last one's
     playingSince = performance.now();
     advisor.restart(playingSince);
     rtt.clear();
@@ -784,6 +838,7 @@ document.addEventListener('gtp:link', (e) => {
     void keepAwake();
   } else {
     playingSince = 0;
+    keepLastFrame();
     $('cPlayed').textContent = '-';
     stopClip(); // what was recorded up to now is kept
     closePanels();

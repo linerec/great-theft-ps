@@ -206,6 +206,11 @@ ul#regList li button { font: inherit; font-size: .8rem; color: var(--ink); backg
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   animation: orbit 1.6s linear infinite; }
 .overlay[data-state="connecting"] .hero-icon .spinner { display: block; }
+/* The last frame of the stream, blurred and darkened behind the box once it has ended (player-ui.ts); not while it connects. */
+.overlay { isolation: isolate; overflow: hidden; }
+.stage-backdrop { position: absolute; inset: -80px; z-index: -1; background: #05080c center / cover no-repeat; filter: blur(24px) brightness(.45) saturate(1.2); pointer-events: none; }
+.stage-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 8, 12, .25), rgba(5, 8, 12, .55)); }
+.overlay[data-state="connecting"] .stage-backdrop { display: none; }
 /* The stream is there: the box fades into the picture (ps5.ts sets data-leaving, then hides it). */
 .overlay { transition: opacity .25s ease-out; }
 .overlay[data-leaving="true"] { opacity: 0; pointer-events: none; }

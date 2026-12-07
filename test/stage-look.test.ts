@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { FIRST_FRAME_WAIT_MS, OVERLAY_MIN_MS, overlayMayFade, SessionTally, sessionSummary, sparkPlan } from '../web/stage-look.ts';
+import { FIRST_FRAME_WAIT_MS, hasPicture, OVERLAY_MIN_MS, overlayMayFade, SessionTally, sessionSummary, sparkPlan } from '../web/stage-look.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = readFileSync(path.join(root, 'web', 'app.css'), 'utf8');
@@ -168,5 +168,27 @@ describe('the end of a session the person ended', () => {
   it('has no warning colour; a connection that broke off keeps its own', () => {
     assert.match(rule('.overlay[data-state="closed"] .hero-icon'), /color: #f3b0ab/);
     assert.doesNotMatch(css, /data-state="ended"\][^{]*\{[^}]*#f3b0ab/);
+  });
+});
+
+describe('the last frame behind the box', () => {
+  const frame = (n: number, paint: (i: number) => [number, number, number, number]): Uint8ClampedArray => {
+    const data = new Uint8ClampedArray(n * 4);
+    for (let i = 0; i < n; i++) data.set(paint(i), i * 4);
+    return data;
+  };
+  it('is kept only when there was a picture: not a black canvas, not one that copied as nothing', () => {
+    assert.equal(hasPicture(frame(320 * 180, () => [0, 0, 0, 255])), false, 'black');
+    assert.equal(hasPicture(frame(320 * 180, () => [200, 200, 200, 0])), false, 'transparent: a canvas that would not be read');
+    assert.equal(hasPicture(frame(320 * 180, () => [12, 14, 18, 255])), false, 'the dark ground with nothing on it');
+    assert.equal(hasPicture(frame(320 * 180, (i) => (i % 20 === 0 ? [90, 140, 220, 255] : [10, 10, 10, 255]))), true, 'a dark scene with some light in it');
+    assert.equal(hasPicture(new Uint8ClampedArray(0)), false);
+  });
+
+  it('lies blurred and darkened behind the box, and not while it connects', () => {
+    assert.match(rule('.stage-backdrop'), /filter: blur\(24px\) brightness\(\.45\) saturate\(1\.2\)/);
+    assert.match(rule('.stage-backdrop'), /z-index: -1/);
+    assert.match(css, /\.overlay \{ isolation: isolate;/, 'the box is its own stacking context, so z-index -1 is above its ground and under its words');
+    assert.match(rule('.overlay[data-state="connecting"] .stage-backdrop'), /display: none/);
   });
 });
