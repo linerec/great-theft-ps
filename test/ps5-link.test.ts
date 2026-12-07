@@ -201,6 +201,16 @@ describe('the PS5 link', () => {
     }
   });
 
+  it('hands the console\'s rumble to the page while streaming, and none after it stopped', async () => {
+    const r = rig();
+    const got: Array<[number, number]> = [];
+    await r.link.start({ onVideo: () => {}, onStatus: () => {}, onRumble: (strong, weak) => got.push([strong, weak]) }, DEFAULT_QUALITY, {});
+    r.stream.events.onRumble!(90, 10);
+    await r.link.stop();
+    r.stream.events.onRumble?.(5, 5);
+    assert.deepEqual(got, [[90, 10]]);
+  });
+
   it('goes through session, control connection and stream, and tells the page about each step', async () => {
     const r = rig();
     const { statuses, error } = await run(r.link);

@@ -502,6 +502,7 @@ export class Ps5Link implements ConsoleLink {
         this.#heardAt = Date.now();
         if (!this.#stopped) handlers.onAudio?.(frame);
       },
+      onRumble: (left, right) => !this.#stopped && handlers.onRumble?.(left, right),
       onClosed: (reason) => this.#ended(handlers, reason),
     });
     this.#stream = stream;

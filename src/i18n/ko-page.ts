@@ -120,6 +120,8 @@ export const KO_PAGE: Record<string, string> = {
   "Plays the PS5's sound (Opus) on this page. If the browser cannot decode it, the reason is shown below. iPhone needs iOS 26 or later; the sound is set to play even with the silent switch on, but if you hear nothing, check the switch and the volume.": 'PS5의 소리(Opus)를 이 페이지에서 재생합니다. 브라우저가 소리를 풀 수 없으면 이유가 아래에 나옵니다. iPhone은 iOS 26 이상이어야 하고, 무음 스위치가 켜져 있어도 나오도록 설정하지만 소리가 안 나면 스위치와 볼륨을 확인하세요.',
   'Sound': '소리',
   'Volume': '볼륨',
+  "Passes the PS5's rumble on to a controller connected to this device (in Chrome and Edge), or to the phone itself while you play by touch (Android; an iPhone cannot vibrate for a page).": 'PS5의 진동을 이 기기에 연결된 컨트롤러(Chrome·Edge)로, 터치로 플레이할 때는 휴대폰 자체로 전합니다(Android. iPhone은 웹 페이지에서 진동할 수 없습니다).',
+  'Vibration': '진동',
   'If it is not locked, this connection is handed over automatically when Great Theft P.S on another of your devices tries to connect to this PS5. If it is locked, it is not handed over. This rule only works between copies of Great Theft P.S with the same registration, not with the official app or chiaki.': '잠그지 않으면, 내 다른 기기의 Great Theft P.S가 이 PS5에 연결하려 할 때 이 연결을 자동으로 넘겨줍니다. 잠그면 넘겨주지 않습니다. 이 규칙은 같은 등록 정보를 가진 Great Theft P.S끼리만 통하고, 공식 앱이나 chiaki에는 적용되지 않습니다.',
   'Lock so other devices cannot take over': '다른 기기가 가져가지 못하게 잠금',
   'Sends the picture, sound and controls over UDP (WebRTC) when the network allows it. A lost packet then costs only that packet, instead of holding back everything after it. If it cannot connect, the usual way (WebSocket) is used. Applies from the next connection.': '네트워크가 허락하면 화면·소리·조작을 UDP(WebRTC)로 보냅니다. 패킷 하나를 잃어도 그 패킷만 빠지고, 뒤에 오는 것까지 붙잡히지 않습니다. 연결되지 않으면 평소 방식(WebSocket)을 씁니다. 다음 연결부터 적용됩니다.',

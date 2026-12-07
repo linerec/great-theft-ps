@@ -200,6 +200,17 @@ describe('stream connection: set-up against a simulated console', () => {
     assert.equal(real.takion.videoReorder.fecAware, true);
   });
 
+  it('passes the console\'s rumble on while it streams, and not after it stopped', async () => {
+    const fake = new FakeConsole();
+    const got: Array<[number, number]> = [];
+    const c = connection(fake, { onRumble: (l, r) => got.push([l, r]) });
+    await c.start();
+    fake.events.onRumble!(200, 30);
+    c.stop();
+    fake.events.onRumble?.(1, 1);
+    assert.deepEqual(got, [[200, 30]]);
+  });
+
   it('splits BIG over the MTU the way the reference does', async () => {
     const fake = new FakeConsole();
     const c = connection(fake, { mtuIn: 600, mtuOut: 600 });

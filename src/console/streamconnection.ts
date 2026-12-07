@@ -84,6 +84,8 @@ export interface StreamTransport {
     /** A protobuf message from the console (data type 0). */
     onProtobuf?: (payload: Uint8Array) => void;
     onAv?: (packet: TakionAvPacket) => void;
+    /** The console's rumble (data type 7): the strong (left) and weak (right) motor, 0..255 each. */
+    onRumble?: (left: number, right: number) => void;
     onClosed?: (reason: string) => void;
   };
 }
@@ -145,6 +147,8 @@ export interface StreamConnectionOptions {
   onAudioHeader?: (header: AudioHeader) => void;
   /** The next Opus frame in order, or null for one that was lost (the player conceals it). Frames are copies: keep them. */
   onAudio?: (frame: Uint8Array | null) => void;
+  /** The console set the pad's motors: strong (left) and weak (right), 0..255 each; 0 0 stops them. */
+  onRumble?: (left: number, right: number) => void;
   /** The stream ended after it had started (the console disconnected, or the transport closed). */
   onClosed?: (reason: string) => void;
   /** Progress lines. Never contains a key, the session id or the launch spec. */
@@ -222,6 +226,9 @@ export class StreamConnection {
     t.setFecAwareReorder?.(this.tuning.fecAwareReorder);
     t.events.onProtobuf = (payload) => this.#protobuf(payload);
     t.events.onAv = (packet) => this.#av(packet);
+    t.events.onRumble = (left, right) => {
+      if (this.#state !== 'closed') this.#o.onRumble?.(left, right);
+    };
     t.events.onClosed = (reason) => this.#ended(new StreamError('transport', reason));
   }
 

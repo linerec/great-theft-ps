@@ -9,7 +9,7 @@ import { afterEach, describe, it, type TestContext } from 'node:test';
 import { encodeAudio, encodeSound, SOUND_REORDER_WAIT_MS as WAIT } from '../src/bridge/protocol.ts';
 import { setLang } from '../src/i18n/index.ts';
 import { BUTTON, emptyPadState } from '../src/engine/types.ts';
-import { CODEC, decodePad, encodeVideo, MSG } from '../src/bridge/protocol.ts';
+import { CODEC, decodePad, encodeRumble, encodeVideo, MSG } from '../src/bridge/protocol.ts';
 import { BridgeClient } from '../web/bridge-client.ts';
 
 class FakeSocket {
@@ -602,6 +602,22 @@ describe('pads waiting for the page transport', () => {
     const sent = pads(next.binary).length;
     w.advance(1000);
     assert.equal(pads(next.binary).length, sent, 'disconnect stops the pad timer');
+  });
+});
+
+describe('rumble from the bridge', () => {
+  it('hands the two motor strengths to the page', () => {
+    const client = new BridgeClient();
+    const got: Array<[number, number]> = [];
+    client.onRumble = (strong, weak) => got.push([strong, weak]);
+    client.connect('ws://bridge/ws');
+    const socket = FakeSocket.last;
+    socket.open();
+    socket.message({ type: 'ready' });
+    socket.onmessage({ data: encodeRumble(255, 12).buffer as ArrayBuffer });
+    socket.onmessage({ data: Uint8Array.of(MSG.RUMBLE, 1).buffer as ArrayBuffer });
+    client.disconnect();
+    assert.deepEqual(got, [[255, 12]]);
   });
 });
 

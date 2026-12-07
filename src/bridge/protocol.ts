@@ -9,6 +9,8 @@
 //   VIDEO (bridge -> client)  1 + u8 codec + u8 flags + u32 frameId + u32 inputSeq + f64 ptsMs + payload
 //   AUDIO (bridge -> client)  1 + u8 flags (bit 0: lost, no payload follows) + payload (one Opus frame)
 //   PONG  (bridge -> client)  1 + f64 client time + f64 bridge time
+//   RUMBLE (bridge -> client) 1 + u8 strong motor + u8 weak motor (0..255; 0 0 stops). Always on the WebSocket: a lost
+//                             "stop" would leave a pad shaking.
 //
 // Over the WebRTC data channel (rtc/, unordered: each datagram is handed over the moment it arrives) the same messages
 // go out as they are, except two that need more than a datagram can say:
@@ -17,7 +19,7 @@
 
 import { emptyPadState, type VirtualPadState } from '../engine/types.ts';
 
-export const MSG = { PAD: 0x01, PING: 0x02, VIDEO: 0x10, AUDIO: 0x11, PONG: 0x12, PART: 0x20, SOUND: 0x21 } as const;
+export const MSG = { PAD: 0x01, PING: 0x02, VIDEO: 0x10, AUDIO: 0x11, PONG: 0x12, RUMBLE: 0x13, PART: 0x20, SOUND: 0x21 } as const;
 export const CODEC = { H264: 1, HEVC: 2, PNG: 3 } as const;
 
 const PAD_BASE = 18;
@@ -122,6 +124,14 @@ export function decodeVideo(buf: Uint8Array): { header: VideoHeader; payload: Ui
     header: { codec: buf[1]!, key: (buf[2]! & 1) === 1, frameId: v.getUint32(3, true), inputSeq: v.getUint32(7, true), ptsMs: v.getFloat64(11, true) },
     payload: buf.subarray(VIDEO_HEADER),
   };
+}
+
+export function encodeRumble(strong: number, weak: number): Uint8Array {
+  return Uint8Array.of(MSG.RUMBLE, clamp(Math.round(strong), 0, 255), clamp(Math.round(weak), 0, 255));
+}
+
+export function decodeRumble(buf: Uint8Array): { strong: number; weak: number } | null {
+  return buf[0] === MSG.RUMBLE && buf.length === 3 ? { strong: buf[1]!, weak: buf[2]! } : null;
 }
 
 export function encodePing(clientTime: number): Uint8Array {

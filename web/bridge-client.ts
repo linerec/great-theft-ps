@@ -8,7 +8,7 @@
 // the WebSocket (TCP) it holds back everything behind it until it is sent again. If the channel does not open within
 // a few seconds, or closes, everything stays on (or goes back to) the WebSocket.
 
-import { decodeAudio, decodePong, decodeVideo, encodePad, encodePing, MSG, PartAssembler, SoundOrder, type VideoHeader } from '../src/bridge/protocol.ts';
+import { decodeAudio, decodePong, decodeRumble, decodeVideo, encodePad, encodePing, MSG, PartAssembler, SoundOrder, type VideoHeader } from '../src/bridge/protocol.ts';
 import { getLang, t } from '../src/i18n/index.ts';
 import type { VirtualPadState } from '../src/engine/types.ts';
 
@@ -78,6 +78,8 @@ export class BridgeClient {
   onAudio: (lost: boolean, payload: Uint8Array) => void = () => {};
   /** A picture did not come whole over the data channel: what follows cannot be decoded until the next key frame. */
   onVideoLost: () => void = () => {};
+  /** The console set the pad's motors (strong, weak; 0..255 each; 0 0 stops them). */
+  onRumble: (strong: number, weak: number) => void = () => {};
   onChange: () => void = () => {};
 
   #ws: WebSocket | null = null;
@@ -531,6 +533,9 @@ export class BridgeClient {
     } else if (bytes[0] === MSG.AUDIO) {
       const a = decodeAudio(bytes);
       if (a) this.onAudio(a.lost, a.payload);
+    } else if (bytes[0] === MSG.RUMBLE) {
+      const r = decodeRumble(bytes);
+      if (r) this.onRumble(r.strong, r.weak);
     } else if (bytes[0] === MSG.PONG) {
       const p = decodePong(bytes);
       if (p) this.rttMs = this.rttMs === 0 ? performance.now() - p.clientTime : this.rttMs * 0.7 + (performance.now() - p.clientTime) * 0.3;

@@ -46,6 +46,8 @@ export interface LinkHandlers {
   onAudioHeader?(header: LinkAudioHeader): void;
   /** The next Opus frame in order, or null for a frame that was lost (the page conceals it). Optional: a link without sound leaves it out. */
   onAudio?(frame: Uint8Array | null): void;
+  /** The console set the pad's motors: strong (left) and weak (right), 0..255 each; 0 0 stops them. Optional. */
+  onRumble?(left: number, right: number): void;
 }
 
 export interface LinkStartOptions {

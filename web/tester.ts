@@ -33,6 +33,7 @@ import { fallbackTextBox, padBusy, pictureFallback, rateConnection, Series, sess
 import { toast, toastOffer } from './ui.ts';
 import { decodeProfileLink, profileFromHash, profileLink } from './profile-link.ts';
 import { claimTitle, profileForTitle, type RunningTitle } from './game-profile.ts';
+import { Rumble } from './rumble.ts';
 
 const TICK = 0.004;
 type Mode = 'fps' | 'tps' | 'console';
@@ -653,6 +654,25 @@ rtcToggle.addEventListener('change', () => {
   }
 });
 
+// The console's rumble (web/rumble.ts): to a controller on this device, or the phone itself while playing by touch.
+const vibrationToggle = $<HTMLInputElement>('vibrationToggle');
+const rumble = new Rumble({ touch: () => touchToggle.checked });
+try {
+  vibrationToggle.checked = localStorage.getItem('gtp.vibration') !== 'off';
+} catch {
+  /* storage may be unavailable */
+}
+rumble.setEnabled(vibrationToggle.checked);
+vibrationToggle.addEventListener('change', () => {
+  rumble.setEnabled(vibrationToggle.checked);
+  try {
+    localStorage.setItem('gtp.vibration', vibrationToggle.checked ? 'on' : 'off');
+  } catch {
+    /* not remembered, that is all */
+  }
+});
+client.onRumble = (strong, weak) => rumble.set(strong, weak);
+
 // ---------------------------------------------------------------- how frames are paced on the screen
 //
 // 'smooth' holds frames back by the little it takes to keep an even pace when one arrives late; 'immediate' shows
@@ -1264,6 +1284,7 @@ client.onChange = () => {
   paintLatency();
   document.dispatchEvent(new CustomEvent('gtp:link', { detail: { state: client.state, detail: client.detail, link: String(client.serverStats.link ?? '') } }));
   applyTouch();
+  if (client.state !== 'ready') rumble.stop(); // no console to say "stop" any more
 };
 
 $<HTMLSelectElement>('gameMode').addEventListener('change', (e) => setMode((e.target as HTMLSelectElement).value as Mode, true));

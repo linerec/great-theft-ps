@@ -25,7 +25,7 @@ import { langOf, translate } from '../i18n/index.ts';
 import type { ConsoleLink, LinkAudioHeader } from './console-link.ts';
 import { Backlog } from './backlog.ts';
 import { GapMeter, PageRefs, type GapCause, type PageFrame, type PageGap } from './page-refs.ts';
-import { decodePad, decodePing, encodeAudio, encodeParts, encodePong, encodeSound, encodeVideo, isNeutral, MSG, RTC_VIDEO_LIFETIME_MS, type ClientControl } from './protocol.ts';
+import { decodePad, decodePing, encodeAudio, encodeParts, encodePong, encodeRumble, encodeSound, encodeVideo, isNeutral, MSG, RTC_VIDEO_LIFETIME_MS, type ClientControl } from './protocol.ts';
 import { RtcPeer } from './rtc/peer.ts';
 import { rtcPlace } from './rtc/addresses.ts';
 import { DEFAULT_QUALITY, parseQuality, type QualityRequest } from './quality.ts';
@@ -583,6 +583,10 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
                 client.sendBinary(bytes);
                 backlog.wrote(bytes.length);
               }
+            },
+            onRumble: (strong, weak) => {
+              // On the WebSocket even when the picture goes over the data channel: it is ordered and loses nothing.
+              if (!stopped) session.client?.sendBinary(encodeRumble(strong, weak));
             },
             onStatus: (s) => {
               if (stopped) return;

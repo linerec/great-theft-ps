@@ -196,6 +196,17 @@ is now different:
   "No signal" then). `npm run e2e:phone` checks that the rings are on their own half, on no button, take no finger, and that
   the words come once.
 
+**Vibration** (2026-12-07; the switch "Vibration" in the options, on by default). The console's rumble (Takion data type
+7: a strong and a weak motor, 0 to 255 each, read as chiaki-ng reads it: `parseRumble` in
+`src/console/takion-transport.ts`) goes to the page as `MSG.RUMBLE`, always on the WebSocket (a lost "stop" would leave a
+pad shaking), and `web/rumble.ts` plays it on a controller connected to the device (`vibrationActuator.playEffect('dual-rumble')`,
+Chrome and Edge; played again every 4.5 s while it lasts, since an effect stops after 5 s) or, while playing by touch, on
+the phone (`navigator.vibrate`, Android only: short pulses, longer for a stronger rumble, at most one every 120 ms). The
+DualSense's trigger effects (data type 11) are left out: no browser lets a page set a trigger's resistance.
+**Unverified:** the console is told the pad is a DUALSHOCK 4 (`CONTROLLERCONNECTION` in `src/console/streamconnection.ts`),
+and whether a PS5 sends rumble for that pad, and how often, has not been seen; it needs a real PS5 and a game that rumbles.
+Checked with stand-ins only (`test/rumble.test.ts`: the bytes, the bridge, the page's pad and phone).
+
 ## Where it is
 
 | File | What |
@@ -203,6 +214,7 @@ is now different:
 | `web/player-logic.ts` | the decisions, with no DOM: when the bar hides (`HudVisibility`), the signal word (`rateConnection`), clip format, file names, picture look, time left and warnings |
 | `web/player-ui.ts` | the part that needs a browser: full screen, the bar and panels, charts, screenshot and clip, sound, the look, hotkeys, wake lock |
 | `web/ui.ts` | toasts, settings kept in the browser, the theme |
+| `web/rumble.ts` | the console's rumble on a controller or the phone (above) |
 | `web/ps5.ts` | the console cards, the big button, the text before and after the stream, connecting on open |
 | `web/settings-logic.ts` | with no DOM: the panes of Settings and their addresses (`parseHash`, `hashOf`), and what a search shows (`searchSettings`) |
 | `web/settings-search.ts` | the search field of Settings: reads the words of the panes, hides what does not match, gives the open pane back |

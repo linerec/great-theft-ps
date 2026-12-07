@@ -138,6 +138,10 @@ export class FakeLink implements ConsoleLink {
   audio(frame: Uint8Array | null): void {
     this.#handlers?.onAudio?.(frame);
   }
+  /** A test sets the pad's motors as a console does (strong, weak; 0..255). */
+  rumble(strong: number, weak: number): void {
+    this.#handlers?.onRumble?.(strong, weak);
+  }
 
   sendPad(seq: number, state: VirtualPadState): void {
     this.#pad = state;
