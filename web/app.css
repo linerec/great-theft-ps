@@ -470,6 +470,7 @@ body.touch-live #stageBox .hint, body.touch-live #ps5Overlay { display: none; }
 .tc-panel[hidden] { display: none; }
 .tc-status, .tc-tip { margin: 0 0 8px; font-size: .82rem; line-height: 1.4; }
 .tc-tip { margin: 8px 0 0; color: #9aa5b8; }
+.tc-status-detail { display: block; margin-top: 2px; font-size: .74rem; color: #9aa5b8; font-variant-numeric: tabular-nums; } /* the numbers, under the word */
 .tc-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .touch-turn { display: none; position: absolute; left: 50%; bottom: 45%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 999px;
   color: #fff; background: rgba(16, 20, 28, .7); font-size: .8rem; pointer-events: none; }
@@ -583,6 +584,7 @@ button.hud-pill { cursor: pointer; }
 .bars i:nth-child(1) { height: 4px; } .bars i:nth-child(2) { height: 7px; } .bars i:nth-child(3) { height: 10px; } .bars i:nth-child(4) { height: 14px; }
 .hud-signal[data-bars="1"] i:nth-child(-n+1), .hud-signal[data-bars="2"] i:nth-child(-n+2), .hud-signal[data-bars="3"] i:nth-child(-n+3), .hud-signal[data-bars="4"] i:nth-child(-n+4) { opacity: 1; }
 .hud-signal[data-q="great"], .hud-signal[data-q="good"] { color: #5fe0a2; } .hud-signal[data-q="fair"] { color: #f4c25b; } .hud-signal[data-q="poor"] { color: #ff8078; } .hud-signal[data-q="none"] { color: #a3b4c5; }
+.hud-signal[data-q="waiting"] { color: #c9d6e3; } /* the picture is still coming: plain grey, not the colour of a lost signal */
 .hud-tip { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); margin: 0; padding: 7px 16px; border-radius: 999px; font-size: .86rem; white-space: nowrap; color: #fff; background: var(--glass); border: 1px solid rgba(255, 255, 255, .12); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); pointer-events: none; }
 .hud-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 6px; max-width: calc(100% - 20px); border-radius: 18px; background: var(--glass); border: 1px solid rgba(255, 255, 255, .13); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3); box-shadow: 0 10px 34px rgba(0, 0, 0, .5); pointer-events: auto; }
 .hb { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 40px; height: 40px; padding: 0 10px; font: inherit; font-size: .86rem; font-weight: 600; color: #e6eef7; background: none; border: 0; border-radius: 12px; cursor: pointer; transition: background .15s, color .15s, transform .08s; }

@@ -17,6 +17,7 @@ export const KO_PLAY: Record<string, string> = {
   'Fair': '보통',
   'Poor': '나쁨',
   'No signal': '신호 없음',
+  'Receiving picture…': '화면을 받는 중…',
   '1 min left. The connection will end soon.': '1분 남았습니다. 곧 연결이 끝납니다.',
   '{minutes} min left today.': '오늘 남은 시간이 {minutes}분입니다.',
   'Disconnected.': '연결을 끊었습니다.',
@@ -167,7 +168,8 @@ export const KO_PLAY: Record<string, string> = {
   'Stereo': '스테레오',
   '{count}-channel': '{count}채널',
   '{rate} kHz {channels} · delay {delay} ms · dropouts {count}': '{rate} kHz {channels} · 지연 {delay} ms · 끊김 {count}회',
-  'Receiving {fps} fps · {kbps} kbps · display delay {delay} ms · screen hitches {count}': '수신 {fps} fps · {kbps} kbps · 표시 지연 {delay} ms · 화면 끊김 {count}회',
+  'Signal: {quality}': '신호: {quality}',
+  '{fps} fps · {kbps} kbps · display delay {delay} ms · hitches {count}': '{fps} fps · {kbps} kbps · 표시 지연 {delay} ms · 끊김 {count}회',
   '0 ms (late frames up to {ms} ms)': '0 ms (늦은 프레임 최대 {ms} ms)',
   '{count}': '{count}회',
 

@@ -45,8 +45,8 @@ export interface TouchUi {
   /** Show or hide the controls (and everything that goes with playing by touch). */
   show(on: boolean): void;
   readonly shown: boolean;
-  /** A line of text in the menu (state, delay, hitches). */
-  setStatus(text: string): void;
+  /** The first line of the menu: a plain word for the signal, and the numbers (delay, hitches) smaller after it. */
+  setStatus(word: string, detail?: string): void;
 }
 
 export interface TouchHost {
@@ -101,6 +101,10 @@ export function mountTouch(layer: HTMLElement, host: TouchHost): TouchUi {
   const panel = el('div', 'tc-panel');
   panel.hidden = true;
   const status = el('p', 'tc-status');
+  const statusWord = el('b', 'tc-status-word');
+  const statusDetail = el('span', 'tc-status-detail');
+  statusDetail.hidden = true;
+  status.append(statusWord, statusDetail);
   const lookRow = el('div', 'tc-row');
   const lookLabel = el('span', '', '');
   const slower = el('button', 'btn small');
@@ -282,8 +286,10 @@ export function mountTouch(layer: HTMLElement, host: TouchHost): TouchUi {
         wake = null;
       }
     },
-    setStatus(text: string): void {
-      status.textContent = text;
+    setStatus(word: string, detail = ''): void {
+      statusWord.textContent = word;
+      statusDetail.textContent = detail;
+      statusDetail.hidden = !detail;
     },
   };
 }

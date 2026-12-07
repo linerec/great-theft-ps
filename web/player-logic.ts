@@ -80,6 +80,26 @@ export const QUALITY_TEXT: Record<LinkQuality, string> = { great: N_('Excellent'
 /** Bars lit (of four) for each rating. */
 export const QUALITY_BARS: Record<LinkQuality, number> = { great: 4, good: 3, fair: 2, poor: 1, none: 0 };
 
+/**
+ * What the signal indicator over the picture says. Until the first picture of a stream has come, a second with no frames is
+ * a stream starting (a console that was just woken takes seconds), not a lost signal: it says so in neutral words
+ * ('waiting', drawn grey), instead of "No signal".
+ */
+export function signalReadout(s: { fps: number; rttMs: number; quality: LinkQuality; sawFrame: boolean }): { q: LinkQuality | 'waiting'; text: string } {
+  if (!s.sawFrame) return { q: 'waiting', text: t('Receiving picture…') };
+  if (s.fps <= 0) return { q: 'none', text: t('No signal') };
+  return { q: s.quality, text: `${s.fps} fps${s.rttMs > 0 ? ` · ${Math.round(s.rttMs)} ms` : ''}` };
+}
+
+/** The first lines of the touch pad's menu: one plain word for the signal, and the numbers under it for whoever wants them. */
+export function touchStatus(s: { quality: LinkQuality; sawFrame: boolean; fps: number; kbps: number; delayMs: number; hitches: number }): { word: string; detail: string } {
+  if (!s.sawFrame) return { word: t('Receiving picture…'), detail: '' };
+  return {
+    word: t('Signal: {quality}', { quality: t(QUALITY_TEXT[s.quality]) }),
+    detail: t('{fps} fps · {kbps} kbps · display delay {delay} ms · hitches {count}', { fps: s.fps, kbps: s.kbps, delay: s.delayMs.toFixed(0), count: s.hitches }),
+  };
+}
+
 // ------------------------------------------------------------------ a line that cannot carry the picture
 
 /** The presets from the lightest up: "one step lower" is the one before. */
@@ -308,6 +328,36 @@ export function setupSteps(o: { apiOk: boolean; hasConsole: boolean; presence?: 
 
 /** Once every step stands, the five dots say nothing a single line does not. */
 export const setupDone = (steps: Array<[SetupStep, StepState]>): boolean => steps.every(([, state]) => state === 'done');
+
+/** Did the stream end with something wrong (a reason other than "you disconnected")? */
+export const closedWithError = (state: string, detail: string): boolean => state === 'closed' && detail !== '' && detail !== 'disconnected';
+
+/**
+ * How the setup steps are shown: the five steps, the one line "Setup complete", or nothing. Once a stream has worked in this
+ * browser (`connectedBefore`, kept in localStorage) the steps are of no use to someone who connects every day, so they are
+ * left out, until something is wrong again: the bridge or the console cannot be reached, there is no console, or the last
+ * stream ended with an error. Before that, "Connect" being the next step is no trouble.
+ */
+export function stepsView(o: { steps: Array<[SetupStep, StepState]>; connectedBefore: boolean; failed: boolean }): 'steps' | 'done' | 'hidden' {
+  const trouble = o.failed || o.steps.some(([step, state]) => state === 'now' && step !== 'connect');
+  if (o.connectedBefore && !trouble) return 'hidden';
+  return setupDone(o.steps) ? 'done' : 'steps';
+}
+
+/** The key in this browser that says a stream has worked here once. */
+export const CONNECTED_KEY = 'gtp.connectedOnce';
+
+/**
+ * What the console card says of a console: what it answered to the last look, or "playing" while a stream from it runs (the
+ * look before the stream said "rest mode", and the console was woken since).
+ */
+export function presenceShown(presence: string | undefined, streaming: boolean): 'checking' | 'ready' | 'standby' | 'absent' | 'playing' {
+  if (streaming) return 'playing';
+  return presence === 'ready' || presence === 'standby' || presence === 'absent' ? presence : 'checking';
+}
+
+/** Is the bridge asking for a login (an account bridge, nobody logged in)? Then the page has nothing to say but the login. */
+export const needsLogin = (r: { status: number; data: Record<string, unknown> } | null): boolean => r?.status === 401 && r.data.login === true;
 
 // ------------------------------------------------------------------ a decoder time stamp of a frame's own
 

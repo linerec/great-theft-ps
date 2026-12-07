@@ -28,7 +28,7 @@ import { WorkerVideoPlayer, workerPictureSupported } from './video-worker-client
 import { neuralScreenCheck, platformOfThisDevice, rendererOfThisDevice, type PcCheck } from './pc-check.ts';
 import { ENHANCE_MODES, ENHANCE_NAMES, GlUpscaler, outputSize, parseEnhance, VideoElementOutput, videoOutputSupported, type EnhanceMode, type FrameOutput } from './enhance.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
-import { fallbackTextBox, padBusy, pictureFallback, sessionActive } from './player-logic.ts';
+import { fallbackTextBox, padBusy, pictureFallback, rateConnection, Series, sessionActive, touchStatus } from './player-logic.ts';
 import { toast } from './ui.ts';
 
 const TICK = 0.004;
@@ -570,6 +570,8 @@ function connectConsole(): void {
   audio.close();
   player.close();
   hitchesSeen = 0;
+  touchHitches.clear();
+  touchSawFrame = false;
   client.connect(bridgeUrl.value, bridgeToken, consoleMac, chosenQuality(), lockToggle.checked);
 }
 $<HTMLButtonElement>('bridgeConnect').addEventListener('click', connectConsole);
@@ -812,6 +814,9 @@ onLang(paintPcCheck);
 
 /** Hitches the viewer saw since connecting. */
 let hitchesSeen = 0;
+/** For the touch menu's word: the hitches of the last seconds, and whether a picture has come since connecting. */
+const touchHitches = new Series(10);
+let touchSawFrame = false;
 // ---------------------------------------------------------------- playing by touch (a phone)
 const touchToggle = $<HTMLInputElement>('touchToggle');
 const touch = mountTouch($<HTMLElement>('touchLayer'), {
@@ -867,7 +872,12 @@ setInterval(() => {
   if (mode !== 'console' || client.state !== 'ready') return;
   hitchesSeen += sample.hitches;
   const delay = player.playout.delayMs;
-  touch.setStatus(t('Receiving {fps} fps · {kbps} kbps · display delay {delay} ms · screen hitches {count}', { fps: client.fpsIn, kbps: client.kbpsIn, delay: delay.toFixed(0), count: hitchesSeen }));
+  // The touch menu leads with one plain word (as the signal indicator over the picture judges it), the numbers after it.
+  touchHitches.push(sample.hitches);
+  if (client.fpsIn > 0) touchSawFrame = true;
+  const quality = rateConnection({ fps: client.fpsIn, wantFps: QUALITY_PRESETS[chosenQuality().preset as QualityPreset]?.fps ?? 0, rttMs: client.rttMs, hitchesLast10s: touchHitches.sumLast(10) });
+  const line = touchStatus({ quality, sawFrame: touchSawFrame, fps: client.fpsIn, kbps: client.kbpsIn, delayMs: delay, hitches: hitchesSeen });
+  touch.setStatus(line.word, line.detail);
   $<HTMLElement>('cBuffer').textContent = player.playout.mode === 'immediate' ? t('0 ms (late frames up to {ms} ms)', { ms: player.playout.worstLateMs.toFixed(0) }) : `${delay.toFixed(0)} ms`;
   $<HTMLElement>('cHitch').textContent = t('{count}', { count: hitchesSeen });
   // The same numbers for the signal indicator and the charts over the picture (player-ui.ts).

@@ -8,7 +8,7 @@
 import { QUALITY_PRESETS, type QualityPreset } from '../src/bridge/quality.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, viewportContent, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, type PictureLook,
+  captureName, DEFAULT_LOOK, formatClock, HudVisibility, lookFilter, MAX_CLIP_SECONDS, viewportContent, pickClipFormat, lowerQuality, QUALITY_BARS, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, type LinkQuality, type PictureLook,
 } from './player-logic.ts';
 import { FEEL_PRESETS, presetOf, stepSensitivity } from './mouse-feel.ts';
 import { BACKDROP_WIDTH, hasPicture, sparkPlan } from './stage-look.ts';
@@ -532,6 +532,14 @@ $<HTMLSelectElement>('qualityPreset').addEventListener('change', () => advisor.r
 interface StatsEvent {
   fps: number; kbps: number; rttMs: number; latencyMs: number; delayMs: number; hitches: number; hitchesTotal: number;
 }
+/** Has a picture come in this stream? Until then the indicator says the picture is coming, not that there is no signal. */
+let sawFrame = false;
+function paintSignal(r: ReturnType<typeof signalReadout>, q: LinkQuality): void {
+  hudQuality.dataset.q = r.q;
+  hudQuality.dataset.bars = String(r.q === 'waiting' ? 0 : QUALITY_BARS[q]);
+  hudQuality.title = r.q === 'waiting' ? r.text : t('Connection: {quality} (press for details)', { quality: t(QUALITY_TEXT[q]) });
+  $('hudQText').textContent = r.text;
+}
 document.addEventListener('gtp:stats', (e) => {
   const s = (e as CustomEvent<StatsEvent>).detail;
   rtt.push(s.rttMs);
@@ -539,11 +547,9 @@ document.addEventListener('gtp:stats', (e) => {
   hitchSeries.push(s.hitches);
   const preset = $<HTMLSelectElement>('qualityPreset').value as QualityPreset;
   const q = rateConnection({ fps: s.fps, wantFps: QUALITY_PRESETS[preset]?.fps ?? 0, rttMs: s.rttMs, hitchesLast10s: hitchSeries.sumLast(10) });
-  hudQuality.dataset.q = q;
   if (advisor.push({ now: performance.now(), fps: s.fps, wantFps: QUALITY_PRESETS[preset]?.fps ?? 0, hitches: s.hitches })) offerLowerQuality(preset);
-  hudQuality.dataset.bars = String(QUALITY_BARS[q]);
-  hudQuality.title = t('Connection: {quality} (press for details)', { quality: t(QUALITY_TEXT[q]) });
-  $('hudQText').textContent = s.fps > 0 ? `${s.fps} fps${s.rttMs > 0 ? ` · ${Math.round(s.rttMs)} ms` : ''}` : t('No signal');
+  if (s.fps > 0) sawFrame = true;
+  paintSignal(signalReadout({ fps: s.fps, rttMs: s.rttMs, quality: q, sawFrame }), q);
   if (playingSince) $('cPlayed').textContent = formatClock((performance.now() - playingSince) / 1000);
   if (!panelEl('statsPanel').hidden) {
     $('sparkRttNow').textContent = s.rttMs > 0 ? `${Math.round(s.rttMs)} ms` : '';
@@ -834,6 +840,8 @@ document.addEventListener('gtp:link', (e) => {
     rtt.clear();
     fpsSeries.clear();
     hitchSeries.clear();
+    sawFrame = false;
+    paintSignal(signalReadout({ fps: 0, rttMs: 0, quality: 'none', sawFrame }), 'none');
     $('hudName').textContent = consoleName();
     void keepAwake();
   } else {

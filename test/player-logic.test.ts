@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { setLang, t } from '../src/i18n/index.ts';
 import {
-  captureName, DEFAULT_LOOK, describeClosed, fallbackTextBox, viewportContent, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, StepDownAdvisor, setupDone, setupSteps, timeLeft, warningsCrossed, warningText,
+  captureName, DEFAULT_LOOK, describeClosed, fallbackTextBox, viewportContent, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, setupDone, setupSteps, timeLeft, touchStatus, warningsCrossed, warningText,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -119,6 +119,24 @@ describe('rateConnection', () => {
   it('has a word for each rating, in the language of the page when it is shown', () => {
     assert.deepEqual(Object.values(QUALITY_TEXT).map((w) => t(w)), ['Excellent', 'Good', 'Fair', 'Poor', 'No signal']);
     inKorean(() => assert.deepEqual(Object.values(QUALITY_TEXT).map((w) => t(w)), ['매우 좋음', '좋음', '보통', '나쁨', '신호 없음']));
+  });
+});
+
+describe('the signal indicator and the touch menu (signalReadout, touchStatus)', () => {
+  it('says the picture is coming, in neutral words, until the first frame of a stream', () => {
+    assert.deepEqual(signalReadout({ fps: 0, rttMs: 12, quality: 'none', sawFrame: false }), { q: 'waiting', text: 'Receiving picture…' });
+    inKorean(() => assert.equal(signalReadout({ fps: 0, rttMs: 0, quality: 'none', sawFrame: false }).text, '화면을 받는 중…'));
+  });
+  it('says "No signal" only when frames stop after they had come, and the numbers otherwise', () => {
+    assert.deepEqual(signalReadout({ fps: 0, rttMs: 12, quality: 'none', sawFrame: true }), { q: 'none', text: 'No signal' });
+    assert.deepEqual(signalReadout({ fps: 60, rttMs: 12.4, quality: 'great', sawFrame: true }), { q: 'great', text: '60 fps · 12 ms' });
+    assert.deepEqual(signalReadout({ fps: 30, rttMs: 0, quality: 'fair', sawFrame: true }), { q: 'fair', text: '30 fps' });
+  });
+  it('leads the touch menu with a plain word, the numbers after it', () => {
+    const s = { quality: 'fair' as const, sawFrame: true, fps: 58, kbps: 12000, delayMs: 33.4, hitches: 2 };
+    assert.deepEqual(touchStatus(s), { word: 'Signal: Fair', detail: '58 fps · 12000 kbps · display delay 33 ms · hitches 2' });
+    assert.deepEqual(touchStatus({ ...s, sawFrame: false }), { word: 'Receiving picture…', detail: '' });
+    inKorean(() => assert.equal(touchStatus({ ...s, quality: 'good' }).word, '신호: 좋음'));
   });
 });
 
