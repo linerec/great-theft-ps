@@ -17,7 +17,7 @@ import { CODEC } from '../src/bridge/protocol.ts';
 import { QUALITY_PRESETS, megabytesPerHour, type QualityPreset } from '../src/bridge/quality.ts';
 import { clearMissing, getLang, LANG_NAMES, missingKeys, N_, onLang, t, translate } from '../src/i18n/index.ts';
 import { BridgeClient, rtcWanted } from './bridge-client.ts';
-import { mountKeymap, renderPadMap } from './keymap.ts';
+import { mountKeymap, PadLights, renderPadMap } from './keymap.ts';
 import { chooseStyle, styleOf, type KeyStyle } from './key-style.ts';
 import { mountTouch, prefersTouch } from './touch.ts';
 import { stickStart } from '../src/engine/touchpad.ts';
@@ -1040,7 +1040,10 @@ function renderLegend(): void {
   drawnLayers = on.join('+');
   renderPadMap($<HTMLElement>('keysList'), profile, on);
   renderPadMap($<HTMLElement>('keyGuideList'), profile, on);
+  padLights.redrawn();
 }
+/** The drawn pads light up what is pressed now (the frame below feeds it). */
+const padLights = new PadLights(() => [$<HTMLElement>('keysList'), $<HTMLElement>('keyGuideList')]);
 let drawnLayers = '';
 // Getting into a car switches the keys: looked at a few times a second, which is soon enough for a guide and costs nothing.
 setInterval(() => {
@@ -1680,6 +1683,8 @@ function pump(): void {
 /** The drawing side: what is on the page, once per frame the browser shows. */
 function frame(): void {
   renderView();
+  // The key guide lights what is pressed; it touches the page only when that changes.
+  if (mode === 'console') padLights.update(state);
   // The pad drawing and the numbers belong to the lab; while that is not on the page they only take time from the picture
   // and from the main thread that the input and the video decoder share.
   if (padCanvas.offsetParent !== null) {

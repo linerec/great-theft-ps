@@ -43,7 +43,9 @@ over the picture, the bar and the panels, starts under it). It is about 145 px t
 (`pointer: coarse`) or a screen under 560 px tall, before connecting as well as while playing (it was 423 px tall on a 390 × 844
 phone, under the Connect button); there the card beside the picture says how the touch pad works instead (below). A key
 that presses a button and also switches a layer (`F`: get in the car and switch to driving) is at its button. The same
-drawing is in the key layout panel (`K`; `renderPadMap` in `web/keymap.ts`). The card under the player that used to repeat it was taken away (2026-12-03).
+drawing is in the key layout panel (`K`; `renderPadMap` in `web/keymap.ts`). The card under the player that used to repeat it was taken away (2026-12-03). What is pressed lights up in it while playing (a button, a
+trigger past a light pull, a pushed stick; from the pad state that goes to the console, so a controller and the touch pad
+light it too); the page is touched only when what is pressed changes (`PadLights` in `web/keymap.ts`, 2026-12-07).
 
 **A key of the game is the game's alone.** While the game has the mouse (or the picture has the keyboard), the page takes
 every key away from the browser, the repeats of a held key included: Tab does not move the focus, Space does not scroll,

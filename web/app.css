@@ -404,6 +404,9 @@ summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
 .pm-hub { width: 24px; height: 24px; border-width: 2px; }
 .pm-key { font-weight: 600; }
 .pm-none { opacity: .38; }
+/* The live key guide: what is pressed now (PadLights in keymap.ts). */
+.pm-lit > b, .pm-lit > .pm-hub { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pm-none.pm-lit { opacity: 1; }
 /* Four things around a middle: the D-pad, the keys of the left stick, the face buttons. The marks stay on the two axes whatever
    the length of the words: the left one has its words before it, the top and bottom ones sit on the middle with theirs after. */
 .pm-cross { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2px 4px; }

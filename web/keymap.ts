@@ -11,6 +11,7 @@
 
 import { bindingKey, parseActions, splitBindingKey, validateProfile, type Activator, type Profile } from '../src/engine/profile.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
+import { BUTTON, BUTTON_NAMES, type VirtualPadState } from '../src/engine/types.ts';
 import { pressModeOf, setPressMode, type PressAction } from './press-mode.ts';
 
 type Style = 'plain' | 'tap' | 'hold' | 'latch' | 'turbo';
@@ -287,6 +288,52 @@ export function renderPadMap(root: HTMLElement, profile: Profile, switchedOn: re
     group('pm-wing pm-right', button('r2'), button('r1'), group('pm-cross pm-face', button('pyramid', 'n'), button('box', 'w'), button('moon', 'e'), button('cross', 's'))),
   );
   root.replaceChildren(pad);
+}
+
+/** A trigger counts as pressed in the guide past this (of 255): a resting trigger reads a little above zero. */
+const LIT_TRIGGER = 24;
+/** A stick counts as pushed past this share of its travel. */
+const LIT_STICK = 0.2;
+
+/**
+ * Which parts of the drawn pad are pressed in this state, by their `data-pad` (see renderPadMap): the buttons by name,
+ * 'l2' and 'r2' past a light pull, 'left' and 'right' for a pushed stick. In a fixed order, so that two states that press
+ * the same things give the same list.
+ */
+export function litPads(s: Pick<VirtualPadState, 'buttons' | 'l2' | 'r2' | 'leftX' | 'leftY' | 'rightX' | 'rightY'>): string[] {
+  const lit: string[] = BUTTON_NAMES.filter((name) => (s.buttons & BUTTON[name]) !== 0);
+  if (s.l2 > LIT_TRIGGER) lit.push('l2');
+  if (s.r2 > LIT_TRIGGER) lit.push('r2');
+  if (Math.hypot(s.leftX, s.leftY) > LIT_STICK) lit.push('left');
+  if (Math.hypot(s.rightX, s.rightY) > LIT_STICK) lit.push('right');
+  return lit;
+}
+
+/**
+ * The drawn pads light up what is pressed, so that the guide also shows that a key did what it says. It is called every
+ * frame with the pad state, and touches the page only when what is pressed has changed (a class on each `data-pad`).
+ */
+export class PadLights {
+  #roots: () => HTMLElement[];
+  #last = '';
+
+  constructor(roots: () => HTMLElement[]) {
+    this.#roots = roots;
+  }
+
+  update(s: Pick<VirtualPadState, 'buttons' | 'l2' | 'r2' | 'leftX' | 'leftY' | 'rightX' | 'rightY'>): void {
+    const lit = litPads(s);
+    const key = lit.join(' ');
+    if (key === this.#last) return;
+    this.#last = key;
+    const on = new Set(lit);
+    for (const root of this.#roots()) for (const e of root.querySelectorAll<HTMLElement>('[data-pad]')) e.classList.toggle('pm-lit', on.has(e.dataset.pad ?? ''));
+  }
+
+  /** The pads were drawn again (new elements, nothing lit): light them at the next update even if nothing changed. */
+  redrawn(): void {
+    this.#last = '';
+  }
 }
 
 export interface KeymapHost {

@@ -9,7 +9,8 @@ import { afterEach, describe, it } from 'node:test';
 
 import { setLang } from '../src/i18n/index.ts';
 import { defaultProfile, gta6Profile, gtaProfile } from '../src/engine/profile.ts';
-import { padGuide } from '../web/keymap.ts';
+import { litPads, padGuide, PadLights } from '../web/keymap.ts';
+import { BUTTON, emptyPadState } from '../src/engine/types.ts';
 
 afterEach(() => setLang('en'));
 
@@ -70,5 +71,45 @@ describe('the key guide', () => {
     assert.deepEqual(Object.keys(ko.buttons), Object.keys(en.buttons));
     assert.equal(ko.buttons.pyramid, 'F');
     assert.deepEqual(ko.move, en.move);
+  });
+});
+
+describe('the key guide lights what is pressed', () => {
+  it('names the pressed buttons, a pulled trigger and a pushed stick by the places they have in the drawing', () => {
+    const s = emptyPadState();
+    assert.deepEqual(litPads(s), []);
+    s.buttons = BUTTON.cross | BUTTON.dpad_up | BUTTON.l3;
+    s.r2 = 255;
+    s.leftY = -1;
+    assert.deepEqual(litPads(s), ['cross', 'dpad_up', 'l3', 'r2', 'left']);
+  });
+
+  it('leaves out a trigger that only rests a little above zero and a stick that is barely off centre', () => {
+    const s = emptyPadState();
+    s.l2 = 10;
+    s.rightX = 0.1;
+    assert.deepEqual(litPads(s), []);
+    s.l2 = 200;
+    s.rightX = 0.5;
+    assert.deepEqual(litPads(s), ['l2', 'right']);
+  });
+
+  it('touches the page only when what is pressed changes, and again after the pads were drawn anew', () => {
+    const toggles: Array<[string, boolean]> = [];
+    const el = (pad: string) => ({ dataset: { pad }, classList: { toggle: (_c: string, on: boolean) => void toggles.push([pad, on]) } });
+    const root = { querySelectorAll: () => [el('cross'), el('r2')] } as unknown as HTMLElement;
+    const lights = new PadLights(() => [root]);
+    const s = emptyPadState();
+    s.buttons = BUTTON.cross;
+    lights.update(s);
+    assert.deepEqual(toggles, [['cross', true], ['r2', false]]);
+    for (let i = 0; i < 10; i++) lights.update({ ...s });
+    assert.equal(toggles.length, 2, 'the same buttons, frame after frame: nothing is touched');
+    s.r2 = 255;
+    lights.update(s);
+    assert.deepEqual(toggles.slice(2), [['cross', true], ['r2', true]]);
+    lights.redrawn();
+    lights.update(s);
+    assert.equal(toggles.length, 6, 'new elements are lit even though the state is the same');
   });
 });
