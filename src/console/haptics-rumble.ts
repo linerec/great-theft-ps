@@ -12,7 +12,8 @@
 // pad's two voice-coil motors, in audio packets whose first payload byte is 0x02 (lib/src/takion.c), 16 bit stereo
 // samples. For a pad that has ordinary motors chiaki-ng turns that sound into rumble:
 //  - per haptics frame, for each channel, the mean of |sample| * 2; below 100 it counts as nothing;
-//  - the stronger channel is the frame's strength (0..65535), scaled by a setting (Normal: as it is);
+//  - the stronger channel is the frame's strength (0..65535), scaled by a setting (Normal: as it is; the page has the
+//    same setting, web/rumble.ts), and raised to at least 512 so that a faint one still moves a motor;
 //  - every 30 ms the strengths of up to 3 waiting frames are averaged and set on both motors (SDL rumble 0..65535);
 //    0 is sent once when it falls silent.
 // Here the strength goes to the page as a rumble message (0..255, the top 8 bits, as SetHapticRumble does for a
@@ -25,6 +26,8 @@ export const HAPTIC_RUMBLE_MIN_STRENGTH = 100;
 export const FRAMES_PER_RUMBLE = 3;
 /** With no frame for this long the motors are stopped. */
 export const HAPTICS_SILENCE_MS = 100;
+/** A frame that is not silent counts at least this much (chiaki-ng: "1 << 9", for pads that drop the low 9 bits). */
+export const HAPTIC_RUMBLE_FLOOR = 1 << 9;
 
 /** One haptics frame's strength, 0..65535 (0: silent or not a frame of 16 bit stereo samples). */
 export function hapticsStrength(pcm: Uint8Array): number {
@@ -41,7 +44,8 @@ export function hapticsStrength(pcm: Uint8Array): number {
   const l = Math.floor(left / count);
   const r = Math.floor(right / count);
   const strongest = Math.max(l > HAPTIC_RUMBLE_MIN_STRENGTH ? l : 0, r > HAPTIC_RUMBLE_MIN_STRENGTH ? r : 0);
-  return Math.min(strongest, 0xffff);
+  if (strongest === 0) return 0;
+  return Math.min(Math.max(strongest, HAPTIC_RUMBLE_FLOOR), 0xffff);
 }
 
 export interface HapticsRumbleOptions {

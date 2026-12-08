@@ -7,6 +7,8 @@
 //  - a controller connected to this computer, through the Gamepad API's vibrationActuator ('dual-rumble', which has
 //    the same two motors). Chrome and Edge have it for most pads; an effect lasts at most 5 s there, so a rumble that
 //    the console holds longer is played again before it runs out.
+//  - a PS5 controller (DualSense) plugged in by USB, over WebHID (web/dualsense-hid.ts): the Gamepad API cannot rumble
+//    it in Chrome or Edge, so it gets its own report once the player has picked it in the browser's chooser.
 //  - the phone itself while playing by touch, through navigator.vibrate (Android; an iPhone has no such thing). A phone
 //    has one motor and no strength: short pulses, longer for a stronger rumble, never more often than every 120 ms, so
 //    a game that rumbles all the time does not buzz the phone without a pause.
@@ -28,7 +30,19 @@ export interface RumbleDeps {
   vibrate?: ((pattern: number) => boolean) | undefined;
   /** Whether the person plays by touch now (the phone in the hand is then the pad). */
   touch: () => boolean;
+  /** A DualSense reached over WebHID (web/dualsense-hid.ts), when one was picked. */
+  hid?: { readonly connected: boolean; rumble(strong: number, weak: number): void } | undefined;
 }
+
+/**
+ * The setting "Vibration strength": what the console's strengths are multiplied by. The same five steps as chiaki-ng's
+ * "rumble from haptics" intensity (gui/src/streamsession.cpp: very weak /5, weak /2, normal, strong *2, very strong *5).
+ */
+export const STRENGTHS = { 'very-weak': 0.2, weak: 0.5, normal: 1, strong: 2, 'very-strong': 5 } as const;
+export type Strength = keyof typeof STRENGTHS;
+export const parseStrength = (v: string | null | undefined): Strength => (v && Object.hasOwn(STRENGTHS, v) ? (v as Strength) : 'normal');
+/** How long the "Test" button shakes, ms. */
+export const TEST_MS = 400;
 
 /** The longest effect Chrome plays; a held rumble is played again a little before it ends. */
 export const PAD_EFFECT_MS = 5000;
@@ -63,6 +77,8 @@ export class Rumble {
   #pulseTimer: ReturnType<typeof setTimeout> | null = null;
   #actuator: ActuatorLike | null = null;
   #phoneOn = false;
+  #gain = 1;
+  #testTimer: ReturnType<typeof setTimeout> | null = null;
   /** Rumble messages from the console since the page opened, and the strongest motor value among them (for measuring). */
   received = 0;
   strongest = 0;
@@ -81,14 +97,37 @@ export class Rumble {
     if (!on) this.stop();
   }
 
+  /** The setting "Vibration strength". */
+  setStrength(strength: Strength): void {
+    this.#gain = STRENGTHS[strength];
+  }
+
   /** The console's new motor strengths, 0..255 each. */
   set(strong: number, weak: number): void {
     this.received++;
     this.strongest = Math.max(this.strongest, strong, weak);
-    this.#strong = strong;
-    this.#weak = weak;
+    this.#apply(strong, weak);
+  }
+
+  /** The "Test" button: a short, clear shake on whatever would rumble now, without the console. */
+  test(): void {
     if (!this.#enabled) return;
-    if (strong === 0 && weak === 0) return this.stop();
+    if (this.#testTimer) clearTimeout(this.#testTimer);
+    this.#apply(160, 160, false);
+    this.#testTimer = setTimeout(() => {
+      this.#testTimer = null;
+      this.stop();
+    }, TEST_MS);
+  }
+
+  #apply(strong: number, weak: number, scale = true): void {
+    const g = scale ? this.#gain : 1;
+    this.#strong = Math.min(255, Math.round(strong * g));
+    this.#weak = Math.min(255, Math.round(weak * g));
+    if (!this.#enabled) return;
+    if (this.#strong === 0 && this.#weak === 0) return this.stop();
+    const hid = this.#deps.hid;
+    if (hid?.connected) hid.rumble(this.#strong, this.#weak);
     this.#playPad();
     if (this.#deps.touch() && this.#deps.vibrate) {
       // A pulse already going on carries the new strength from its next beat: changes come many times a second.
@@ -99,6 +138,7 @@ export class Rumble {
   /** Stop everything (a rumble of 0 0, the connection ended, the setting turned off). */
   stop(): void {
     this.#strong = this.#weak = 0;
+    if (this.#deps.hid?.connected) this.#deps.hid.rumble(0, 0);
     if (this.#padTimer) clearTimeout(this.#padTimer);
     this.#padTimer = null;
     const actuator = this.#actuator;

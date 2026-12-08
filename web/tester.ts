@@ -36,7 +36,8 @@ import { decodeProfileLink, profileFromHash, profileLink } from './profile-link.
 import { claimTitle, profileForTitle, type RunningTitle } from './game-profile.ts';
 import { latestThatFit, parseKeyScript } from './snap-script.ts';
 import { codecChoice, codecToAsk, hevcBrokenHere, hevcName, type HevcName } from './codec-choice.ts';
-import { Rumble } from './rumble.ts';
+import { Rumble, parseStrength } from './rumble.ts';
+import { DualSenseHid, isDualSenseId } from './dualsense-hid.ts';
 import { HardwareDecode, type OverlaySnapshot } from './stats-overlay.ts';
 import { findSpsCodec } from '../src/bridge/h264.ts';
 import { findHevcCodec } from '../src/bridge/hevc.ts';
@@ -720,7 +721,45 @@ rtcToggle.addEventListener('change', () => {
 
 // The console's rumble (web/rumble.ts): to a controller on this device, or the phone itself while playing by touch.
 const vibrationToggle = $<HTMLInputElement>('vibrationToggle');
-const rumble = new Rumble({ touch: () => touchToggle.checked });
+// Chrome and Edge cannot rumble a PS5 controller through the Gamepad API; it is written to over WebHID (web/dualsense-hid.ts).
+const ds5 = new DualSenseHid();
+const rumble = new Rumble({ touch: () => touchToggle.checked, hid: ds5 });
+{
+  const strength = $<HTMLSelectElement>('vibrationStrength');
+  strength.value = parseStrength(saved('gtp.vibration.strength'));
+  rumble.setStrength(parseStrength(strength.value));
+  strength.addEventListener('change', () => {
+    rumble.setStrength(parseStrength(strength.value));
+    save('gtp.vibration.strength', strength.value);
+  });
+  $<HTMLButtonElement>('vibrationTest').addEventListener('click', () => rumble.test());
+  const button = $<HTMLButtonElement>('ds5Connect');
+  const note = $<HTMLElement>('vibrationNote');
+  let said: (() => string) | null = null;
+  const dualSensePlugged = (): boolean => Array.from(navigator.getGamepads?.() ?? []).some((p) => p && isDualSenseId(p.id));
+  const paint = (): void => {
+    button.hidden = !ds5.available || ds5.connected;
+    if (ds5.connected) said = () => t('PS5 controller connected for vibration.');
+    else if (said === null && ds5.available && dualSensePlugged()) said = () => t('A PS5 controller is here, but the browser cannot make it vibrate by itself: plug it in by USB and press the button.');
+    note.textContent = said ? said() : '';
+  };
+  ds5.onChange = () => {
+    if (!ds5.connected) said = null;
+    paint();
+  };
+  onLang(paint);
+  window.addEventListener('gamepadconnected', paint);
+  button.addEventListener('click', async () => {
+    const r = await ds5.pick();
+    if (r === 'bluetooth') said = () => t('That PS5 controller is connected by Bluetooth. Vibration works only over a USB cable.');
+    else if (r === 'none') said = () => t('No PS5 controller was chosen.');
+    else if (r === 'failed') said = () => t('Could not connect the PS5 controller.');
+    paint();
+    if (r === 'usb') rumble.test();
+  });
+  void ds5.restore().then(paint);
+  paint();
+}
 try {
   vibrationToggle.checked = localStorage.getItem('gtp.vibration') !== 'off';
 } catch {

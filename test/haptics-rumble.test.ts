@@ -20,7 +20,8 @@ describe('a frame of haptics as a strength (chiaki-ng PushHapticsFrame)', () => 
   it('is the stronger channel\'s mean |sample| times 2, nothing at or below 100, capped at 65535', () => {
     assert.equal(hapticsStrength(frame(1000, 3000)), 6000);
     assert.equal(hapticsStrength(frame(50, 0)), 0, 'mean 100: not over the floor');
-    assert.equal(hapticsStrength(frame(51, 0)), 102);
+    assert.equal(hapticsStrength(frame(51, 0)), 512, 'faint but not silent: raised to 1 << 9, as chiaki-ng does');
+    assert.equal(hapticsStrength(frame(300, 0)), 600);
     assert.equal(hapticsStrength(frame(32767, 0)), 65534);
     assert.equal(hapticsStrength(new Uint8Array(6)), 0, 'not whole stereo samples');
     assert.equal(hapticsStrength(new Uint8Array(0)), 0);
