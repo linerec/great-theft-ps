@@ -35,6 +35,7 @@ import { save, saved, toast, toastOffer } from './ui.ts';
 import { decodeProfileLink, profileFromHash, profileLink } from './profile-link.ts';
 import { claimTitle, profileForTitle, type RunningTitle } from './game-profile.ts';
 import { latestThatFit, parseKeyScript } from './snap-script.ts';
+import { connectionHints, startingQuality } from './quality-choice.ts';
 import { codecChoice, codecToAsk, hevcBrokenHere, hevcName, type HevcName } from './codec-choice.ts';
 import { Rumble, parseStrength } from './rumble.ts';
 import { DualSenseHid, isDualSenseId } from './dualsense-hid.ts';
@@ -346,16 +347,14 @@ const qualityNote = (): void => {
 onLang(() => qualityNote());
 $<HTMLSelectElement>('qualityPreset').addEventListener('change', () => {
   qualityNote();
+  save('gtp.quality', $<HTMLSelectElement>('qualityPreset').value);
   if (client.state !== 'ready') return;
   // A console fixes resolution and frame rate when the stream starts: a change means connecting again.
   if (client.link === 'ps5') connectConsole();
   else client.sendJson({ type: 'quality', preset: $<HTMLSelectElement>('qualityPreset').value });
 });
-{
-  // ?quality=saver|balanced|low-latency|quality picks the starting quality (for measurement runs).
-  const asked = params.get('quality');
-  if (asked && asked in QUALITY_PRESETS) $<HTMLSelectElement>('qualityPreset').value = asked;
-}
+// ?quality=saver|balanced|low-latency|quality (measurement runs), else the remembered choice, else what suits the device.
+$<HTMLSelectElement>('qualityPreset').value = startingQuality(params.get('quality'), saved('gtp.quality'), { touch: prefersTouch(), ...connectionHints() });
 qualityNote();
 
 // ---------------------------------------------------------------- console registration (talks to the bridge's /api/)
@@ -2518,6 +2517,7 @@ async function runE2e(): Promise<void> {
     // A line that does not keep up: after the first seconds of a stream, ten bad seconds bring the offer of a lighter picture,
     // and taking it moves the quality one step down. (The seconds are made up here: one event is one second to the page.)
     const quality = $<HTMLSelectElement>('qualityPreset');
+    quality.value = 'balanced'; // the start depends on the device (web/quality-choice.ts); this check steps down from Balanced
     const offer = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.toast.offer button');
     for (let i = 0; i < 80 && !offer(); i++) {
       document.dispatchEvent(new CustomEvent('gtp:stats', { detail: { fps: 9, kbps: 300, rttMs: 20, latencyMs: 0, delayMs: 0, hitches: 3, hitchesTotal: 0 } }));

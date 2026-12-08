@@ -559,7 +559,7 @@ Six changes, each with tests; checked against the test double and in Chrome (`np
 | Change | Where | Checked | Needs a real PS5 for |
 |---|---|---|---|
 | Pad changes sent twice more (8, 25 ms) on the data channel | `web/bridge-client.ts` `PAD_REPEAT_MS` | unit tests with a fake clock; the bridge drops the copies by sequence number | whether a press lost on Wi-Fi is now felt less (needs a lossy link too) |
-| Rumble to a controller (`vibrationActuator`) or the phone (`navigator.vibrate`), switch "Vibration" | `src/console/takion-transport.ts` `parseRumble`, `MSG.RUMBLE`, `web/rumble.ts` | unit tests: chiaki-ng's byte layout, the bridge, the page | whether the console sends rumble at all to a client that says it is a DUALSHOCK 4 (`CONTROLLERCONNECTION` in `streamconnection.ts`), and how it feels |
+| Rumble to a controller (`vibrationActuator`; a PS5 pad over WebHID, `web/dualsense-hid.ts`) or the phone (`navigator.vibrate`), switch "Vibration" | `src/console/takion-transport.ts` `parseRumble`, `MSG.RUMBLE`, `web/rumble.ts` | unit tests: chiaki-ng's byte layout, the bridge, the page | whether the console sends rumble at all to a client that says it is a DUALSHOCK 4 (`CONTROLLERCONNECTION` in `streamconnection.ts`), and how it feels |
 | Stream numbers over the picture (F2) | `web/stats-overlay.ts`, `consoleCounters` in `server.ts` | unit tests, e2e | the console leg's counters with real loss |
 | Sound follows the picture's delay while it plays | `web/audio-schedule.ts`, `web/audio-player.ts` | unit tests | hearing it in sync |
 | HEVC where the browser decodes it ("Video format"), H.264 again when it fails | `src/bridge/hevc.ts`, `web/codec-choice.ts`, `web/video-player.ts` | unit tests on x265 headers; `E2E_GPU=1 npm run e2e` encodes HEVC with Chrome's own encoder on a Mac and plays it through the player (plain `npm run e2e` skips it: headless Chrome without the GPU cannot encode HEVC) | the console's HEVC stream in a browser at all, Safari's behaviour |
@@ -585,6 +585,16 @@ the sound against the picture and the pad messages:
   haptics (1655 frames in one run), and walking and melee reached the page as 21 rumble messages, strongest 27 of 255.
   Seen once: the first connection as a DualSense found the PS5's control center open (not again after it was closed).
   Not tried: how it feels on a pad or a phone, a PS4 (still told DUALSHOCK 4).
+- *Rumble on a PS5 pad at a PC:* reported as not felt. Chromium's own source says why: its Gamepad API rumbles a
+  DUALSHOCK 4, Xbox pads and a few HID-haptics pads, but has no vibration path for a DualSense on Windows or macOS
+  (`device/gamepad`, read at main on 2026-12-07). Now the page writes the DualSense's rumble report itself over WebHID
+  (`web/dualsense-hid.ts`; the bytes chiaki-ng sends through SDL), after the player presses *Connect a PS5 controller
+  (USB) for vibration* under Vibration and picks the pad. USB only: over Bluetooth the report would switch the pad to an
+  input report the browser does not read. There is also a strength setting (chiaki-ng's five steps) and a *Test* button.
+  **Not felt on a real pad yet** (no pad at the computer used for the work).
+- *Picture quality:* the page started every visit at "Balanced" (540p, 30 fps) and did not remember a choice. Now it
+  remembers it, and starts a computer at 1080p60 and a phone at 720p60 (`web/quality-choice.ts`, as chiaki-ng starts a
+  PS5 at home and away); 1080p is the most a PS5 sends to Remote Play.
 - *Profile per game (`web/game-profile.ts`):* does not work on a PS5. With a game running, the console's discovery
   answer had no `running-app-titleid` or `running-app-name` (only host id, name, type, request port, system version,
   protocol version), so the page never learns the game. A PS4 may still send them (not tried).
