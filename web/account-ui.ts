@@ -12,6 +12,7 @@
 import { N_, onLang, t, type Vars } from '../src/i18n/index.ts';
 import { formatClock, initialOf, sessionActive, timeLeft, warningShownMs, warningsCrossed, warningText } from './player-logic.ts';
 import { dismissOnOutside, toast } from './ui.ts';
+import { fillPreset, presetLabel, SCHEDULE_PRESETS } from './family-logic.ts';
 import { HOME_HINT_KEY, homeDevice, homeScreenSteps, inviteUrl, renderInvite, wantHomeHint } from './invite.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -487,8 +488,11 @@ function timeInput(value: string, label: string): HTMLInputElement {
   return input;
 }
 
-/** The finer limits of one member: minutes on Saturdays and Sundays, and the hours in which they may start playing. */
-function moreLimits(u: PublicUser): HTMLElement {
+/**
+ * The finer limits of one member: minutes on Saturdays and Sundays, the hours in which they may start playing, and
+ * schedules to pick with one click (they fill in `daily`, the member's minutes per day, and the weekend's; Save keeps them).
+ */
+function moreLimits(u: PublicUser, daily: HTMLInputElement): HTMLElement {
   const box = document.createElement('details');
   box.className = 'more-limits';
   const summary = document.createElement('summary');
@@ -506,19 +510,30 @@ function moreLimits(u: PublicUser): HTMLElement {
   weekendLabel.append(document.createTextNode(`${t('Sat and Sun')} `), weekend, document.createTextNode(` ${t('min')}`));
   const hoursLabel = document.createElement('label');
   hoursLabel.append(document.createTextNode(`${t('Can start playing')} `), from, document.createTextNode(' - '), to);
+  const presets = document.createElement('div');
+  presets.className = 'row wrap presets';
+  presets.append(...SCHEDULE_PRESETS.map((p) => button(presetLabel(p), () => {
+    fillPreset(p, { daily, weekend });
+    save.textContent = t('Save');
+  }, 'btn small ghost')));
+  const presetNote = document.createElement('p');
+  presetNote.className = 'muted small';
+  presetNote.textContent = t('A schedule fills in the minutes; press Save to keep it.');
   const note = document.createElement('p');
   note.className = 'muted small';
   note.textContent = t('Empty: the same minutes every day, and any time of day. A running game gets warnings 10, 5 and 1 min before its end.');
   const save = button(t('Save'), async () => {
     const w = weekend.value.trim();
+    const d = daily.value.trim();
     const results = await Promise.all([
+      call('POST', '/api/users/minutes', { name: u.name, minutes: d === '' ? null : Number(d) }),
       call('POST', '/api/users/weekend', { name: u.name, minutes: w === '' ? null : Number(w) }),
       call('POST', '/api/users/hours', from.value && to.value ? { name: u.name, from: from.value, to: to.value, bedtime: bedtime.checked } : { name: u.name, hours: null, bedtime: bedtime.checked }),
     ]);
     save.textContent = results.every((x) => x.status === 200) ? t('Saved') : t('Failed');
     setTimeout(() => void refreshUsers(), 900);
   });
-  box.append(summary, weekendLabel, hoursLabel, bedtimeLabel, note, save);
+  box.append(summary, presets, presetNote, weekendLabel, hoursLabel, bedtimeLabel, note, save);
   return box;
 }
 
@@ -551,7 +566,7 @@ async function refreshUsers(): Promise<void> {
         save.textContent = res.status === 200 ? t('Saved') : t('Failed');
         setTimeout(() => void refreshUsers(), 900);
       });
-      minutes.append(input, document.createTextNode(` ${t('min')} `), save, moreLimits(u));
+      minutes.append(input, document.createTextNode(` ${t('min')} `), save, moreLimits(u, input));
     }
     tr.append(minutes);
     const used = cell(u.usedSecondsToday > 0 ? t('{minutes} min', { minutes: Math.round(u.usedSecondsToday / 60) }) : '-');

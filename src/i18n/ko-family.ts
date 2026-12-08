@@ -46,6 +46,12 @@ export const KO_FAMILY: Record<string, string> = {
   'Can start playing': '시작 가능 시간',
   'Empty: the same minutes every day, and any time of day. A running game gets warnings 10, 5 and 1 min before its end.': '비워 두면 매일 같은 시간, 하루 중 언제든입니다. 하고 있는 게임은 끝나기 10분, 5분, 1분 전에 알림이 나옵니다.',
 
+  // Schedules to pick with one click (web/family-logic.ts)
+  '{hours} h': '{hours}시간',
+  '{hours} h {minutes} min': '{hours}시간 {minutes}분',
+  'Weekdays {weekday}, weekend {weekend}': '평일 {weekday}, 주말 {weekend}',
+  'A schedule fills in the minutes; press Save to keep it.': '고르면 시간이 채워집니다. 저장을 눌러야 적용됩니다.',
+
   // Bedtime: the end of the hours also ends a running game
   'End a running game when the hours end': '시간대가 끝나면 하고 있는 게임도 끝내기',
   'You can play {from} to {to}; the game ends at {to}': '{from}부터 {to}까지 플레이할 수 있습니다. {to}에 게임이 끝납니다',

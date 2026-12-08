@@ -74,7 +74,8 @@ from the moment the picture starts, shown in their header, and the stream ends w
 The owner's finer controls, in the same window, per member:
 
 - **+15 min / +30 min**: extra minutes for today only. They count at once, also during a game, and are gone at midnight.
-- **Weekend and hours**: other minutes on Saturdays and Sundays (empty: the same as other days), and the hours in which the
+- **Weekend and hours**: one-click schedules (*Weekdays 30 min, weekend 2 h*, *Weekdays 1 h, weekend 3 h*, *Weekdays 2 h,
+  weekend 4 h*) that fill in the minutes per day and the weekend's (*Save* keeps them, the minutes per day included); other minutes on Saturdays and Sundays (empty: the same as other days), and the hours in which the
   member may *start* playing (for example 16:00 to 21:00; `to` before `from` goes past midnight). Outside them the game does
   not start and the page says when it may. A game that is running is not stopped when the hours end, unless **End a
   running game when the hours end** is ticked (bedtime; off by default): then the game gets the same warnings as for
