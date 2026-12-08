@@ -12,7 +12,7 @@
 import { N_, onLang, t, type Vars } from '../src/i18n/index.ts';
 import { formatClock, initialOf, sessionActive, timeLeft, warningShownMs, warningsCrossed, warningText } from './player-logic.ts';
 import { dismissOnOutside, toast } from './ui.ts';
-import { fillPreset, presetLabel, SCHEDULE_PRESETS } from './family-logic.ts';
+import { dayLabel, fillPreset, formatMinutes, presetLabel, SCHEDULE_PRESETS, weekRows } from './family-logic.ts';
 import { HOME_HINT_KEY, homeDevice, homeScreenSteps, inviteUrl, renderInvite, wantHomeHint } from './invite.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -537,6 +537,38 @@ function moreLimits(u: PublicUser, daily: HTMLInputElement): HTMLElement {
   return box;
 }
 
+/** The owner's week view: minutes each person played on each of the last 7 days, with a bar, and the week's total. */
+function paintWeek(week: { days: string[]; people: Array<{ name: string; seconds: number[] }> } | undefined): void {
+  const table = $<HTMLTableElement>('usersWeek');
+  table.replaceChildren();
+  if (!week) return;
+  const head = document.createElement('tr');
+  const th = (text: string): HTMLTableCellElement => {
+    const el = document.createElement('th');
+    el.textContent = text;
+    return el;
+  };
+  head.append(th(t('Name')), ...week.days.map((d, i) => th(dayLabel(d, i === week.days.length - 1))), th(t('Total')));
+  const thead = document.createElement('thead');
+  thead.append(head);
+  const body = document.createElement('tbody');
+  for (const row of weekRows(week.people)) {
+    const tr = document.createElement('tr');
+    tr.append(cell(row.name));
+    row.minutes.forEach((m, i) => {
+      const td = cell(m > 0 ? formatMinutes(m) : '-', 'day');
+      const bar = document.createElement('span');
+      bar.className = 'wk-bar';
+      bar.style.width = `${row.fill[i] ?? 0}%`;
+      td.append(bar);
+      tr.append(td);
+    });
+    tr.append(cell(row.total > 0 ? formatMinutes(row.total) : '-', 'total'));
+    body.append(tr);
+  }
+  table.append(thead, body);
+}
+
 async function refreshUsers(): Promise<void> {
   const r = await call('GET', '/api/users');
   const body = $<HTMLTableSectionElement>('usersBody');
@@ -545,6 +577,7 @@ async function refreshUsers(): Promise<void> {
   requestList = (r.data.requests ?? []) as TimeRequest[];
   paintBadge();
   paintRequests();
+  paintWeek(r.data.week);
   for (const u of r.data.users as PublicUser[]) {
     const tr = document.createElement('tr');
     tr.append(cell(u.role === 'owner' ? t('{name} (owner)', { name: u.name }) : u.name));

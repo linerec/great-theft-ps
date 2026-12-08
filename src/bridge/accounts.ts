@@ -556,6 +556,22 @@ export class AccountStore {
     return Object.entries(this.#family.requests).map(([name, r]) => ({ name, ...r })).sort((a, b) => a.at - b.at);
   }
 
+  /**
+   * Seconds played on each of the last `days` calendar days where the family lives, oldest first and today last: the
+   * owner's week view. Read from the same per-day record that counts the minutes (usage.json, 40 days kept); a day with
+   * nothing in it (before the record existed, or no play) is 0. Days are counted on the calendar, not in 24-hour steps,
+   * so a day of 23 or 25 hours (summer time) is neither skipped nor counted twice.
+   */
+  lastDays(name: string, days = 7): Array<{ day: string; seconds: number }> {
+    return this.recentDays(days).map((day) => ({ day, seconds: this.usedSeconds(name, day) }));
+  }
+
+  /** The last `days` calendar days (YYYY-MM-DD), oldest first and today last. */
+  recentDays(days = 7): string[] {
+    const [y, m, d] = this.dayOf().split('-').map(Number) as [number, number, number];
+    return Array.from({ length: days }, (_, i) => new Date(Date.UTC(y, m - 1, d - (days - 1 - i))).toISOString().slice(0, 10));
+  }
+
   /** Add played seconds to today. Old days (more than 40 back) are dropped so the file stays small. */
   addUsage(name: string, seconds: number): void {
     if (!(seconds > 0)) return;

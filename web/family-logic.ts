@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // The decisions behind the owner's family controls in web/account-ui.ts that need no browser, so that they are tested:
-// the one-click schedules and how a length of time is said.
+// the one-click schedules, how a length of time is said, and the week view.
 
-import { t } from '../src/i18n/index.ts';
+import { getLang, LOCALES, t } from '../src/i18n/index.ts';
 
 /** "45 min", "1 h", "1 h 30 min", in the language in use. */
 export function formatMinutes(minutes: number): string {
@@ -33,4 +33,32 @@ export const presetLabel = (p: SchedulePreset): string => t('Weekdays {weekday},
 export function fillPreset(p: SchedulePreset, fields: { daily: { value: string }; weekend: { value: string } }): void {
   fields.daily.value = String(p.weekday);
   fields.weekend.value = String(p.weekend);
+}
+
+// ---------------------------------------------------------------- the owner's week view
+
+/** A day (YYYY-MM-DD) as a column of the week view: its short weekday name in the language in use, or "Today". */
+export function dayLabel(day: string, today: boolean): string {
+  if (today) return t('Today');
+  return new Intl.DateTimeFormat(LOCALES[getLang()], { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
+}
+
+export interface WeekRow {
+  name: string;
+  /** Minutes played on each day, oldest first. */
+  minutes: number[];
+  total: number;
+  /** Each day as a share (0 to 100) of the longest day in the whole table, for a bar under the number. */
+  fill: number[];
+}
+
+/** The rows of the week view from what the bridge sends (`week.people` of GET /api/users: seconds per day). */
+export function weekRows(people: ReadonlyArray<{ name: string; seconds: readonly number[] }>): WeekRow[] {
+  const longest = Math.max(1, ...people.flatMap((p) => p.seconds));
+  return people.map((p) => ({
+    name: p.name,
+    minutes: p.seconds.map((s) => Math.round(s / 60)),
+    total: Math.round(p.seconds.reduce((a, b) => a + b, 0) / 60),
+    fill: p.seconds.map((s) => Math.round((s / longest) * 100)),
+  }));
 }

@@ -258,6 +258,25 @@ describe('the owner\'s finer controls for a family', () => {
     assert.equal(s.get('owner')!.bedtime, false);
   });
 
+  it('gives the seconds played on each of the last 7 days for the owner\'s week view, today last', async () => {
+    const { s, clock, dir } = make(); // Tuesday 24 November, 10:00 in New York
+    await setUp(s);
+    assert.deepEqual(s.lastDays('kid').map((d) => d.seconds), [0, 0, 0, 0, 0, 0, 0], 'nothing played yet');
+    s.addUsage('kid', 600);
+    clock.t -= 24 * HOUR;
+    s.addUsage('kid', 1200);
+    clock.t -= 6 * 24 * HOUR; // eight days back from the first: not in the week
+    s.addUsage('kid', 999);
+    clock.t += 7 * 24 * HOUR;
+    const week = s.lastDays('kid');
+    assert.deepEqual(week.map((d) => d.day), ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24']);
+    assert.deepEqual(week.map((d) => d.seconds), [0, 0, 0, 0, 0, 1200, 600]);
+    assert.deepEqual(new AccountStore({ dir, now: () => clock.t, scryptCost: CHEAP }).lastDays('kid').map((d) => d.seconds), [0, 0, 0, 0, 0, 1200, 600], 'kept across a restart');
+    // A day of 23 hours (summer time began on 14 March 2027 in New York) is neither skipped nor counted twice.
+    clock.t = Date.UTC(2027, 2, 15, 4, 30); // 00:30 on the 15th
+    assert.deepEqual(s.recentDays(3), ['2027-03-13', '2027-03-14', '2027-03-15']);
+  });
+
   it('keeps a member\'s request for more time without giving any, until the owner grants or dismisses it', async () => {
     const { s, clock } = make();
     await setUp(s);

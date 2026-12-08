@@ -526,6 +526,11 @@ table.users { width: 100%; border-collapse: collapse; font-size: .88rem; }
 table.users th { text-align: left; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 table.users td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 table.users td.bad { color: var(--bad); }
+/* The week view: a number per day with a thin bar under it, the longest day of the table full. */
+table.users.week td.day { position: relative; padding-bottom: 12px; font-variant-numeric: tabular-nums; }
+table.users.week .wk-bar { position: absolute; left: 8px; bottom: 5px; max-width: calc(100% - 16px); height: 4px; border-radius: 2px; background: var(--accent); }
+table.users.week td.total { font-weight: 700; }
+#usersDialog input[type=checkbox] { display: inline-block; width: auto; margin: 0; }
 .invitebox { margin-top: 12px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; }
 .invitebox input { margin: 8px 0; }
 #loginMsg[data-kind="err"] { color: var(--bad); }

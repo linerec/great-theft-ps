@@ -153,6 +153,16 @@ describe('who may do what', () => {
     assert.ok(!JSON.stringify(list.data).includes('scrypt'), 'no hash is ever sent');
   });
 
+  it('gives the owner the minutes each person played on each of the last 7 days', async () => {
+    const r = await rig();
+    const owner = await r.session('owner', 'owner-password');
+    r.accounts.addUsage('kid', 90);
+    const list = await r.call('GET', '/api/users', undefined, { as: owner });
+    assert.equal(list.data.week.days.length, 7);
+    assert.equal(list.data.week.days[6], r.accounts.dayOf(), 'today last');
+    assert.deepEqual(list.data.week.people.find((p: { name: string }) => p.name === 'kid').seconds, [0, 0, 0, 0, 0, 0, 90]);
+  });
+
   it('gives the owner, and nobody else, extra minutes today, hours, weekend minutes and the list of requests', async () => {
     const r = await rig(); // kid: 1 minute a day
     const owner = await r.session('owner', 'owner-password');

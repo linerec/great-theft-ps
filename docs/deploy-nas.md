@@ -81,6 +81,8 @@ The owner's finer controls, in the same window, per member:
   running game when the hours end** is ticked (bedtime; off by default): then the game gets the same warnings as for
   minutes running out (10, 5 and 1 min before) and ends at the end of the hours, and the time left the member sees is
   the smaller of their minutes and the time until bedtime.
+- **Last 7 days**: under the list, the minutes each person played on each of the last seven days and the week's total
+  (from the per-day record in `usage.json`, which keeps 40 days; days before it existed show as nothing played).
 - **Requests**: a member can press *Ask for more time* in their account menu. The owner sees a badge on the account button
   and the request at the top of the window, and answers with +15 / +30 or *Dismiss*. Asking gives nothing by itself.
 

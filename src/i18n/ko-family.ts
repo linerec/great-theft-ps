@@ -52,6 +52,10 @@ export const KO_FAMILY: Record<string, string> = {
   'Weekdays {weekday}, weekend {weekend}': '평일 {weekday}, 주말 {weekend}',
   'A schedule fills in the minutes; press Save to keep it.': '고르면 시간이 채워집니다. 저장을 눌러야 적용됩니다.',
 
+  // The owner's week view
+  'Last 7 days': '최근 7일',
+  'Total': '합계',
+
   // Bedtime: the end of the hours also ends a running game
   'End a running game when the hours end': '시간대가 끝나면 하고 있는 게임도 끝내기',
   'You can play {from} to {to}; the game ends at {to}': '{from}부터 {to}까지 플레이할 수 있습니다. {to}에 게임이 끝납니다',

@@ -11,7 +11,8 @@
 //   POST /api/accept-invite      { code, password }  → sets the password, logs in
 //   POST /api/me/ask-time        { minutes: 15 | 30 }  a member asks the owner for more time today. It grants nothing: the
 //                                owner sees it in the list of people and grants it (or not)
-//   GET  /api/users              (owner) everybody, with minutes per day and played today
+//   GET  /api/users              (owner) everybody, with minutes per day and played today, and `week`: the seconds each
+//                                played on each of the last 7 days (today last)
 //   POST /api/users/invite       (owner) { name, minutes? }  → { code }: invites a new member, or gives a member a new password
 //   POST /api/users/minutes      (owner) { name, minutes }  minutes per day, null = no limit
 //   POST /api/users/weekend      (owner) { name, minutes }  minutes on Saturdays and Sundays, null = the same as other days
@@ -195,7 +196,11 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
   if (p.startsWith('/api/users')) {
     if (!user) return json(res, 401, { error: 'unauthorized', login: true }), true;
     if (user.role !== 'owner') return json(res, 403, { error: 'owner-only' }), true;
-    if (req.method === 'GET' && p === '/api/users') return json(res, 200, { users: accounts.list(), timeZone: accounts.timeZone, requests: accounts.requests(), weekend: accounts.isWeekend() }), true;
+    if (req.method === 'GET' && p === '/api/users') {
+      const users = accounts.list();
+      const week = { days: accounts.recentDays(), people: users.map((u) => ({ name: u.name, seconds: accounts.lastDays(u.name).map((x) => x.seconds) })) };
+      return json(res, 200, { users, timeZone: accounts.timeZone, requests: accounts.requests(), weekend: accounts.isWeekend(), week }), true;
+    }
     if (req.method !== 'POST') return json(res, 405, { error: 'method' }), true;
     const body = (await readBody(req).catch(() => ({}))) as { name?: unknown; minutes?: unknown; disabled?: unknown; from?: unknown; to?: unknown; hours?: unknown; bedtime?: unknown };
     const name = str(body.name, 40);
