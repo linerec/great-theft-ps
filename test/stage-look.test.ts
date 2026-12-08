@@ -65,6 +65,7 @@ describe('the warning that time runs out', () => {
     assert.doesNotMatch(el, /tabindex/);
     const banner = rule('.time-banner');
     assert.match(banner, /pointer-events: none/);
+    assert.match(banner, /top: calc\(var\(--kg-top, 0px\) \+/, 'below the key guide, which full screen puts at the top of the player');
     assert.ok(Number(/z-index: (\d+)/.exec(banner)?.[1]) > Number(/z-index: (\d+)/.exec(rule('.hud'))?.[1]), 'over the bar');
   });
 });

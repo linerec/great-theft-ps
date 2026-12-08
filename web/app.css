@@ -530,7 +530,8 @@ table.users td.bad { color: var(--bad); }
 table.users.week td.day { position: relative; padding-bottom: 12px; font-variant-numeric: tabular-nums; }
 table.users.week .wk-bar { position: absolute; left: 8px; bottom: 5px; max-width: calc(100% - 16px); height: 4px; border-radius: 2px; background: var(--accent); }
 table.users.week td.total { font-weight: 700; }
-#usersDialog input[type=checkbox] { display: inline-block; width: auto; margin: 0; }
+#usersDialog input[type=checkbox], #usersDialog .more-limits input[type=time] { display: inline-block; width: auto; margin: 0; }
+#usersDialog .more-limits p { white-space: normal; }
 .invitebox { margin-top: 12px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; }
 .invitebox input { margin: 8px 0; }
 #loginMsg[data-kind="err"] { color: var(--bad); }
@@ -587,7 +588,7 @@ label.slider .range { grid-column: 1 / -1; width: 100%; }
 .toasts.in-player { position: fixed; bottom: 96px; }
 /* The minutes or the bedtime running out, over the picture and the bar (also in full screen): big enough to be read in a
    game, but it never takes a click, a touch or the focus, so the game goes on under it. */
-.time-banner { position: absolute; left: 50%; top: max(64px, 12%); transform: translateX(-50%); z-index: 8; width: max-content; max-width: min(92%, 560px); padding: 12px 22px; border-radius: 14px; font-size: 1.05rem; font-weight: 700; line-height: 1.35; text-align: center; color: #fff; background: rgba(20, 28, 40, .92); border: 2px solid var(--warn); box-shadow: 0 10px 34px rgba(0, 0, 0, .55); pointer-events: none; user-select: none; -webkit-user-select: none; animation: banner-in .22s ease-out; }
+.time-banner { position: absolute; left: 50%; top: calc(var(--kg-top, 0px) + clamp(56px, 14%, 104px)); transform: translateX(-50%); z-index: 8; width: max-content; max-width: min(92%, 560px); padding: 12px 22px; border-radius: 14px; font-size: 1.05rem; font-weight: 700; line-height: 1.35; text-align: center; color: #fff; background: rgba(20, 28, 40, .92); border: 2px solid var(--warn); box-shadow: 0 10px 34px rgba(0, 0, 0, .55); pointer-events: none; user-select: none; -webkit-user-select: none; animation: banner-in .22s ease-out; }
 @keyframes banner-in { from { opacity: 0; transform: translate(-50%, -8px); } }
 .time-banner[data-level="critical"] { border-color: var(--bad); background: rgba(70, 16, 16, .94); }
 .time-banner[hidden] { display: none; }
