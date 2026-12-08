@@ -219,6 +219,18 @@ interface AttachedClient {
   readonly rtcLive: boolean;
 }
 
+/**
+ * What a player has left in a running session: the day's minutes (less the seconds not written down yet) or the time until
+ * their bedtime (accounts.ts untilBedtime), whichever is less, and whether it is the bedtime that ends it.
+ */
+export function playLeft(accounts: AccountStore, name: string, unsaved: number): { seconds: number | null; bedtime: boolean } {
+  const left = accounts.remainingSeconds(name);
+  const minutes = left === null ? null : Math.max(0, left - unsaved);
+  const bed = accounts.untilBedtime(name);
+  if (bed !== null && (minutes === null || bed < minutes)) return { seconds: bed, bedtime: true };
+  return { seconds: minutes, bedtime: false };
+}
+
 /** Who holds the console, for somebody else who finds it taken: their name (null without logins), since when, and their time left. */
 export interface Holder {
   name: string | null;
@@ -395,8 +407,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       player,
       secret: randomBytes(16).toString('hex'),
       holder() {
-        const left = player && accounts ? accounts.remainingSeconds(player.name) : null;
-        return { name: player?.name ?? null, since: startedAt, remainingSeconds: left === null ? null : Math.max(0, left - unsaved) };
+        return { name: player?.name ?? null, since: startedAt, remainingSeconds: player && accounts ? playLeft(accounts, player.name, unsaved).seconds : null };
       },
       streaming: false,
       get ended() {
@@ -638,13 +649,12 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
             // The console stays occupied during grace, so its seconds keep counting on the same quota timer.
             unsaved++;
             if (unsaved >= USAGE_FLUSH_SECONDS) flushUsage();
-            const left = accounts.remainingSeconds(player.name);
-            const remaining = left === null ? null : Math.max(0, left - unsaved);
+            const { seconds: remaining, bedtime } = playLeft(accounts, player.name, unsaved);
             quotaTick++;
-            if (quotaTick % 5 === 1 || (remaining !== null && remaining <= 60)) sendJson({ type: 'quota', remainingSeconds: remaining, dailyMinutes: accounts.get(player.name)?.dailyMinutes ?? null });
+            if (quotaTick % 5 === 1 || (remaining !== null && remaining <= 60)) sendJson({ type: 'quota', remainingSeconds: remaining, dailyMinutes: accounts.get(player.name)?.dailyMinutes ?? null, ...(bedtime ? { bedtime: true } : {}) });
             if (remaining === 0) {
-              sendJson({ type: 'error', code: 'quota-ended', message: translate(lang, 'Your time for today has ended') });
-              return void session.stop(4403, 'no time left today');
+              sendJson({ type: 'error', code: 'quota-ended', message: bedtime ? translate(lang, 'It is bedtime: the hours to play have ended for today') : translate(lang, 'Your time for today has ended') });
+              return void session.stop(4403, bedtime ? 'bedtime' : 'no time left today');
             }
           }
           const client = session.client;

@@ -13,6 +13,7 @@
 //  - The owner's finer controls for a family: other minutes on Saturdays and Sundays, hours of the day in which a member
 //    may start playing, extra minutes for today only (gone at midnight), and a member's request for more time that the
 //    owner grants or dismisses. A member can ask; only the owner can give.
+//  - Bedtime: per member, the end of their hours may also end a game that is running (off unless the owner turns it on).
 //
 // Everything is kept in one directory (`GTP_HOME`, next to the console registrations) as three small files that only
 // this user can read. No external library: node:crypto does the hashing.
@@ -38,6 +39,8 @@ export interface UserRecord {
   weekendMinutes: number | null;
   /** When a member may start playing; null = at any time. (Absent in older files.) */
   hours: PlayHours | null;
+  /** End a running game when the hours end (bedtime), not only refuse to start one. (Absent in older files: off.) */
+  bedtime: boolean;
   /** "scrypt$N$r$p$salt$hash" (base64), or null until the invited person has set a password. */
   password: string | null;
   disabled: boolean;
@@ -54,6 +57,8 @@ export interface PublicUser {
   usedSecondsToday: number;
   weekendMinutes: number | null;
   hours: PlayHours | null;
+  /** A running game ends when the hours end. */
+  bedtime: boolean;
   /** Minutes the owner added for today only. */
   extraMinutesToday: number;
   /** An open request for more time, if the person asked. */
@@ -166,6 +171,7 @@ export class AccountStore {
   #family: FamilyFile = { extra: bare(), requests: bare() };
   #dayFormat: Intl.DateTimeFormat;
   #clockFormat: Intl.DateTimeFormat;
+  #secondsFormat: Intl.DateTimeFormat;
   #weekdayFormat: Intl.DateTimeFormat;
   /** A password hash that nobody has the password for, checked when the name is unknown so that both cases take the same time. */
   #dummy: Promise<string>;
@@ -177,6 +183,7 @@ export class AccountStore {
     this.#cost = opts.scryptCost ?? { n: 16384, r: 8, p: 1 };
     this.#dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: this.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
     this.#clockFormat = new Intl.DateTimeFormat('en-GB', { timeZone: this.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    this.#secondsFormat = new Intl.DateTimeFormat('en-GB', { timeZone: this.timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
     this.#weekdayFormat = new Intl.DateTimeFormat('en-US', { timeZone: this.timeZone, weekday: 'short' });
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     this.#users = this.#migrate(this.#load<UserRecord[]>('accounts.json', []));
@@ -200,8 +207,8 @@ export class AccountStore {
   }
 
   /**
-   * People written before weekend minutes and play hours existed get them as "the same every day" and "at any time", so
-   * nothing changes for them; the file is written again once in the new shape.
+   * People written before weekend minutes, play hours and bedtime existed get them as "the same every day", "at any time"
+   * and "a running game is not ended", so nothing changes for them; the file is written again once in the new shape.
    */
   #migrate(users: UserRecord[]): UserRecord[] {
     let changed = false;
@@ -212,6 +219,10 @@ export class AccountStore {
       }
       if (u.hours === undefined) {
         u.hours = null;
+        changed = true;
+      }
+      if (typeof u.bedtime !== 'boolean') {
+        u.bedtime = false;
         changed = true;
       }
     }
@@ -249,7 +260,7 @@ export class AccountStore {
   #public(u: UserRecord): PublicUser {
     return {
       name: u.name, role: u.role, dailyMinutes: u.dailyMinutes, disabled: u.disabled, active: u.password !== null, usedSecondsToday: this.usedSeconds(u.name),
-      weekendMinutes: u.weekendMinutes, hours: u.hours, extraMinutesToday: this.extraMinutes(u.name), request: this.#family.requests[u.name] ?? null,
+      weekendMinutes: u.weekendMinutes, hours: u.hours, bedtime: u.bedtime, extraMinutesToday: this.extraMinutes(u.name), request: this.#family.requests[u.name] ?? null,
     };
   }
 
@@ -285,7 +296,7 @@ export class AccountStore {
       this.#sessions = this.#sessions.filter((s) => s.name !== existing.name);
       this.#save('sessions.json', this.#sessions);
     } else {
-      this.#users.push({ name, role, dailyMinutes: role === 'owner' ? null : minutes, weekendMinutes: null, hours: null, password: null, disabled: false, createdAt: new Date(this.#now()).toISOString() });
+      this.#users.push({ name, role, dailyMinutes: role === 'owner' ? null : minutes, weekendMinutes: null, hours: null, bedtime: false, password: null, disabled: false, createdAt: new Date(this.#now()).toISOString() });
     }
     this.#save('accounts.json', this.#users);
     const code = randomBytes(18).toString('base64url');
@@ -461,12 +472,16 @@ export class AccountStore {
     return this.#public(u);
   }
 
-  /** The hours in which a member may start playing; null = any time. */
-  setHours(name: string, hours: PlayHours | null): PublicUser {
+  /**
+   * The hours in which a member may start playing; null = any time. `bedtime`, when given, says whether the end of the
+   * hours also ends a game that is running (left as it was when not given).
+   */
+  setHours(name: string, hours: PlayHours | null, bedtime?: boolean): PublicUser {
     if (hours !== null && (!HHMM_RE.test(String(hours.from)) || !HHMM_RE.test(String(hours.to)) || hours.from === hours.to)) throw new AccountError('bad-hours', 'hours are two different times of day, HH:MM');
     const u = this.#user(name);
     if (!u) throw new AccountError('unknown', 'no such person');
     u.hours = u.role === 'owner' || hours === null ? null : { from: hours.from, to: hours.to };
+    if (bedtime !== undefined) u.bedtime = u.role !== 'owner' && bedtime === true;
     this.#save('accounts.json', this.#users);
     return this.#public(u);
   }
@@ -485,6 +500,30 @@ export class AccountStore {
     const to = minutesOf(u.hours.to);
     const inside = from < to ? now >= from && now < to : now >= from || now < to;
     return inside ? { ok: true } : { ok: false, from: u.hours.from, to: u.hours.to };
+  }
+
+  /**
+   * Seconds until a member's bedtime: the end of their hours, when the owner chose that it ends a running game. Null when
+   * nothing ends a game at a time of day (no hours, bedtime off, the owner). 0 outside the hours: a game that is still
+   * running then (the hours were changed during it) ends at once.
+   */
+  untilBedtime(name: string): number | null {
+    const u = this.#user(name);
+    if (!u || u.role === 'owner' || !u.hours || !u.bedtime) return null;
+    const parts = this.#secondsFormat.formatToParts(new Date(this.#now()));
+    const part = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const now = part('hour') * 3600 + part('minute') * 60 + part('second');
+    const from = minutesOf(u.hours.from) * 60;
+    const to = minutesOf(u.hours.to) * 60;
+    const inside = from < to ? now >= from && now < to : now >= from || now < to;
+    return inside ? (to - now + 86_400) % 86_400 : 0;
+  }
+
+  /** What a member has left now: the smaller of the day's minutes and the time until bedtime. Null = nothing ends it. */
+  secondsLeft(name: string): number | null {
+    const minutes = this.remainingSeconds(name);
+    const bed = this.untilBedtime(name);
+    return minutes === null ? bed : bed === null ? minutes : Math.min(minutes, bed);
   }
 
   /**

@@ -109,6 +109,13 @@ describe('a member\'s hours and asking for more time', () => {
     assert.equal(text(page, 'acctHours'), '16:00부터 21:00 사이에 플레이를 시작할 수 있습니다');
   });
 
+  it('is told that the game ends at the end of the hours when the owner chose a bedtime', async () => {
+    const page = await open('member-bedtime', { status: 200, data: { accounts: true, user: { name: 'Mia', role: 'member', dailyMinutes: 90, disabled: false, active: true, usedSecondsToday: 0, hours: { from: '16:00', to: '21:00' }, bedtime: true, request: null }, remainingSeconds: 600 } });
+    assert.equal(text(page, 'acctHours'), 'You can play 16:00 to 21:00; the game ends at 21:00');
+    setLang('ko');
+    assert.equal(text(page, 'acctHours'), '16:00부터 21:00까지 플레이할 수 있습니다. 21:00에 게임이 끝납니다');
+  });
+
   it('shows no such button to somebody without a limit, nor hours that were not set', async () => {
     const page = await open('member-free', { status: 200, data: { accounts: true, user: { name: 'Bo', role: 'member', dailyMinutes: null, disabled: false, active: true, usedSecondsToday: 0, hours: null }, remainingSeconds: null } });
     assert.equal(page.els.get('acctAsk')!.hidden, true);

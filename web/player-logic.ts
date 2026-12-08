@@ -270,7 +270,7 @@ export function lookFilter(l: PictureLook): string {
  * Which of the warning points (seconds left) were passed between two readings. Counting down from 400 s to 290 s passes
  * 300; a reading that goes up (a new day, more minutes given) passes none and lets the points be used again.
  */
-export function warningsCrossed(before: number, after: number, points: readonly number[] = [300, 60]): number[] {
+export function warningsCrossed(before: number, after: number, points: readonly number[] = [600, 300, 60]): number[] {
   if (after >= before) return [];
   return points.filter((p) => before > p && after <= p);
 }
@@ -285,8 +285,9 @@ export function timeLeft(s: { remaining: number | null; heardAt: number; now: nu
   return s.streaming ? Math.max(0, s.remaining - (s.now - s.heardAt) / 1000) : s.remaining;
 }
 
-/** The line a warning says. */
-export function warningText(seconds: number): string {
+/** The line a warning says; `bedtime`: it is the end of the member's hours that ends the game, not their minutes. */
+export function warningText(seconds: number, bedtime = false): string {
+  if (bedtime) return seconds <= 60 ? t('1 min until bedtime. The game will end soon.') : t('{minutes} min until bedtime.', { minutes: Math.round(seconds / 60) });
   if (seconds <= 60) return t('1 min left. The connection will end soon.');
   return t('{minutes} min left today.', { minutes: Math.round(seconds / 60) });
 }

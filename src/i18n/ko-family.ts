@@ -44,7 +44,13 @@ export const KO_FAMILY: Record<string, string> = {
   '{name} can start playing until': '{name} 님이 플레이를 시작할 수 있는 마지막 시각',
   'Sat and Sun': '토·일',
   'Can start playing': '시작 가능 시간',
-  'Empty: the same minutes every day, and any time of day. A game that is running is not stopped when the hours end.': '비워 두면 매일 같은 시간, 하루 중 언제든입니다. 시간대가 끝나도 이미 하고 있는 게임은 멈추지 않습니다.',
+  'Empty: the same minutes every day, and any time of day. A running game gets warnings 10, 5 and 1 min before its end.': '비워 두면 매일 같은 시간, 하루 중 언제든입니다. 하고 있는 게임은 끝나기 10분, 5분, 1분 전에 알림이 나옵니다.',
+
+  // Bedtime: the end of the hours also ends a running game
+  'End a running game when the hours end': '시간대가 끝나면 하고 있는 게임도 끝내기',
+  'You can play {from} to {to}; the game ends at {to}': '{from}부터 {to}까지 플레이할 수 있습니다. {to}에 게임이 끝납니다',
+  '{minutes} min until bedtime.': '잘 시간까지 {minutes}분 남았습니다.',
+  '1 min until bedtime. The game will end soon.': '잘 시간까지 1분 남았습니다. 곧 게임이 끝납니다.',
 
   // The owner's view of the server (web/owner-status.ts)
   'Server status': '서버 상태',

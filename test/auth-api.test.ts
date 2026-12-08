@@ -31,10 +31,10 @@ interface Rig {
   session(name: string, password: string): Promise<string>;
 }
 
-async function rig(o: { token?: string } = {}): Promise<Rig> {
+async function rig(o: { token?: string; now?: () => number } = {}): Promise<Rig> {
   const dir = mkdtempSync(path.join(tmpdir(), 'gtp-auth-'));
   dirs.push(dir);
-  const accounts = new AccountStore({ dir: path.join(dir, 'accounts'), scryptCost: { n: 1024, r: 8, p: 1 } });
+  const accounts = new AccountStore({ dir: path.join(dir, 'accounts'), scryptCost: { n: 1024, r: 8, p: 1 }, ...(o.now ? { now: o.now } : {}) });
   const owner = accounts.invite('owner', { role: 'owner' });
   await accounts.acceptInvite(owner.code, 'owner-password');
   const kid = accounts.invite('kid', { dailyMinutes: 1 });
@@ -312,6 +312,28 @@ describe('playing with a login', () => {
     await until(() => ok.messages.some((m) => m.type === 'ready'));
     ok.ws.close();
     await ok.closed;
+  });
+
+  it('ends a member\'s game at bedtime when the owner chose that the end of the hours ends it, and says why', async () => {
+    // The family's clock is put 3 seconds before a full minute, so that hours ending at that minute end 3 seconds into the game.
+    const offset = (57_000 - (Date.now() % 60_000) + 60_000) % 60_000;
+    const r = await rig({ now: () => Date.now() + offset }); // kid: 1 minute a day, so the minutes are not what ends it
+    const now = Date.now() + offset;
+    const owner = await r.session('owner', 'owner-password');
+    const set = await r.call('POST', '/api/users/hours', { name: 'kid', from: r.accounts.clock(now - 3600_000), to: r.accounts.clock(now + 10_000), bedtime: true }, { as: owner });
+    assert.equal(set.status, 200);
+    assert.equal(set.data.user.bedtime, true);
+    const kid = await r.session('kid', 'kid-password-1');
+    const me = await r.call('GET', '/api/me', undefined, { as: kid });
+    assert.ok(me.data.remainingSeconds <= 3, `the member sees the time until bedtime: ${me.data.remainingSeconds}`);
+    const c = await open(r.bridge.port, kid);
+    await until(() => c.messages.some((m) => m.type === 'ready'));
+    await until(() => c.messages.some((m) => m.type === 'quota'));
+    const quota = c.messages.find((m) => m.type === 'quota');
+    assert.ok(quota.remainingSeconds <= 3 && quota.bedtime === true, JSON.stringify(quota));
+    assert.equal(await c.closed, 4403, 'ended by the bridge at bedtime');
+    assert.equal(c.messages.find((m) => m.code === 'quota-ended')?.message, 'It is bedtime: the hours to play have ended for today');
+    assert.ok(r.accounts.remainingSeconds('kid')! > 0, 'with minutes still left');
   });
 
   it('lets extra minutes from the owner start a member whose daily time is used up, and still ends the stream when they run out', async () => {

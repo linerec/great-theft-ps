@@ -54,6 +54,7 @@ export const KO_BRIDGE: Record<string, string> = {
   'You have used all your time for today': '오늘 사용할 수 있는 시간을 모두 썼습니다',
   'You can play between {from} and {to}.': '{from}부터 {to}까지 플레이할 수 있습니다.',
   'Your time for today has ended': '오늘 사용할 수 있는 시간이 끝났습니다',
+  'It is bedtime: the hours to play have ended for today': '잘 시간입니다. 오늘 플레이할 수 있는 시간대가 끝났습니다',
 
   // Why the page's connection closed (bridge-client.ts)
   'You need to log in. Reloading the page opens the login window. (If the bridge needs a token, open the address the bridge printed)':

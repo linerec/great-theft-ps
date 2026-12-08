@@ -229,6 +229,35 @@ describe('the owner\'s finer controls for a family', () => {
     assert.equal(s.allowedNow('kid').ok, true);
   });
 
+  it('counts down to a member\'s bedtime only when the owner chose that the hours end a running game', async () => {
+    const { s, clock } = make(); // 10:00 in New York
+    await setUp(s); // kid: 90 min a day
+    s.setHours('kid', { from: '09:00', to: '10:30' });
+    assert.equal(s.get('kid')!.bedtime, false, 'off unless turned on');
+    assert.equal(s.untilBedtime('kid'), null, 'off: the hours only say when a game may start');
+    assert.equal(s.secondsLeft('kid'), 90 * 60);
+    s.setHours('kid', { from: '09:00', to: '10:30' }, true);
+    assert.equal(s.get('kid')!.bedtime, true);
+    assert.equal(s.untilBedtime('kid'), 30 * 60);
+    assert.equal(s.secondsLeft('kid'), 30 * 60, 'the smaller of the minutes left and the time until bedtime');
+    s.addUsage('kid', 80 * 60);
+    assert.equal(s.secondsLeft('kid'), 10 * 60, 'the minutes, when they run out first');
+    clock.t += 29 * 60_000 + 15_000; // 10:29:15
+    assert.equal(s.untilBedtime('kid'), 45);
+    clock.t += 45_000; // 10:30: the end of the hours
+    assert.equal(s.untilBedtime('kid'), 0);
+    assert.equal(s.secondsLeft('kid'), 0);
+    s.setHours('kid', { from: '20:00', to: '01:00' });
+    assert.equal(s.get('kid')!.bedtime, true, 'new hours keep the choice when it is not given');
+    clock.t = Date.UTC(2026, 10, 25, 3, 0, 0); // 22:00: three hours to bedtime, across midnight
+    assert.equal(s.untilBedtime('kid'), 3 * 3600);
+    s.setHours('kid', null);
+    assert.equal(s.untilBedtime('kid'), null, 'no hours: no bedtime');
+    s.setHours('owner', { from: '09:00', to: '10:30' }, true);
+    assert.equal(s.untilBedtime('owner'), null, 'never the owner');
+    assert.equal(s.get('owner')!.bedtime, false);
+  });
+
   it('keeps a member\'s request for more time without giving any, until the owner grants or dismisses it', async () => {
     const { s, clock } = make();
     await setUp(s);
@@ -252,7 +281,7 @@ describe('the owner\'s finer controls for a family', () => {
   it('keeps all of it across a restart, and a name like __proto__ is only a name', async () => {
     const { s, clock, dir } = make();
     await setUp(s);
-    s.setHours('kid', { from: '16:00', to: '21:00' });
+    s.setHours('kid', { from: '16:00', to: '21:00' }, true);
     s.setWeekendMinutes('kid', 120);
     s.grantExtra('kid', 15);
     s.askForTime('kid', 30);
@@ -261,6 +290,7 @@ describe('the owner\'s finer controls for a family', () => {
     const again = new AccountStore({ dir, now: () => clock.t, scryptCost: CHEAP });
     const kid = again.get('kid')!;
     assert.deepEqual(kid.hours, { from: '16:00', to: '21:00' });
+    assert.equal(kid.bedtime, true);
     assert.equal(kid.weekendMinutes, 120);
     assert.equal(kid.extraMinutesToday, 15);
     assert.equal(kid.request?.minutes, 30);
@@ -277,12 +307,14 @@ describe('the owner\'s finer controls for a family', () => {
     const kid = s.get('kid')!;
     assert.equal(kid.weekendMinutes, null);
     assert.equal(kid.hours, null);
+    assert.equal(kid.bedtime, false, 'a running game is not ended, as before');
     assert.equal(kid.extraMinutesToday, 0);
     assert.equal(s.remainingSeconds('kid'), 60 * 60, 'the daily limit still applies, weekend or not');
     assert.deepEqual(s.allowedNow('kid'), { ok: true });
     const written = JSON.parse(readFileSync(path.join(dir, 'accounts.json'), 'utf8'));
     assert.equal(written[0].weekendMinutes, null);
     assert.equal(written[0].hours, null);
+    assert.equal(written[0].bedtime, false);
   });
 });
 

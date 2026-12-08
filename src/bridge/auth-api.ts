@@ -15,7 +15,8 @@
 //   POST /api/users/invite       (owner) { name, minutes? }  → { code }: invites a new member, or gives a member a new password
 //   POST /api/users/minutes      (owner) { name, minutes }  minutes per day, null = no limit
 //   POST /api/users/weekend      (owner) { name, minutes }  minutes on Saturdays and Sundays, null = the same as other days
-//   POST /api/users/hours        (owner) { name, from, to } ("HH:MM") or { name, hours: null }: when a member may start playing
+//   POST /api/users/hours        (owner) { name, from, to } ("HH:MM") or { name, hours: null }: when a member may start playing;
+//                                with bedtime: true|false, whether the end of the hours also ends a running game
 //   POST /api/users/extra        (owner) { name, minutes }  extra minutes for today only (gone at midnight); answers a request
 //   POST /api/users/dismiss      (owner) { name }  takes a request for more time off the list without granting it
 //   POST /api/users/disable      (owner) { name, disabled }
@@ -129,7 +130,7 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
 
   if (req.method === 'GET' && p === '/api/me') {
     if (!user) return json(res, 401, { login: true, accounts: true, needsSetup: accounts.empty }), true;
-    return json(res, 200, { accounts: true, user, timeZone: accounts.timeZone, remainingSeconds: accounts.remainingSeconds(user.name), playNow: accounts.allowedNow(user.name) }), true;
+    return json(res, 200, { accounts: true, user, timeZone: accounts.timeZone, remainingSeconds: accounts.secondsLeft(user.name), playNow: accounts.allowedNow(user.name) }), true;
   }
 
   if (p === '/api/me/ask-time') {
@@ -196,7 +197,7 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
     if (user.role !== 'owner') return json(res, 403, { error: 'owner-only' }), true;
     if (req.method === 'GET' && p === '/api/users') return json(res, 200, { users: accounts.list(), timeZone: accounts.timeZone, requests: accounts.requests(), weekend: accounts.isWeekend() }), true;
     if (req.method !== 'POST') return json(res, 405, { error: 'method' }), true;
-    const body = (await readBody(req).catch(() => ({}))) as { name?: unknown; minutes?: unknown; disabled?: unknown; from?: unknown; to?: unknown; hours?: unknown };
+    const body = (await readBody(req).catch(() => ({}))) as { name?: unknown; minutes?: unknown; disabled?: unknown; from?: unknown; to?: unknown; hours?: unknown; bedtime?: unknown };
     const name = str(body.name, 40);
     const minutes = body.minutes === null ? null : typeof body.minutes === 'number' ? body.minutes : undefined;
     try {
@@ -208,7 +209,7 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
       }
       if (p === '/api/users/minutes') return json(res, 200, { user: accounts.setMinutes(name, minutes === undefined ? null : minutes) }), true;
       if (p === '/api/users/weekend') return json(res, 200, { user: accounts.setWeekendMinutes(name, minutes === undefined ? null : minutes) }), true;
-      if (p === '/api/users/hours') return json(res, 200, { user: accounts.setHours(name, body.hours === null ? null : { from: str(body.from, 5), to: str(body.to, 5) }) }), true;
+      if (p === '/api/users/hours') return json(res, 200, { user: accounts.setHours(name, body.hours === null ? null : { from: str(body.from, 5), to: str(body.to, 5) }, typeof body.bedtime === 'boolean' ? body.bedtime : undefined) }), true;
       if (p === '/api/users/extra') return json(res, 200, { user: accounts.grantExtra(name, typeof minutes === 'number' ? minutes : 0), remainingSeconds: accounts.remainingSeconds(name) }), true;
       if (p === '/api/users/dismiss') {
         accounts.dismissRequest(name);

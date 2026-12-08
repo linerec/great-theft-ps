@@ -210,10 +210,11 @@ describe('the time left', () => {
     assert.deepEqual(warningsCrossed(290, 280), []);
     assert.deepEqual(warningsCrossed(70, 55), [60]);
     assert.deepEqual(warningsCrossed(310, 50), [300, 60]);
+    assert.deepEqual(warningsCrossed(605, 598), [600], 'ten minutes before, too');
   });
   it('does not warn when the time goes up (a new day), and the points work again afterwards', () => {
     assert.deepEqual(warningsCrossed(10, 7200), []);
-    assert.deepEqual(warningsCrossed(7200, 299), [300]);
+    assert.deepEqual(warningsCrossed(7200, 299), [600, 300]);
   });
   it('does not warn for a reading exactly at the point it started on', () => {
     assert.deepEqual(warningsCrossed(300, 299), []);
@@ -221,11 +222,14 @@ describe('the time left', () => {
   it('says it in words', () => {
     assert.equal(warningText(300), '5 min left today.');
     assert.equal(warningText(60), '1 min left. The connection will end soon.');
+    assert.equal(warningText(600, true), '10 min until bedtime.');
+    assert.equal(warningText(60, true), '1 min until bedtime. The game will end soon.');
   });
   it('says it in the language of the page', () => {
     inKorean(() => {
       assert.equal(warningText(300), '오늘 남은 시간이 5분입니다.');
       assert.equal(warningText(60), '1분 남았습니다. 곧 연결이 끝납니다.');
+      assert.equal(warningText(300, true), '잘 시간까지 5분 남았습니다.');
     });
   });
 });

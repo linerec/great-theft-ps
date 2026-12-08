@@ -25,6 +25,7 @@ interface PublicUser {
   usedSecondsToday: number;
   weekendMinutes?: number | null;
   hours?: { from: string; to: string } | null;
+  bedtime?: boolean;
   extraMinutesToday?: number;
   request?: { at: number; minutes: number } | null;
 }
@@ -41,8 +42,14 @@ export const formatRemaining = formatClock;
 /** What a person is told about minutes: "No limit" or "90 min per day", in the language in use. */
 export const describeLimit = (minutes: number | null): string => (minutes === null ? t('No limit') : t('{minutes} min per day', { minutes }));
 
-/** The hours in which a member may start playing, as they are told: "You can start playing 16:00 to 21:00". */
-export const describeHours = (h: { from: string; to: string } | null | undefined): string => (h ? t('You can start playing {from} to {to}', { from: h.from, to: h.to }) : '');
+/**
+ * The hours in which a member may start playing, as they are told: "You can start playing 16:00 to 21:00", and with a
+ * bedtime that the game also ends then.
+ */
+export const describeHours = (h: { from: string; to: string } | null | undefined, bedtime = false): string => {
+  if (!h) return '';
+  return bedtime ? t('You can play {from} to {to}; the game ends at {to}', { from: h.from, to: h.to }) : t('You can start playing {from} to {to}', { from: h.from, to: h.to });
+};
 
 /** "19:40": when a request was made, on this device's clock. */
 const clockOf = (ms: number): string => {
@@ -175,6 +182,8 @@ let remainingAt = 0;
 let streaming = false;
 /** The time left at the last look, to see which warning point was passed since. */
 let lastLeft: number | null = null;
+/** Is it the member's bedtime, not their minutes, that ends the game (the bridge says so with the time left)? */
+let bedtimeNext = false;
 
 function paintTime(): void {
   if (!me) return;
@@ -197,8 +206,10 @@ function paintTime(): void {
   const bar = $<HTMLElement>('acctQuotaBar');
   bar.style.width = `${total > 0 ? Math.max(0, Math.min(100, (left / total) * 100)) : 0}%`;
   bar.dataset.level = left <= 60 ? 'critical' : left <= 300 ? 'low' : 'ok';
-  // A word at five minutes and at one: a stream that ends with no warning is the worst way to find out.
-  if (lastLeft !== null) for (const point of warningsCrossed(lastLeft, left)) toast(warningText(point), point <= 60 ? 'err' : 'warn', 8000);
+  // A word at ten minutes, at five and at one: a stream that ends with no warning is the worst way to find out. When one
+  // reading passes several points (a jump), only the nearest is said.
+  const point = lastLeft === null ? undefined : warningsCrossed(lastLeft, left).at(-1);
+  if (point !== undefined) toast(warningText(point, bedtimeNext), point <= 60 ? 'err' : 'warn', 8000);
   lastLeft = left;
 }
 
@@ -215,8 +226,9 @@ document.addEventListener('gtp:link', (e) => {
   paintTime();
 });
 
-function setRemaining(seconds: number | null): void {
+function setRemaining(seconds: number | null, bedtime = false): void {
   remaining = seconds;
+  bedtimeNext = bedtime;
   remainingAt = Date.now();
   paintTime();
 }
@@ -239,7 +251,7 @@ function paintRole(): void {
   if (!me) return;
   $('acctRole').textContent = me.role === 'owner' ? t('Owner · no time limit') : describeLimit(me.dailyMinutes);
   const hours = $<HTMLElement>('acctHours');
-  hours.textContent = describeHours(me.hours);
+  hours.textContent = describeHours(me.hours, me.bedtime === true);
   hours.hidden = !me.hours;
   const ask = $<HTMLButtonElement>('acctAsk');
   ask.hidden = me.role === 'owner' || me.dailyMinutes === null;
@@ -356,8 +368,8 @@ function showMe(user: PublicUser, remainingSeconds: number | null): void {
 
 // The bridge tells the page how much is left (see server.ts): the number it sends wins over what was counted down here.
 window.addEventListener('gtp:quota', (e) => {
-  const d = (e as CustomEvent<{ remainingSeconds: number | null }>).detail;
-  setRemaining(typeof d.remainingSeconds === 'number' ? d.remainingSeconds : null);
+  const d = (e as CustomEvent<{ remainingSeconds: number | null; bedtime?: boolean }>).detail;
+  setRemaining(typeof d.remainingSeconds === 'number' ? d.remainingSeconds : null, d.bedtime === true);
 });
 
 $<HTMLButtonElement>('acctOut').addEventListener('click', async () => {
@@ -451,23 +463,29 @@ function moreLimits(u: PublicUser): HTMLElement {
   const weekend = minutesInput(u.weekendMinutes, t('Weekend time for {name} (minutes)', { name: u.name }), t('Same as weekdays'));
   const from = timeInput(u.hours?.from ?? '', t('{name} can start playing from', { name: u.name }));
   const to = timeInput(u.hours?.to ?? '', t('{name} can start playing until', { name: u.name }));
+  const bedtime = document.createElement('input');
+  bedtime.type = 'checkbox';
+  bedtime.checked = u.bedtime === true;
+  const bedtimeLabel = document.createElement('label');
+  bedtimeLabel.className = 'check';
+  bedtimeLabel.append(bedtime, document.createTextNode(` ${t('End a running game when the hours end')}`));
   const weekendLabel = document.createElement('label');
   weekendLabel.append(document.createTextNode(`${t('Sat and Sun')} `), weekend, document.createTextNode(` ${t('min')}`));
   const hoursLabel = document.createElement('label');
   hoursLabel.append(document.createTextNode(`${t('Can start playing')} `), from, document.createTextNode(' - '), to);
   const note = document.createElement('p');
   note.className = 'muted small';
-  note.textContent = t('Empty: the same minutes every day, and any time of day. A game that is running is not stopped when the hours end.');
+  note.textContent = t('Empty: the same minutes every day, and any time of day. A running game gets warnings 10, 5 and 1 min before its end.');
   const save = button(t('Save'), async () => {
     const w = weekend.value.trim();
     const results = await Promise.all([
       call('POST', '/api/users/weekend', { name: u.name, minutes: w === '' ? null : Number(w) }),
-      call('POST', '/api/users/hours', from.value && to.value ? { name: u.name, from: from.value, to: to.value } : { name: u.name, hours: null }),
+      call('POST', '/api/users/hours', from.value && to.value ? { name: u.name, from: from.value, to: to.value, bedtime: bedtime.checked } : { name: u.name, hours: null, bedtime: bedtime.checked }),
     ]);
     save.textContent = results.every((x) => x.status === 200) ? t('Saved') : t('Failed');
     setTimeout(() => void refreshUsers(), 900);
   });
-  box.append(summary, weekendLabel, hoursLabel, note, save);
+  box.append(summary, weekendLabel, hoursLabel, bedtimeLabel, note, save);
   return box;
 }
 

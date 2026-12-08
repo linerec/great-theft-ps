@@ -511,8 +511,8 @@ export class BridgeClient {
         const n = (k: string): number => (typeof m[k] === 'number' ? (m[k] as number) : 0);
         this.onAudioInfo({ channels: n('channels'), bits: n('bits'), rate: n('rate'), frameSize: n('frameSize') });
       } else if (m.type === 'quota') {
-        // Minutes per day (see accounts.ts): the account window shows how much is left.
-        window.dispatchEvent(new CustomEvent('gtp:quota', { detail: { remainingSeconds: typeof m.remainingSeconds === 'number' ? m.remainingSeconds : null } }));
+        // Minutes per day, or the time until bedtime when that is less (see accounts.ts): the account window shows how much is left.
+        window.dispatchEvent(new CustomEvent('gtp:quota', { detail: { remainingSeconds: typeof m.remainingSeconds === 'number' ? m.remainingSeconds : null, bedtime: m.bedtime === true } }));
       } else if (m.type === 'stats') {
         this.serverStats = m;
       } else if (m.type === 'status' || m.type === 'error') {
