@@ -49,8 +49,8 @@ export const KO_FAMILY: Record<string, string> = {
   // Bedtime: the end of the hours also ends a running game
   'End a running game when the hours end': '시간대가 끝나면 하고 있는 게임도 끝내기',
   'You can play {from} to {to}; the game ends at {to}': '{from}부터 {to}까지 플레이할 수 있습니다. {to}에 게임이 끝납니다',
-  '{minutes} min until bedtime.': '잘 시간까지 {minutes}분 남았습니다.',
-  '1 min until bedtime. The game will end soon.': '잘 시간까지 1분 남았습니다. 곧 게임이 끝납니다.',
+  '{minutes} min until bedtime. Save your game now.': '잘 시간까지 {minutes}분 남았습니다. 지금 게임을 저장하세요.',
+  '1 min until bedtime. Save your game now: it ends in a minute.': '잘 시간까지 1분 남았습니다. 지금 게임을 저장하세요. 1분 뒤에 끝납니다.',
 
   // The owner's view of the server (web/owner-status.ts)
   'Server status': '서버 상태',

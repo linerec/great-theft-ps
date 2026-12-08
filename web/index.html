@@ -111,6 +111,8 @@
 
           <!-- The stream's numbers (F2): stays while the game has the mouse, unlike the bar. Filled in by player-ui.ts. -->
           <pre id="statsOverlay" class="stats-overlay" aria-hidden="true" hidden></pre>
+          <!-- The minutes or the bedtime running out (account-ui.ts): over the picture, also in full screen; takes no click or focus. -->
+          <div id="timeBanner" class="time-banner" role="alert" hidden></div>
           <!-- Over the picture while it plays: shown when the mouse moves, gone when the game has the mouse. -->
           <div id="hud" class="hud" hidden data-visible="false">
             <div class="hud-top">

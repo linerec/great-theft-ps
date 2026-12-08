@@ -580,6 +580,12 @@ label.slider .range { grid-column: 1 / -1; width: 100%; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
 @media (max-width: 860px) { .toasts { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }
 .toasts.in-player { position: fixed; bottom: 96px; }
+/* The minutes or the bedtime running out, over the picture and the bar (also in full screen): big enough to be read in a
+   game, but it never takes a click, a touch or the focus, so the game goes on under it. */
+.time-banner { position: absolute; left: 50%; top: max(64px, 12%); transform: translateX(-50%); z-index: 8; width: max-content; max-width: min(92%, 560px); padding: 12px 22px; border-radius: 14px; font-size: 1.05rem; font-weight: 700; line-height: 1.35; text-align: center; color: #fff; background: rgba(20, 28, 40, .92); border: 2px solid var(--warn); box-shadow: 0 10px 34px rgba(0, 0, 0, .55); pointer-events: none; user-select: none; -webkit-user-select: none; animation: banner-in .22s ease-out; }
+@keyframes banner-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+.time-banner[data-level="critical"] { border-color: var(--bad); background: rgba(70, 16, 16, .94); }
+.time-banner[hidden] { display: none; }
 
 /* ------------------------------------------------------------ over the picture (player-ui.ts) */
 /* Always dark: these sit on a video, whatever the page's theme is. */
@@ -823,7 +829,7 @@ body.theater .player:fullscreen, body.theater .player:-webkit-full-screen, body.
 /* Playing by touch has its own controls: the bar over the picture would be in their way. */
 body.touch-live .hud { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .toast, .menu, .hero-icon, .hero-icon .spinner, .hud-pill.rec .dot, .panel, .hud-more { animation: none !important; }
+  .toast, .time-banner, .menu, .hero-icon, .hero-icon .spinner, .hud-pill.rec .dot, .panel, .hud-more { animation: none !important; }
   .hud-bar, .panel, .hud-tip, .hud::before, .hud::after, .overlay { transition: none; }
   /* No light going round: the ring stands still, even, and the words say what is happening. */
   .hero-icon .spinner { background: color-mix(in srgb, var(--accent) 55%, transparent); }

@@ -168,6 +168,30 @@ it('keeps counting the held session during resume and pauses only when it ends',
   assert.equal(text(page, 'acctTime'), 'Time left 4:47');
 });
 
+it('puts the warnings over the picture while a game runs, the nearest one when several were passed, and takes them away again', async (ctx) => {
+  const page = await open('banner', { status: 200, data: { accounts: true, user: { name: 'Mia', role: 'member', dailyMinutes: 90, disabled: false }, remainingSeconds: null } });
+  ctx.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const banner = (): Record<string, any> => page.els.get('timeBanner')!;
+  say(page, 'gtp:link', { state: 'ready' });
+  say(page, 'gtp:quota', { remainingSeconds: 605 });
+  assert.ok(!page.els.get('timeBanner')?.textContent, 'no point passed yet: nothing over the picture');
+  say(page, 'gtp:quota', { remainingSeconds: 599 });
+  assert.equal(banner().hidden, false);
+  assert.equal(banner().textContent, '10 min left today. Save your game now.');
+  assert.equal(banner().dataset.level, 'low');
+  setLang('ko');
+  assert.equal(banner().textContent, '오늘 남은 시간이 10분입니다. 지금 게임을 저장하세요.');
+  setLang('en');
+  ctx.mock.timers.tick(12_000);
+  assert.equal(banner().hidden, true, 'gone by itself after a while');
+  say(page, 'gtp:quota', { remainingSeconds: 50, bedtime: true }); // 5 min and 1 min passed in one reading
+  assert.equal(banner().textContent, '1 min until bedtime. Save your game now: it ends in a minute.');
+  assert.equal(banner().dataset.level, 'critical');
+  assert.equal(banner().hidden, false);
+  say(page, 'gtp:link', { state: 'closed' });
+  assert.equal(banner().hidden, true, 'the game ended: nothing left to save');
+});
+
 describe('the login window', () => {
   let page: Page;
   before(async () => {

@@ -10,7 +10,7 @@
 // which a member may start playing.
 
 import { N_, onLang, t, type Vars } from '../src/i18n/index.ts';
-import { formatClock, initialOf, sessionActive, timeLeft, warningsCrossed, warningText } from './player-logic.ts';
+import { formatClock, initialOf, sessionActive, timeLeft, warningShownMs, warningsCrossed, warningText } from './player-logic.ts';
 import { dismissOnOutside, toast } from './ui.ts';
 import { HOME_HINT_KEY, homeDevice, homeScreenSteps, inviteUrl, renderInvite, wantHomeHint } from './invite.ts';
 
@@ -209,8 +209,40 @@ function paintTime(): void {
   // A word at ten minutes, at five and at one: a stream that ends with no warning is the worst way to find out. When one
   // reading passes several points (a jump), only the nearest is said.
   const point = lastLeft === null ? undefined : warningsCrossed(lastLeft, left).at(-1);
-  if (point !== undefined) toast(warningText(point, bedtimeNext), point <= 60 ? 'err' : 'warn', 8000);
+  if (point !== undefined) {
+    // While a game runs the warning goes over the picture, where it is seen also in full screen; otherwise a toast.
+    if (streaming) showBanner(point, bedtimeNext);
+    else toast(warningText(point, bedtimeNext), point <= 60 ? 'err' : 'warn', 8000);
+  }
   lastLeft = left;
+}
+
+// ---------------------------------------------------------------- the warning over the picture
+
+/** The warning on show over the picture (a point in seconds, and whether it is the bedtime), to be said again in a new language. */
+let banner: { point: number; bedtime: boolean } | null = null;
+let bannerTimer: ReturnType<typeof setTimeout> | null = null;
+
+function paintBanner(): void {
+  const el = $<HTMLElement>('timeBanner');
+  el.textContent = banner ? warningText(banner.point, banner.bedtime) : '';
+  el.dataset.level = banner && banner.point <= 60 ? 'critical' : 'low';
+  el.hidden = !banner;
+}
+
+/** Shown for a while over the game; it takes no input (see .time-banner), so playing goes on under it. */
+function showBanner(point: number, bedtime: boolean): void {
+  banner = { point, bedtime };
+  paintBanner();
+  if (bannerTimer) clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(hideBanner, warningShownMs(point));
+}
+
+function hideBanner(): void {
+  if (bannerTimer) clearTimeout(bannerTimer);
+  bannerTimer = null;
+  banner = null;
+  paintBanner();
 }
 
 // A stream starts or ends: take what has been counted so far as the new starting point, and count from here only while it runs.
@@ -219,6 +251,7 @@ document.addEventListener('gtp:link', (e) => {
   if (on === streaming) return;
   const left = timeLeft({ remaining, heardAt: remainingAt, now: Date.now(), streaming });
   streaming = on;
+  if (!on) hideBanner(); // nothing left to save once the game has ended
   if (left !== null) {
     remaining = left;
     remainingAt = Date.now();
@@ -607,6 +640,7 @@ onLang(() => {
   paintLogin();
   paintRole();
   paintTime();
+  if (banner) paintBanner();
   if ($<HTMLDialogElement>('homeHintDialog').open) paintHomeHint();
   if (usersDialog.open) {
     void refreshUsers();

@@ -285,12 +285,18 @@ export function timeLeft(s: { remaining: number | null; heardAt: number; now: nu
   return s.streaming ? Math.max(0, s.remaining - (s.now - s.heardAt) / 1000) : s.remaining;
 }
 
-/** The line a warning says; `bedtime`: it is the end of the member's hours that ends the game, not their minutes. */
+/**
+ * The line a warning says, over the picture: how long, and what to do (a child who is told only "5 min" loses the game
+ * they did not save). `bedtime`: it is the end of the member's hours that ends the game, not their minutes.
+ */
 export function warningText(seconds: number, bedtime = false): string {
-  if (bedtime) return seconds <= 60 ? t('1 min until bedtime. The game will end soon.') : t('{minutes} min until bedtime.', { minutes: Math.round(seconds / 60) });
-  if (seconds <= 60) return t('1 min left. The connection will end soon.');
-  return t('{minutes} min left today.', { minutes: Math.round(seconds / 60) });
+  if (bedtime) return seconds <= 60 ? t('1 min until bedtime. Save your game now: it ends in a minute.') : t('{minutes} min until bedtime. Save your game now.', { minutes: Math.round(seconds / 60) });
+  if (seconds <= 60) return t('1 min left. Save your game now: it ends in a minute.');
+  return t('{minutes} min left today. Save your game now.', { minutes: Math.round(seconds / 60) });
 }
+
+/** How long a warning stays over the picture: the last one longer. */
+export const warningShownMs = (seconds: number): number => (seconds <= 60 ? 20_000 : 12_000);
 
 /** Who holds the console, as the bridge says when it is taken (src/bridge/server.ts Holder). */
 export interface Holder {

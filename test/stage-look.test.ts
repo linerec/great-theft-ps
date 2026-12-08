@@ -57,6 +57,18 @@ describe('what lies over the picture', () => {
   });
 });
 
+describe('the warning that time runs out', () => {
+  it('is inside the player, so it is seen in full screen, and over the bar, but takes no click, touch or focus', () => {
+    const player = html.slice(html.indexOf('id="ps5Stage"'), html.indexOf('</section>', html.indexOf('id="ps5Stage"')));
+    const el = /<div id="timeBanner"[^>]*>/.exec(player)?.[0];
+    assert.ok(el, 'the banner is an element of the player');
+    assert.doesNotMatch(el, /tabindex/);
+    const banner = rule('.time-banner');
+    assert.match(banner, /pointer-events: none/);
+    assert.ok(Number(/z-index: (\d+)/.exec(banner)?.[1]) > Number(/z-index: (\d+)/.exec(rule('.hud'))?.[1]), 'over the bar');
+  });
+});
+
 describe('the colour of the browser\'s bar', () => {
   const metas = [...html.matchAll(/<meta name="theme-color" media="\(prefers-color-scheme: (\w+)\)" content="(#[0-9a-f]{6})">/g)].map((m) => [m[1], m[2]]);
   it('is the page\'s ground for each device setting', () => {

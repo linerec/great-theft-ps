@@ -220,16 +220,16 @@ describe('the time left', () => {
     assert.deepEqual(warningsCrossed(300, 299), []);
   });
   it('says it in words', () => {
-    assert.equal(warningText(300), '5 min left today.');
-    assert.equal(warningText(60), '1 min left. The connection will end soon.');
-    assert.equal(warningText(600, true), '10 min until bedtime.');
-    assert.equal(warningText(60, true), '1 min until bedtime. The game will end soon.');
+    assert.equal(warningText(300), '5 min left today. Save your game now.');
+    assert.equal(warningText(60), '1 min left. Save your game now: it ends in a minute.');
+    assert.equal(warningText(600, true), '10 min until bedtime. Save your game now.');
+    assert.equal(warningText(60, true), '1 min until bedtime. Save your game now: it ends in a minute.');
   });
   it('says it in the language of the page', () => {
     inKorean(() => {
-      assert.equal(warningText(300), '오늘 남은 시간이 5분입니다.');
-      assert.equal(warningText(60), '1분 남았습니다. 곧 연결이 끝납니다.');
-      assert.equal(warningText(300, true), '잘 시간까지 5분 남았습니다.');
+      assert.equal(warningText(300), '오늘 남은 시간이 5분입니다. 지금 게임을 저장하세요.');
+      assert.equal(warningText(60), '1분 남았습니다. 지금 게임을 저장하세요. 1분 뒤에 끝납니다.');
+      assert.equal(warningText(300, true), '잘 시간까지 5분 남았습니다. 지금 게임을 저장하세요.');
     });
   });
 });
