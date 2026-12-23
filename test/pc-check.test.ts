@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { gpuName, neuralScreenCheck, rtxGeneration } from '../web/pc-check.ts';
+import { gpuName, isWindows, neuralScreenCheck, rtxGeneration } from '../web/pc-check.ts';
 
 const angle = (card: string): string => `ANGLE (NVIDIA, NVIDIA GeForce ${card} (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)`;
 
@@ -44,6 +44,18 @@ describe('neuralScreenCheck', () => {
     assert.equal(neuralScreenCheck('Linux', angle('RTX 5090')).fit, 'no');
     assert.equal(neuralScreenCheck('Windows', angle('RTX 2080')).fit, 'no');
     assert.equal(neuralScreenCheck('Windows', 'ANGLE (AMD, AMD Radeon RX 7900 XTX Direct3D11 vs_5_0 ps_5_0, D3D11)').fit, 'no');
+  });
+  it('does not take the browser\'s own name for a card (Chrome\'s plain RENDERER, whatever the card is)', () => {
+    assert.equal(gpuName('WebKit WebGL'), '');
+    assert.equal(neuralScreenCheck('Windows', 'WebKit WebGL').fit, 'unknown');
+  });
+  it('does not rule out a laptop that draws the page on the processor\'s graphics', () => {
+    assert.equal(neuralScreenCheck('Windows', 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x0000A7A0) Direct3D11 vs_5_0 ps_5_0, D3D11)').fit, 'unknown');
+    assert.equal(neuralScreenCheck('Windows', 'ANGLE (AMD, AMD Radeon(TM) 780M Graphics (0x000015BF) Direct3D11 vs_5_0 ps_5_0, D3D11)').fit, 'unknown');
+    assert.equal(neuralScreenCheck('Windows', 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)').fit, 'unknown');
+  });
+  it('tells Windows from a Mac that calls itself Darwin', () => {
+    assert.deepEqual(['Windows', 'Win32', 'macOS', 'MacIntel', 'Darwin', 'iPhone', 'Linux x86_64'].map(isWindows), [true, true, false, false, false, false, false]);
   });
   it('does not guess when the browser hides the card', () => {
     const c = neuralScreenCheck('Windows', '');

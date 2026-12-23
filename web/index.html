@@ -274,22 +274,27 @@
                     <label class="switch"><input id="turnToggle" type="checkbox"><span data-i18n>Predict camera turns (experiment)</span></label>
                     <span id="turnNote" class="muted small"></span>
                   </div>
-                  <div class="opt" data-i18n-attr="title" title="A test: how the picture is scaled up to your screen. FSR 1 and the sharpening are AMD's open methods, run by your graphics card in the page. Video element hands the frames to the browser's video player, where Chrome or Edge on Windows can apply NVIDIA RTX Video Super Resolution (turn it on in the NVIDIA settings) or Edge's own upscaling. DLSS itself runs only inside games. Pick a lower quality to see the upscaling at work. Not with the picture worker.">
+                  <div class="opt" data-i18n-attr="title" title="A test: how the picture is scaled up to your screen. FSR 1 and the sharpening are AMD's open methods, run by your graphics card in the page. Video element hands the frames to the browser's video player, where Chrome or Edge on Windows can apply NVIDIA RTX Video Super Resolution (turn it on in the NVIDIA settings) or Edge's own upscaling. DLSS 5 starts NeuralScreen, a separate program, on a Windows PC with an RTX card. Pick a lower quality to see the upscaling at work. Not with the picture worker.">
                     <label for="enhanceMode" data-i18n>Picture enhancement (test)</label>
                     <select id="enhanceMode"></select>
                     <span id="enhanceNote" class="muted small"></span>
+                    <div id="dlss5Box" class="dlss5" hidden>
+                      <p id="dlss5Note" class="small"></p>
+                      <button id="dlss5Start" class="btn small" type="button" data-i18n>Start NeuralScreen</button>
+                    </div>
                   </div>
                   <details id="nsGuide" class="look ns-guide">
-                    <summary data-i18n>Try DLSS 5 on this PC (NeuralScreen, Windows)</summary>
+                    <summary data-i18n>DLSS 5: set up this PC once (Windows)</summary>
                     <p id="nsFit" class="ns-fit small"></p>
                     <p class="muted small" data-i18n>NeuralScreen is a free Windows program by someone else that lays NVIDIA DLSS 5's neural rendering over any window, this page too. It runs on the PC you play on, not on the server, which only sends the picture. It is not part of Great Theft P.S.</p>
                     <ol class="small ns-steps">
                       <li data-i18n>Download the latest release from <a href="https://github.com/perseval-BLR/NeuralScreen/releases" target="_blank" rel="noopener noreferrer">the original repository</a> only: copies with the same name exist. You can have the archive checked at <a href="https://www.virustotal.com" target="_blank" rel="noopener noreferrer">VirusTotal</a> first.</li>
-                      <li data-i18n>Unpack it into any folder and run <b>NeuralScreen.exe</b>. Windows warns about an unknown publisher, because it is not signed: "More info", then "Run anyway". It tests itself on three frames first.</li>
-                      <li data-i18n>Here: set Picture enhancement to Off, connect, and keep this browser in a window or in its own full screen (both work). Turn HDR off in Windows.</li>
-                      <li data-i18n>With Num Lock on, <b>Num2</b> opens its menu. Under Source choose <b>Window mode</b> and pick the window called "Great Theft P.S". Or point at this page and press <b>Num5</b>.</li>
-                      <li data-i18n>Keep <b>Boost</b> on (it is by default): it then adds 10 to 15 ms of delay instead of 25 to 30. <b>Num1</b> turns it on and off, to compare. <b>Num7</b> adds DLSS 4.5 frame generation (RTX 40 and 50), which adds delay again.</li>
-                      <li data-i18n><b>Ctrl+Alt+Q</b> quits it. To remove it, delete the folder (turn its autostart off first, if you turned it on).</li>
+                      <li data-i18n>Unpack it into a folder where it can stay and run <b>NeuralScreen.exe</b> once. Windows warns about an unknown publisher, because it is not signed: "More info", then "Run anyway". It tests itself on three frames first.</li>
+                      <li><span data-i18n>Save this setup file into the same folder, next to NeuralScreen.exe, and run it once (Windows may warn again). It lets this page start the program: one registry entry for your Windows user, no administrator rights. If you move the folder, run it again there.</span>
+                        <button id="nsSetup" class="btn ghost small" type="button" data-i18n>Save the setup file</button></li>
+                      <li data-i18n>Choose <b>DLSS 5</b> under Picture enhancement above. The browser asks whether to open NeuralScreen: allow it. Its menu opens first and holds the mouse and the keyboard: close it with <b>Num2</b> (Num Lock on). It works on the whole screen, so go full screen here. Turn HDR off in Windows.</li>
+                      <li data-i18n><b>Num1</b> turns it on and off, to compare, and <b>Num2</b> opens and closes its menu. Keep <b>Boost</b> on (it is by default): it then adds 10 to 15 ms of delay instead of 25 to 30. <b>Num7</b> adds DLSS 4.5 frame generation (RTX 40 and 50), which adds delay again.</li>
+                      <li data-i18n><b>Ctrl+Alt+Q</b> quits it. To remove it, run the setup file again and press R, then delete the folder (turn its autostart off first, if you turned it on).</li>
                     </ol>
                     <p class="muted small" data-i18n>Its own README says the DLSS file inside is a leaked NVIDIA build, and its licence allows personal, non-commercial use only: try it at your own risk, and not with games that have anti-cheat. The delay this page shows does not include what it adds: to measure that, film the pad and the screen in slow motion with it on and off.</p>
                     <p class="muted small" data-i18n>Without Windows and an RTX card, the FSR 1 and sharpening modes above work in any browser. On Windows with an RTX card, "Video element" above can also get NVIDIA RTX Video Super Resolution: turn on Super resolution under RTX Video Enhancement in the NVIDIA App (System, Video).</p>

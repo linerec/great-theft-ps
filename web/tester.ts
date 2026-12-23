@@ -27,7 +27,8 @@ import { mountConsoleCalibration } from './calibrate-console.ts';
 import { GamepadInput, mergeGamepad, type PadSample } from './gamepad.ts';
 import { VideoPlayer } from './video-player.ts';
 import { WorkerVideoPlayer, workerPictureSupported } from './video-worker-client.ts';
-import { neuralScreenCheck, platformOfThisDevice, rendererOfThisDevice, type PcCheck } from './pc-check.ts';
+import { saveSetupFile, startNeuralScreen } from './dlss5.ts';
+import { isWindows, neuralScreenCheck, platformOfThisDevice, rendererOfThisDevice, type PcCheck } from './pc-check.ts';
 import { ENHANCE_MODES, ENHANCE_NAMES, GlUpscaler, outputSize, parseEnhance, VideoElementOutput, videoOutputSupported, type EnhanceMode, type FrameOutput } from './enhance.ts';
 import { RawMouseGate, SENSITIVITY_MAX, SENSITIVITY_MIN, type Feel } from './mouse-feel.ts';
 import { fallbackTextBox, padBusy, pictureFallback, rateConnection, Series, sessionActive, touchStatus } from './player-logic.ts';
@@ -851,19 +852,23 @@ setInterval(paintTurnNote, 1000);
 // screen's pixels, or a <video> lets the browser's own video upscaler at it (web/enhance.ts). The page's own player only.
 
 const enhanceSelect = $<HTMLSelectElement>('enhanceMode');
+const onWindows = isWindows(platformOfThisDevice());
 for (const m of ENHANCE_MODES) {
   const option = document.createElement('option');
   option.value = m;
   option.dataset.en = ENHANCE_NAMES[m];
+  option.disabled = m === 'dlss5' && !onWindows;
   enhanceSelect.append(option);
 }
 /** The stage's size on the screen in CSS pixels: the upscalers draw at that times the screen's pixel ratio. */
 let stageBox = { w: view.clientWidth, h: view.clientHeight };
 new ResizeObserver(() => (stageBox = { w: view.clientWidth, h: view.clientHeight })).observe(view);
 const enhanceTarget = (srcW: number, srcH: number): { width: number; height: number } => outputSize(stageBox.w, stageBox.h, devicePixelRatio, srcW, srcH);
+/** The mode that is on, as the list shows it. */
+let enhanceNow: EnhanceMode = 'off';
 function applyEnhance(wanted: EnhanceMode): void {
   const can = player instanceof VideoPlayer;
-  let mode: EnhanceMode = can ? wanted : 'off';
+  let mode: EnhanceMode = can && (wanted !== 'dlss5' || onWindows) ? wanted : 'off';
   if (player instanceof VideoPlayer) {
     const old = player.output;
     player.setOutput(null);
@@ -874,7 +879,7 @@ function applyEnhance(wanted: EnhanceMode): void {
       if (mode === 'video') {
         if (!videoOutputSupported()) throw new Error(t('this browser cannot show frames made in the page in a video element (Chrome and Edge can)'));
         out = new VideoElementOutput(document.createElement('video'));
-      } else if (mode !== 'off') out = new GlUpscaler(document.createElement('canvas'), mode, enhanceTarget);
+      } else if (mode !== 'off' && mode !== 'dlss5') out = new GlUpscaler(document.createElement('canvas'), mode, enhanceTarget);
     } catch (e) {
       toast(t('Picture enhancement could not start: {reason}', { reason: e instanceof Error ? e.message : String(e) }), 'warn');
       mode = 'off';
@@ -890,6 +895,8 @@ function applyEnhance(wanted: EnhanceMode): void {
   }
   enhanceSelect.value = mode;
   enhanceSelect.disabled = !can;
+  enhanceNow = mode;
+  $<HTMLElement>('dlss5Box').hidden = mode !== 'dlss5';
   paintEnhanceNote();
 }
 function paintEnhanceNote(): void {
@@ -913,7 +920,11 @@ onLang(paintEnhanceNote);
   applyEnhance(parseEnhance(params.get('enhance') ?? saved));
 }
 enhanceSelect.addEventListener('change', () => {
-  applyEnhance(parseEnhance(enhanceSelect.value));
+  const wanted = parseEnhance(enhanceSelect.value);
+  // Said, not forbidden: the browser may know less about the PC than its owner does.
+  if (wanted === 'dlss5' && checkPc().fit === 'no') toast(t(checkPc().say, { gpu: checkPc().gpu }), 'warn', 9000);
+  applyEnhance(wanted);
+  if (enhanceNow === 'dlss5') void turnOnDlss5();
   try {
     localStorage.setItem('gtp.enhance', enhanceSelect.value);
   } catch {
@@ -925,6 +936,7 @@ setInterval(paintEnhanceNote, 1000);
 // The NeuralScreen guide says whether this PC can run it: looked at once, when the guide is first opened (it makes a
 // small WebGL context to ask the card's name).
 let pcCheck: PcCheck | null = null;
+const checkPc = (): PcCheck => (pcCheck ??= neuralScreenCheck(platformOfThisDevice(), rendererOfThisDevice()));
 function paintPcCheck(): void {
   if (!pcCheck) return;
   const el = $<HTMLElement>('nsFit');
@@ -932,11 +944,32 @@ function paintPcCheck(): void {
   el.dataset.fit = pcCheck.fit;
 }
 $<HTMLDetailsElement>('nsGuide').addEventListener('toggle', () => {
-  if (pcCheck || !$<HTMLDetailsElement>('nsGuide').open) return;
-  pcCheck = neuralScreenCheck(platformOfThisDevice(), rendererOfThisDevice());
+  if (!$<HTMLDetailsElement>('nsGuide').open) return;
+  checkPc();
   paintPcCheck();
 });
 onLang(paintPcCheck);
+
+// "DLSS 5" in the list (dlss5.ts): choosing it, or its button, starts NeuralScreen beside the page. Never by itself, not when
+// the page opens and not on Connect: a NeuralScreen that runs already answers a second start with its menu, which takes the
+// mouse and the keyboard, over the game.
+let dlss5Say: string = N_('DLSS 5 comes from NeuralScreen, which runs beside this page. Press Start if it is not running.');
+const paintDlss5 = (): void => void ($<HTMLElement>('dlss5Note').textContent = t(dlss5Say));
+async function turnOnDlss5(): Promise<void> {
+  dlss5Say = N_('Starting NeuralScreen. If the browser asks, allow it.');
+  paintDlss5();
+  if (await startNeuralScreen()) {
+    dlss5Say = N_('When NeuralScreen has opened, close its menu with Num2 (Num Lock on) and go full screen here (F): it works on the whole screen. Num1 turns DLSS 5 on and off, to compare.');
+  } else {
+    dlss5Say = N_('Nothing seen yet; NeuralScreen can take some seconds. If it opens, close its menu with Num2 and go full screen here (F). If it does not, this PC is not set up yet: follow the steps below once, then press Start.');
+    $<HTMLDetailsElement>('nsGuide').open = true;
+  }
+  paintDlss5();
+}
+$<HTMLButtonElement>('dlss5Start').addEventListener('click', () => void turnOnDlss5());
+$<HTMLButtonElement>('nsSetup').addEventListener('click', saveSetupFile);
+onLang(paintDlss5);
+paintDlss5();
 
 /** Hitches the viewer saw since connecting. */
 let hitchesSeen = 0;
@@ -2306,6 +2339,13 @@ async function codecChecks(check: (name: string, ok: boolean, detail?: string) =
     } catch (e) {
       check('camera turn prediction learns the delay and the turn from a panning picture', false, String(e));
     }
+
+    // DLSS 5 comes from a Windows program: it can be chosen on Windows only, and choosing nothing starts nothing.
+    const dlss5Option = [...$<HTMLSelectElement>('enhanceMode').options].find((o) => o.value === 'dlss5');
+    check('DLSS 5 is in the list, to be chosen on a Windows PC only', !!dlss5Option && dlss5Option.disabled === !onWindows && $<HTMLElement>('dlss5Box').hidden);
+    check('the browser names the graphics card, not itself', rendererOfThisDevice() !== '' && !/^WebKit WebGL$/.test(rendererOfThisDevice()), rendererOfThisDevice());
+    // A link no program knows must leave the page, and with it the game, alone (not on Windows, where it could start the program).
+    if (!onWindows) check('a start link this device does not know leaves the page running', (await startNeuralScreen(400)) === false && document.visibilityState === 'visible');
 
     // Picture enhancement (a test switch): each WebGL upscaler takes a small picture with a black and white edge and a red
     // corner to four times its size. The corner has to stay at the top left (the rows the right way up), the colours on

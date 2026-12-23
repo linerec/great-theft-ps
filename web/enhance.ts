@@ -29,7 +29,7 @@
 
 import { N_ } from '../src/i18n/index.ts';
 
-export const ENHANCE_MODES = ['off', 'bilinear', 'sharpen', 'fsr', 'video'] as const;
+export const ENHANCE_MODES = ['off', 'bilinear', 'sharpen', 'fsr', 'video', 'dlss5'] as const;
 export type EnhanceMode = (typeof ENHANCE_MODES)[number];
 
 /** What the switch says for each mode (translated where it is shown). */
@@ -39,6 +39,7 @@ export const ENHANCE_NAMES: Record<EnhanceMode, string> = {
   sharpen: N_('Sharpen (AMD CAS)'),
   fsr: N_('FSR 1 upscale (AMD)'),
   video: N_('Video element (RTX Video / Edge upscaling)'),
+  dlss5: N_('DLSS 5 (Windows, RTX 40/50)'), // the page draws plainly and starts a program beside it: dlss5.ts
 };
 
 export function parseEnhance(value: string | null | undefined): EnhanceMode {

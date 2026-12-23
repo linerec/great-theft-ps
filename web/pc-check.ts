@@ -24,6 +24,7 @@ export interface PcCheck {
  */
 export function gpuName(renderer: string): string {
   const r = renderer.trim();
+  if (/^(WebKit WebGL|Mozilla|Generic Renderer)$/i.test(r)) return ''; // the browser's own name in the card's place: it does not say
   const angle = /^ANGLE \((.*)\)$/.exec(r);
   if (!angle) return r;
   // "vendor, card (id) backend, api": the card is the second part, without its id and the backend after it.
@@ -40,9 +41,12 @@ export function rtxGeneration(name: string): number | null {
   return m ? Number(m[1]) * 10 : null;
 }
 
+/** Whether the platform's name, as platformOfThisDevice gives it, is Windows ("Win32", "Windows"; "Darwin" is not). */
+export const isWindows = (platform: string): boolean => /\bwin/i.test(platform);
+
 export function neuralScreenCheck(platform: string, renderer: string): PcCheck {
   const gpu = gpuName(renderer);
-  if (!/win/i.test(platform)) {
+  if (!isWindows(platform)) {
     return { fit: 'no', gpu, say: N_('This device is not a Windows PC, so NeuralScreen cannot run here. FSR 1 above works here; or open this page on a Windows PC with an NVIDIA RTX card.') };
   }
   if (!gpu) return { fit: 'unknown', gpu, say: N_('This PC runs Windows, but the browser does not say which graphics card it has. NeuralScreen needs an NVIDIA RTX 40 or 50 card.') };
@@ -51,15 +55,20 @@ export function neuralScreenCheck(platform: string, renderer: string): PcCheck {
   if (gen === 40) return { fit: 'likely', gpu, say: N_('This PC: {gpu} on Windows. Reported to work on RTX 40 (some RTX 4060s did not).') };
   if (gen === 30) return { fit: 'doubtful', gpu, say: N_('This PC: {gpu} on Windows. Not known to work on RTX 30, and its frame generation does not. Worth a try.') };
   if (gen === null && /nvidia|geforce|quadro/i.test(gpu) && /\bRTX\b/i.test(gpu)) return { fit: 'unknown', gpu, say: N_('This PC: {gpu} on Windows. Not a card NeuralScreen lists; RTX 40 and 50 are the ones known to work.') };
+  // A laptop draws the page on the processor's own graphics and can have an RTX card besides, which the page never sees.
+  if (/\bintel\b|\bradeon(\(tm\)|™)?\s+(\d+m\s+)?graphics\b/i.test(gpu)) return { fit: 'unknown', gpu, say: N_('The browser draws on {gpu} here. NeuralScreen needs an NVIDIA RTX 40 or 50 card: a laptop can have one besides.') };
   return { fit: 'no', gpu, say: N_('This PC: {gpu}. NeuralScreen needs an NVIDIA RTX 40 or 50 card. FSR 1 above works with any card.') };
 }
 
 /** The graphics card of this device as WebGL names it ('' when it cannot be told). Makes one small context and lets it go. */
 export function rendererOfThisDevice(): string {
   try {
-    const gl = document.createElement('canvas').getContext('webgl');
+    const gl = document.createElement('canvas').getContext('webgl', { powerPreference: 'high-performance' });
     if (!gl) return '';
-    const name = String(gl.getParameter(gl.RENDERER) ?? '');
+    // Chrome and Edge answer "WebKit WebGL" to RENDERER whatever the card is; its name is behind this extension. Firefox
+    // gives the name to RENDERER itself.
+    const more = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return name;
   } catch {

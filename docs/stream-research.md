@@ -231,9 +231,22 @@ outside games, for anybody who wants to feel it with this page on Windows:
 - NeuralScreen (perseval-BLR/NeuralScreen on GitHub, and copies): lays DLSS 5's neural rendering over a window. It ships
   an NVIDIA DLL its own README calls leaked, the program is unsigned, and the README gives 25 to 60 ms of added delay
   (10 to 20 with Boost). Not part of this project, and not to be put in it. The settings have a guide to it under
-  "Picture enhancement" ("Try DLSS 5 on this PC"): the steps from its README, the risks, and whether the PC the page is
-  open on can run it (Windows, and the RTX generation of the card WebGL names: `web/pc-check.ts`). Only the guide and
-  the check were tried (a Mac, in Chrome: "not a Windows PC"); NeuralScreen itself has not been run with this page.
+  "Picture enhancement": the steps from its README, the risks, and whether the PC the page is open on can run it
+  (Windows, and the RTX generation of the card WebGL names: `web/pc-check.ts`; until 2026-12-23 the check read Chrome's
+  masked "WebKit WebGL" as a card that is not an RTX and told every Chrome on Windows "no").
+
+**"DLSS 5" in the list (2026-12-23, `web/dlss5.ts`)** starts NeuralScreen from the page; it does not make the page run
+DLSS. NeuralScreen has no link, port or command line of its own (v3.0.0, its source read), so the page offers a small
+setup file, `gtp-dlss5-setup.cmd`, to be run once in NeuralScreen's folder. It registers the link `gtp-dlss5:` for the
+Windows user (`HKCU\Software\Classes`, Microsoft's "Registering an Application to a URI Scheme"). The command has no
+`%1`, so nothing from a link reaches a command line: another site using the link could only open NeuralScreen, and the
+browser asks first. The page draws plainly in this mode, so that two upscalers do not stack. It starts the program only
+when the player chooses it or presses the button, because a NeuralScreen that already runs answers a second start with
+its menu, over the game. The page cannot see whether DLSS is on, and says so by never claiming it.
+
+**Checked:** the setup file's text (`test/dlss5.test.ts`), the choice and its words in Chrome on a Mac, and that a link
+no program knows leaves the page running. **Not checked:** the setup file on Windows, the browser's question there, and
+NeuralScreen over this page.
 
 ## The stream numbers over the picture (2026-12-07)
 
