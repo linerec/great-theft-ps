@@ -243,6 +243,7 @@ Windows user (`HKCU\Software\Classes`, Microsoft's "Registering an Application t
 browser asks first. The page draws plainly in this mode, so that two upscalers do not stack. It starts the program only
 when the player chooses it or presses the button, because a NeuralScreen that already runs answers a second start with
 its menu, over the game. The page cannot see whether DLSS is on, and says so by never claiming it.
+In NeuralScreen's menu DLSS 5 is the tile "NR"; "DLSS 4.5 FG" there is frame generation, a separate switch.
 
 **Checked:** the setup file's text (`test/dlss5.test.ts`), the choice and its words in Chrome on a Mac, and that a link
 no program knows leaves the page running. **Not checked:** the setup file on Windows, the browser's question there, and

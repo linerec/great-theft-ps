@@ -959,7 +959,7 @@ async function turnOnDlss5(): Promise<void> {
   dlss5Say = N_('Starting NeuralScreen. If the browser asks, allow it.');
   paintDlss5();
   if (await startNeuralScreen()) {
-    dlss5Say = N_('When NeuralScreen has opened, close its menu with Num2 (Num Lock on) and go full screen here (F): it works on the whole screen. Num1 turns DLSS 5 on and off, to compare.');
+    dlss5Say = N_('When NeuralScreen has opened, close its menu with Num2 (Num Lock on) and go full screen here (F): it works on the whole screen. Num1 turns DLSS 5 ("NR" in its menu) on and off, to compare.');
   } else {
     dlss5Say = N_('Nothing seen yet; NeuralScreen can take some seconds. If it opens, close its menu with Num2 and go full screen here (F). If it does not, this PC is not set up yet: follow the steps below once, then press Start.');
     $<HTMLDetailsElement>('nsGuide').open = true;
