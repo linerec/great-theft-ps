@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-title" content="GTP">
   <meta name="color-scheme" content="dark light">
   <!-- The browser's bar takes the page's ground: one for each device setting; ui.ts (applyTheme) pins both when a theme is chosen. -->
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f5f8">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1016">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f4f5">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0c0e">
   <title>Great Theft P.S</title>
   <link rel="manifest" href="/web/manifest.webmanifest">
   <link rel="icon" href="/web/icon.svg" type="image/svg+xml">
@@ -96,6 +96,7 @@
           <!-- Before the picture, while it connects, and after it ends. -->
           <div id="ps5Overlay" class="overlay" data-state="idle">
             <button id="heroFull" class="icon-btn hero-full" type="button" aria-pressed="false" data-i18n-attr="aria-label title" aria-label="Full screen" title="Full screen (F)"><svg class="ic" aria-hidden="true"><use id="heroFullIcon" href="#i-expand"/></svg></button>
+            <svg class="hero-art" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-gamepad"/></svg>
             <div class="hero">
               <div id="heroIcon" class="hero-icon" aria-hidden="true">
                 <svg class="ic xl"><use href="#i-gamepad"/></svg>
@@ -109,6 +110,14 @@
                 <span class="chip" id="ps5Badge" hidden></span>
                 <span class="chip good" id="padChip" hidden></span>
               </div>
+            </div>
+            <!-- What the game will start with (home-facts.ts). The first two are lists: pressing one opens the browser's own
+                 list (on a phone its picker), and the choice is the same one as in the options. -->
+            <div id="heroFacts" class="hfacts" hidden>
+              <label class="hfact"><span class="hfact-k" data-i18n>Quality</span><span id="factQuality" class="hfact-v"></span><select id="heroQuality" data-i18n-attr="aria-label" aria-label="Quality"></select></label>
+              <label class="hfact"><span class="hfact-k" data-i18n>Play with</span><span id="factControls" class="hfact-v"></span><select id="heroControls" data-i18n-attr="aria-label" aria-label="Play with"><option value="pad"></option><option value="touch"></option></select></label>
+              <button id="factRoute" class="hfact" type="button"><span class="hfact-k" data-i18n>Connection</span><span id="factRouteText" class="hfact-v"></span></button>
+              <button id="factTime" class="hfact" type="button" hidden><span class="hfact-k" data-i18n>Time left today</span><span id="factTimeText" class="hfact-v"></span></button>
             </div>
           </div>
 
@@ -124,6 +133,8 @@
                 <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
                 <span id="hudQText">-</span>
               </button>
+              <!-- A member's minutes, in sight while they play, with the way to ask for more (account-ui.ts). -->
+              <button id="hudTime" class="hud-pill" type="button" data-i18n-attr="title" title="Ask for more time" hidden><svg class="ic sm" aria-hidden="true"><use href="#i-clock"/></svg><span id="hudTimeText"></span></button>
               <span id="hudRec" class="hud-pill rec" hidden><i class="dot"></i><span id="hudRecTime">0:00</span></span>
             </div>
             <p id="hudTip" class="hud-tip" data-i18n>Click the screen to start controlling · Esc to stop</p>
@@ -213,8 +224,8 @@
             <!-- One card with tabs, so that the mouse feel under it stays in sight beside the picture. -->
             <div class="ctabs" role="tablist" data-tabs="side" aria-label="PS5">
               <button type="button" role="tab" aria-controls="sideTabConsole" data-i18n>My PS5</button>
-              <button type="button" role="tab" aria-controls="sideTabOpts" data-i18n>Connection options</button>
-              <button type="button" role="tab" aria-controls="sideTabRoute" data-i18n>Connection route</button>
+              <button type="button" role="tab" aria-controls="sideTabOpts" data-i18n>Options</button>
+              <button type="button" role="tab" aria-controls="sideTabRoute" data-i18n>Route</button>
             </div>
             <div id="sideTabConsole" class="tab-pane" role="tabpanel">
               <div class="tab-tools"><button id="ps5Refresh" class="icon-btn small" type="button" data-i18n-attr="aria-label title" aria-label="Refresh" title="Refresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
@@ -800,6 +811,7 @@
 
   <!-- A bridge with accounts: nothing works before this is done. It cannot be closed. -->
   <dialog id="loginDialog" aria-labelledby="loginTitle">
+    <img class="login-mark" src="/web/icon.svg" alt="" width="52" height="52">
     <div class="dialog-head"><h2 id="loginTitle" data-i18n>Log in</h2></div>
     <p id="loginNote" class="muted small"></p>
     <form id="loginForm">
@@ -823,7 +835,7 @@
     <p class="muted small" data-i18n>The owner has no time limit. For everyone else you set how many minutes they can play per day. A day rolls over at midnight in the server's time zone. Leave it empty for no limit.</p>
     <div id="usersRequests" class="requests" hidden></div>
     <div class="tablewrap">
-      <table class="users">
+      <table id="usersPeople" class="users">
         <thead><tr><th data-i18n>Name</th><th data-i18n>Daily play time</th><th data-i18n>Used today</th><th data-i18n>Status</th><th></th></tr></thead>
         <tbody id="usersBody"></tbody>
       </table>
@@ -911,6 +923,15 @@
     <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-pad-triangle" viewBox="0 0 24 24"><path d="M12 4.5l8.5 14.5h-17z"/></symbol>
+    <symbol id="i-pad-cross" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+    <symbol id="i-pad-square" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx=".8"/></symbol>
+    <symbol id="i-pad-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/></symbol>
+    <symbol id="i-pad-up" viewBox="0 0 24 24"><path d="M12 5l8 13H4z" fill="currentColor"/></symbol>
+    <symbol id="i-pad-down" viewBox="0 0 24 24"><path d="M12 19l8-13H4z" fill="currentColor"/></symbol>
+    <symbol id="i-pad-left" viewBox="0 0 24 24"><path d="M5 12l13-8v16z" fill="currentColor"/></symbol>
+    <symbol id="i-pad-right" viewBox="0 0 24 24"><path d="M19 12L6 4v16z" fill="currentColor"/></symbol>
+    <symbol id="i-touchpad" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2.5"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   </svg>
 

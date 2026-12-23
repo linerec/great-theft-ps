@@ -77,7 +77,7 @@ const AUDIT = `(() => {
   const scrolls = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if ((o === 'auto' || o === 'scroll') && p.scrollWidth > p.clientWidth) return true; } return false; };
   const out = { sideways: document.documentElement.scrollWidth - vw, outside: [], small: [], cut: [], overlap: [] };
   for (const el of document.querySelectorAll('main *, header *, nav *')) {
-    if (!seen(el)) continue;
+    if (!seen(el) || el.closest('.hero-art')) continue; // the drawing behind the cover runs out of it on purpose, and is cut at its edge
     const r = el.getBoundingClientRect();
     if ((r.right > vw + 1 || r.left < -1) && !scrolls(el)) out.outside.push(name(el) + ' is past the edge of the screen');
     const box = el.parentElement && el.parentElement.closest('.card, .settings-body, .panel, .hud-more, .hud-bar, .tc-panel');
@@ -156,6 +156,18 @@ try {
   };
   await send('Page.enable');
 
+  // The smallest and the largest buttons that can be chosen fit as the usual ones do: whole, no smaller than a finger, none on
+  // another or on a ring, and no higher up than their screen. Then back to the usual size.
+  const everySize = async (where) => {
+    for (const i of [0, 2, 1]) {
+      await page(`document.querySelectorAll('.tc-panel .seg button')[${i}].click()`);
+      if (i === 1) continue;
+      const a = await page(AUDIT), g = await page(GHOSTS);
+      const off = await page(`[...document.querySelectorAll('.touch-layer :is(.tc, .tc-menu)')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight; }).map((b) => b.dataset.c ?? 'the menu')`);
+      const wrong = [...a.overlap, ...a.small.filter((s) => /\.tc/.test(s)), ...g.wrong, ...off.map((c) => `${c} is off the screen`)];
+      say(wrong.length === 0, `${where}: the ${i === 0 ? 'small' : 'large'} buttons of the touch pad fit`, wrong.slice(0, 5).join('; '));
+    }
+  };
   for (const phone of PHONES) {
     const at = `${phone.width}x${phone.height} ${phone.lang}`;
     const open = async (touchPad) => {
@@ -240,10 +252,13 @@ try {
     await fits('the touch pad, held upright');
     await page(`document.querySelector('.tc-menu').click()`);
     await fits('the menu of the touch pad');
+    await everySize(at + ' upright');
     await send('Emulation.setDeviceMetricsOverride', { width: phone.height, height: phone.width, deviceScaleFactor: 2, mobile: true });
     await sleep(300);
+    await fits('the menu of the touch pad, lying down');
     await page(`document.querySelector('.tc-menu').click()`);
     await fits('the touch pad, lying down');
+    await everySize(at + ' lying down');
   }
   // Lying down, and in full screen either way: the picture is whole and as large as the screen allows (one side of it is the
   // screen's), the page is not zoomed, and nothing over the picture lies on something else. Three phones, three proportions.
@@ -303,6 +318,18 @@ try {
       } else {
         const g = await page(GHOSTS);
         say(g.rings === 2 && g.wrong.length === 0, `${at}: the touch pad's two faint rings are on their own side and on no button`, JSON.stringify(g));
+        await everySize(at);
+        // A controller comes and goes: the drawn buttons make room for the game, and are back when it is gone.
+        const drawn = `[...document.querySelectorAll('.touch-layer .tc')].filter((b) => b.getBoundingClientRect().height > 0).length`;
+        await page(`(() => { window.realPads = navigator.getGamepads; const b = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })); navigator.getGamepads = () => [{ id: 'Wireless Controller (STANDARD GAMEPAD)', connected: true, mapping: 'standard', index: 0, axes: [0, 0, 0, 0], buttons: b }]; })()`);
+        const without = await until(`${drawn} === 0`, 2000);
+        const menuStays = await page(`document.querySelector('.tc-menu').getBoundingClientRect().height > 0`);
+        await page(`navigator.getGamepads = () => []`);
+        say(without && menuStays && (await until(`${drawn} === 18`, 2000)), `${at}: with a controller connected only the menu stays over the picture, and the buttons come back without it`);
+        await page(`document.querySelector('.tc-menu').click()`);
+        const reach = await page(`(() => { const p = document.querySelector('.tc-panel'), b = [...p.querySelectorAll('button')].find((x) => /Disconnect/.test(x.textContent)).getBoundingClientRect(), r = p.getBoundingClientRect(); return { bottom: Math.round(b.bottom), panel: Math.round(r.bottom), scrolls: p.scrollHeight > p.clientHeight + 1 }; })()`);
+        say(reach.bottom <= reach.panel && (phone.height < 375 || !reach.scrolls), `${at}: Disconnect in the touch pad's menu is in sight without scrolling`, JSON.stringify(reach));
+        await page(`document.querySelector('.tc-menu').click()`);
         const danger = await page(`(() => { const d = [...document.querySelectorAll('.tc-panel button')].find((b) => /Disconnect/.test(b.textContent)), c = [...document.querySelectorAll('.tc-panel button')].find((b) => /Close/.test(b.textContent)); return [d && getComputedStyle(d).color, c && getComputedStyle(c).color, d?.classList.contains('tc-danger')]; })()`);
         say(danger[2] === true && danger[0] !== danger[1], `${at}: Disconnect in the touch pad's menu looks unlike the others`, JSON.stringify(danger));
         // The touch pad's menu: its full screen button says which way it goes, and comes back.

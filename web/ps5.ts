@@ -6,7 +6,7 @@
 import { getBridgeToken, noteRunningTitle, setConsoleMac, stage, whyNoApi } from './tester.ts';
 import { runningTitleOf } from './game-profile.ts';
 import { OVERLAY_FADE_MS, overlayMayFade, type PlayedSession, sessionSummary, SessionTally } from './stage-look.ts';
-import { closedWithError, CONNECTED_KEY, describeClosed, type Holder, needsLogin, presenceShown, sessionActive, setupDone, type SetupStep, setupSteps, type StepState, stepsView } from './player-logic.ts';
+import { closedWithError, CONNECTED_KEY, consoleKind, describeClosed, type Holder, needsLogin, presenceShown, sessionActive, setupDone, type SetupStep, setupSteps, type StepState, stepsView } from './player-logic.ts';
 import { parseHash } from './settings-logic.ts';
 import { save, saved } from './ui.ts';
 import { N_, onLang, t } from '../src/i18n/index.ts';
@@ -215,7 +215,8 @@ function renderConsoles(): void {
     const top = el('span', 'console-top');
     top.append(el('span', 'console-name', c.nickname || 'PS5'), el('span', `chip ${p.kind}`, t(p.text)));
     const meta = el('span', 'console-meta');
-    meta.append(el('span', '', `${c.target.toUpperCase().replace('-', ' ')} · ${c.host}`), el('span', `chip ${c.verifiedAt ? 'good' : 'idle'}`, c.verifiedAt ? t('✔ Registration confirmed') : t('Registered only')));
+    meta.append(el('span', '', `${consoleKind(c.target)} · ${c.host}`));
+    b.title = c.verifiedAt ? t('✔ Registration confirmed') : t('Registered only'); // of use when something is wrong, not every day
     b.append(top, meta);
     b.addEventListener('click', () => {
       S.selected = c.mac;
@@ -402,6 +403,7 @@ function renderRouteCard(): void {
   const g = currentGuess();
   const path = pathById(g.id);
   $<HTMLElement>('routeName').textContent = t(path.name);
+  $<HTMLElement>('factRouteText').textContent = t(ZONE_NAMES[path.nodes[0]!.zone]);
   $<HTMLElement>('routeReason').textContent = t('{reason} (this is a guess)', { reason: g.reason });
   drawRoute($<HTMLElement>('routeDiagram'), path, 'session', true); // the card is narrow: top to bottom
   $<HTMLElement>('routeStatus').textContent = t(path.status);
@@ -463,14 +465,20 @@ function renderStage(): void {
   overlay.dataset.state = state;
   const presence = c && !S.login ? presenceOf(c) : null;
   $<HTMLElement>('heroTitle').textContent = S.login ? 'PS5' : !S.apiOk ? t('Not connected to the server') : !c ? t('Register your PS5') : state === 'connecting' ? t('Connecting to {name}', { name: c.nickname || 'PS5' }) : state === 'closed' ? t('The connection has ended') : state === 'ended' ? t('Session ended') : c.nickname || 'PS5';
-  $<HTMLElement>('heroSub').textContent =
+  const sub = $<HTMLElement>('heroSub');
+  // The dot before "On" or "Rest mode" (app.css); a sentence about a connection has none.
+  if (state === 'idle' && presence) sub.dataset.kind = presence.kind;
+  else delete sub.dataset.kind;
+  sub.textContent =
     state === 'connecting' ? (S.link.detail.startsWith('connecting: ') ? S.link.detail.slice(12) : t('Please wait…'))
     : state === 'closed' ? describeClosed(S.link.detail, S.link.holder)
     : state === 'ended' && played ? sessionSummary(played)
-    : c && presence ? `${t(presence.text)} · ${c.target.toUpperCase().replace('-', ' ')}`
+    : c && presence ? `${t(presence.text)} · ${consoleKind(c.target)}`
     : '';
   $<HTMLElement>('heroNote').textContent = state === 'idle' ? cta().note : state === 'connecting' ? t('If it is in rest mode, waking it takes 10 to 20 seconds.') : '';
   // A badge only when it says something: that the stream goes through gtp-core. "Real PS5" on every page said nothing.
+  // What it will start with is worth saying once there is a console to start.
+  $<HTMLElement>('heroFacts').hidden = !c || S.login || !S.apiOk;
   const badge = $<HTMLElement>('ps5Badge');
   badge.hidden = S.link.name !== 'core';
   badge.textContent = badge.hidden ? '' : 'gtp-core';

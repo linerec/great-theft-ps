@@ -8,6 +8,7 @@
 export const KO_FAMILY: Record<string, string> = {
   // A member asks for more time; the owner answers
   'Ask for more time': '시간 더 달라고 하기',
+  'Press again to ask for more time': '한 번 더 누르면 시간을 요청합니다',
   'Asked for more time': '시간을 더 달라고 했습니다',
   'Asked. The owner sees it in the list of users.': '요청했습니다. 주인이 사용자 목록에서 봅니다.',
   'Could not ask for more time.': '시간 요청을 보내지 못했습니다.',

@@ -28,7 +28,7 @@ const dir = mkdtempSync(path.join(tmpdir(), 'gtp-icons-'));
 try {
   for (const [file, size, drawing] of [['icon-192.png', 192, svg], ['icon-512.png', 512, svg], ['apple-touch-icon.png', 180, svg], ['icon-maskable-512.png', 512, maskable]]) {
     const page = path.join(dir, `${file}.html`);
-    writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#2f6fe6}svg{display:block;width:${size}px;height:${size}px}</style>${drawing}`);
+    writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#25282d}svg{display:block;width:${size}px;height:${size}px}</style>${drawing}`);
     const profile = path.join(dir, `profile-${file}`);
     const r = spawnSync(chrome, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${profile}`, `--window-size=${size},${size}`, `--screenshot=${path.join(root, 'web', file)}`, `file://${page}`], { stdio: 'ignore' });
     if (r.status !== 0) throw new Error(`Chrome failed for ${file}`);

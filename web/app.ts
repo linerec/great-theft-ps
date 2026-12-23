@@ -17,6 +17,7 @@ import './dev-reload.ts';
 import { setMode, type Mode } from './tester.ts';
 import './ps5.ts';
 import './player-ui.ts';
+import { mountHomeFacts } from './home-facts.ts';
 import { DEFAULT_PANE, hashOf, isPane, parseHash, type PaneId, type View } from './settings-logic.ts';
 import { mountSettingsSearch } from './settings-search.ts';
 import { applyTheme, currentTheme, setTheme, THEME_TEXT, type Theme } from './ui.ts';
@@ -80,6 +81,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('.subnav button')) 
   });
 }
 showOpenPane();
+mountHomeFacts();
 
 // Light, dark, or whatever the device says: the button in the header goes round them, the settings pick one.
 const THEME_ICON: Record<Theme, string> = { auto: '#i-auto', light: '#i-sun', dark: '#i-moon' };

@@ -36,7 +36,8 @@ async function open(tag: string, me: { status: number; data: unknown }, hash = '
   const els = new Map<string, Record<string, any>>();
   const heard = new Map<string, Listener[]>();
   const stand: Record<string, unknown> = {
-    document: { getElementById: (id: string) => els.get(id) ?? els.set(id, element()).get(id), addEventListener: (type: string, f: Listener) => listen(heard, type, f) },
+    // No box for the short messages at the bottom (ui.ts toast): they are not what is looked at here.
+    document: { getElementById: (id: string) => (id === 'toasts' ? null : els.get(id) ?? els.set(id, element()).get(id)), addEventListener: (type: string, f: Listener) => listen(heard, type, f) },
     window: {
       fetch: async () => ({ status: me.status, json: async () => me.data }),
       addEventListener: (type: string, f: Listener) => listen(heard, type, f),
@@ -126,6 +127,42 @@ describe('a member\'s hours and asking for more time', () => {
     const page = await open('member-asked', { status: 200, data: { accounts: true, user: { name: 'Mia', role: 'member', dailyMinutes: 90, disabled: false, active: true, usedSecondsToday: 0, request: { at: 1, minutes: 15 } }, remainingSeconds: 0 } });
     assert.equal(text(page, 'acctAskText'), 'Asked for more time');
     assert.equal(page.els.get('acctAsk')!.disabled, true);
+  });
+});
+
+describe('the time left where the header is not in sight', () => {
+  it('is on the cover and over the picture; there, asking for more takes a second press', async () => {
+    const asked: unknown[] = [];
+    const page = await open('member-hud', { status: 200, data: { accounts: true, user: { name: 'Mia', role: 'member', dailyMinutes: 90, disabled: false, active: true, usedSecondsToday: 0, request: null }, remainingSeconds: 600 } });
+    const answer = globals.fetch as (url: string) => Promise<unknown>;
+    globals.fetch = async (url: string) => {
+      if (url !== '/api/me/ask-time') return answer(url);
+      asked.push(url);
+      return { status: 200, json: async () => ({ request: { at: 1, minutes: 15 } }) };
+    };
+    const hud = page.els.get('hudTime')!;
+    const press = (): void => (hud.heard as Map<string, Listener[]>).get('click')!.forEach((f) => f({}));
+    assert.equal(text(page, 'factTimeText'), '10:00');
+    assert.equal(page.els.get('factTime')!.hidden, false);
+    assert.equal(hud.hidden, false);
+    assert.equal(hud.disabled, false);
+    assert.equal(text(page, 'hudTimeText'), '10:00');
+    press();
+    assert.equal(text(page, 'hudTimeText'), 'Press again to ask for more time');
+    assert.equal(asked.length, 0, 'a press meant for the game does not call the owner');
+    press();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(asked.length, 1);
+    assert.equal(text(page, 'hudTimeText'), '10:00 · Asked for more time');
+    assert.equal(hud.disabled, true, 'asked once is enough');
+    say(page, 'gtp:quota', { remainingSeconds: 45 });
+    assert.equal(hud.dataset.level, 'critical');
+  });
+
+  it('is not shown to somebody without a limit', async () => {
+    const page = await open('free-hud', { status: 200, data: { accounts: true, user: { name: 'Bo', role: 'member', dailyMinutes: null, disabled: false, active: true, usedSecondsToday: 0 }, remainingSeconds: null } });
+    assert.equal(page.els.get('hudTime')!.hidden, true);
+    assert.equal(page.els.get('factTime')!.hidden, true);
   });
 });
 

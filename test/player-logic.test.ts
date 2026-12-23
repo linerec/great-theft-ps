@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { setLang, t } from '../src/i18n/index.ts';
 import {
   captureName, closedWithError, CONNECTED_KEY, DEFAULT_LOOK, describeClosed, fallbackTextBox, needsLogin, presenceShown, stepsView, viewportContent, formatClock, frameStampUs, HudVisibility, initialOf, lookFilter, lowerQuality, pickClipFormat, pictureFallback, QUALITY_TEXT, rateConnection, readLook, Series, sessionActive, signalReadout, StepDownAdvisor, setupDone, setupSteps, timeLeft, touchStatus, warningsCrossed, warningText, describeHolder, timeOfDay,
+  consoleKind,
 } from '../web/player-logic.ts';
 
 /** Runs `body` with the page in Korean, and puts English back whatever happens. */
@@ -455,5 +456,14 @@ describe('padBusy: is someone playing', () => {
     assert.equal(padBusy({ ...rest, r2: 5 }), false);
     assert.equal(padBusy({ ...rest, rightX: -0.5 }), true);
     assert.equal(padBusy({ ...rest, leftY: 0.3 }), true);
+  });
+});
+
+describe('the name of a console', () => {
+  it('is the one people know, not the one of its protocol', () => {
+    assert.equal(consoleKind('ps5-1'), 'PS5');
+    assert.equal(consoleKind('ps4-10'), 'PS4');
+    assert.equal(consoleKind('PS4'), 'PS4');
+    assert.equal(consoleKind(''), 'PS5');
   });
 });

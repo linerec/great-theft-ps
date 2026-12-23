@@ -408,3 +408,6 @@ export function padBusy(s: { buttons: number; l2: number; r2: number; leftX: num
   const STICK = 0.12;
   return s.buttons !== 0 || s.l2 > 12 || s.r2 > 12 || Math.abs(s.leftX) > STICK || Math.abs(s.leftY) > STICK || Math.abs(s.rightX) > STICK || Math.abs(s.rightY) > STICK;
 }
+
+/** The console as a person knows it: "PS5", not the name of its protocol ("ps5-1"). */
+export const consoleKind = (target: string): 'PS4' | 'PS5' => (/^ps4/i.test(target) ? 'PS4' : 'PS5');

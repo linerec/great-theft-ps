@@ -196,11 +196,13 @@ function paintTime(): void {
     el.className = 'chip';
     quota.hidden = true;
     lastLeft = null;
+    paintTimeInGame(null);
     return;
   }
   const left = timeLeft({ remaining, heardAt: remainingAt, now: Date.now(), streaming }) ?? 0;
   el.textContent = t('Time left {time}', { time: formatRemaining(left) });
   el.className = left <= 60 ? 'chip off' : left <= 300 ? 'chip wait' : 'chip good';
+  paintTimeInGame(left);
   // The menu shows it as a bar of the day's minutes.
   quota.hidden = false;
   $('acctQuotaText').textContent = formatRemaining(left);
@@ -218,6 +220,38 @@ function paintTime(): void {
   }
   lastLeft = left;
 }
+
+/** The button over the picture asks before it sends: it shows the time, and a press meant for that must not call the owner. */
+let askArmed: ReturnType<typeof setTimeout> | null = null;
+/** The time left where the header is not in sight: on the cover, over the picture, and (by event) in the touch pad's menu. */
+function paintTimeInGame(left: number | null): void {
+  const text = left === null ? '' : formatRemaining(left);
+  const canAsk = me?.role === 'member' && me.dailyMinutes !== null;
+  const asked = !!me?.request;
+  $<HTMLButtonElement>('factTime').hidden = left === null;
+  $('factTimeText').textContent = text;
+  const hud = $<HTMLButtonElement>('hudTime');
+  hud.hidden = left === null;
+  hud.disabled = !canAsk || asked;
+  hud.dataset.level = left === null || left > 300 ? 'ok' : left <= 60 ? 'critical' : 'low';
+  $('hudTimeText').textContent = asked ? `${text} · ${t('Asked for more time')}` : askArmed ? t('Press again to ask for more time') : text;
+  document.dispatchEvent?.(new CustomEvent('gtp:time', { detail: left === null ? null : { text, canAsk, asked } }));
+}
+$<HTMLButtonElement>('hudTime').addEventListener('click', () => {
+  if (askArmed) {
+    clearTimeout(askArmed);
+    askArmed = null;
+    void askForTime();
+  } else {
+    askArmed = setTimeout(() => {
+      askArmed = null;
+      paintTime();
+    }, 4000);
+  }
+  paintTime();
+});
+$<HTMLButtonElement>('factTime').addEventListener('click', () => $<HTMLButtonElement>('acctBtn').click());
+document.addEventListener('gtp:ask-time', () => void askForTime());
 
 // ---------------------------------------------------------------- the warning over the picture
 
@@ -317,18 +351,20 @@ function watchRequest(): void {
   }, 30_000);
 }
 
-$<HTMLButtonElement>('acctAsk').addEventListener('click', async () => {
-  if (!me) return;
+async function askForTime(): Promise<void> {
+  if (!me || me.request) return;
   const r = await call('POST', '/api/me/ask-time', { minutes: 15 }).catch(() => null);
   if (r?.status === 200 || r?.status === 429) {
     me = { ...me, request: r.status === 200 ? r.data.request : (me.request ?? { at: Date.now(), minutes: 15 }) };
     paintRole();
+    paintTime();
     toast(t('Asked. The owner sees it in the list of users.'), 'ok', 6000);
     watchRequest();
   } else {
     toast(t('Could not ask for more time.'), 'err', 6000);
   }
-});
+}
+$<HTMLButtonElement>('acctAsk').addEventListener('click', () => void askForTime());
 
 // ---------------------------------------------------------------- requests on the owner's side
 
@@ -715,6 +751,7 @@ async function refreshUsers(): Promise<void> {
       });
       minutes.append(input, document.createTextNode(` ${t('min')} `), save, moreLimits(u, input));
     }
+    minutes.dataset.label = t('Daily play time');
     tr.append(minutes);
     const used = cell(u.usedSecondsToday > 0 ? t('{minutes} min', { minutes: Math.round(u.usedSecondsToday / 60) }) : '-');
     if (u.role !== 'owner' && u.dailyMinutes !== null) {
@@ -725,8 +762,12 @@ async function refreshUsers(): Promise<void> {
       extra.append(button(t('+15 min'), () => void grant(u.name, 15)), button(t('+30 min'), () => void grant(u.name, 30)));
       used.append(extra);
     }
+    // On a phone each person is a card (app.css), and these stand where the head of the column was.
+    used.dataset.label = t('Used today');
     tr.append(used);
-    tr.append(cell(u.disabled ? t('Suspended') : u.active ? t('Active') : t('Invite pending'), u.disabled ? 'bad' : ''));
+    const state = cell(u.disabled ? t('Suspended') : u.active ? t('Active') : t('Invite pending'), u.disabled ? 'bad' : '');
+    state.dataset.label = t('Status');
+    tr.append(state);
     const actions = document.createElement('td');
     actions.append(activityToggle(u.name, tr), document.createTextNode(' '));
     if (u.role !== 'owner') {

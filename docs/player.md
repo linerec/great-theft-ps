@@ -4,10 +4,13 @@ What the page does around the picture, where it lives, and how far each part has
 
 ## What a person sees
 
-**Before the stream.** The picture area shows the console (its name, "On" or "Rest mode"), and one big button in the middle:
-"Connect" or "Wake and connect". While it connects the icon breathes and a line says what is happening; when the stream ends the
-reason is written in words and the button says "Reconnect". Beside it are two cards. The first has three tabs: my PS5 (the
-list of consoles and the steps), the connection options, and the route. The second is the mouse feel (below), so that it can be
+**Before the stream.** The picture area is a cover: the console's name at the lower left, "On" or "Rest mode" with a dot in the
+colour of the state, and one big button: "Connect" or "Wake and connect". Along its bottom are the things the game will start
+with, and each can be pressed (`web/home-facts.ts`): the quality and what it is played with (lists; on a phone its own picker;
+the same choices as in the options), where the device is seen from (goes to the route), and for a member the time left today
+(opens the account menu). While it connects a ring turns and a line says what is happening; when the stream ends the
+reason is written in words and the button says "Reconnect". Beside it is one panel with two parts. The first has three tabs: my
+PS5 (the list of consoles and the steps), the options, and the route. The second is the mouse feel (below), so that it can be
 changed with the game in view; it has the sensitivity on top and two tabs, the presets (with the picture delay) and fine-tune
 (the sliders and the measuring of the game). The tab chosen last is remembered (`gtp.tab.side`, `gtp.tab.feel2`).
 The five setup steps are left out once a stream has worked in this browser (`gtp.connectedOnce`), and come back when
@@ -19,7 +22,8 @@ play". Checked with the pretend console in headless Chrome (`npm run preview -- 
 **While it plays.** Over the picture, shown when the mouse moves and gone after about three seconds of quiet:
 
 - top left: the console's name, a signal indicator (four bars: frame rate, round trip and stutter in one word) with the
-  numbers, and a red mark while a clip is recording;
+  numbers, a member's time left today (yellow under five minutes, red under one; pressed twice it asks the owner for more, so
+  that a press meant for the game does not), and a red mark while a clip is recording;
 - a bar at the bottom, in three groups: **Disconnect**; the panels, with their names (**Mouse feel** `G`, **Keys** `K`,
   **Status** `S`: connection numbers with charts and the way the picture comes, "UDP (WebRTC)" with how many pieces were sent
   again and pictures given up, or "TCP (WebSocket)"; **Options** `O`: quality, display mode, volume, lock, touch pad, how the
@@ -208,6 +212,25 @@ DualSense's trigger effects (data type 11) are left out: no browser lets a page 
 and whether a PS5 sends rumble for that pad, and how often, has not been seen; it needs a real PS5 and a game that rumbles.
 Checked with stand-ins only (`test/rumble.test.ts`: the bytes, the bridge, the page's pad and phone).
 
+## How it looks (redone 2026-12-23, version 0.3)
+
+The owner found the page "like a toy": blue-violet gradients and glow, a big icon tile, the console's name and state said
+three times, everything in rounded cards of one weight. What `web/app.css` holds to since then:
+
+- neutral graphite, light and dark; one blue, only for what is chosen, focused or dragged; green, yellow and red only for a
+  state; the main button is plain ink (white on dark, black on light), and there is one of it on a screen;
+- lines and space instead of boxes in boxes: Settings is a sheet (what a part is about on the left, its controls on the right,
+  a line between parts), and a part that opens has a line around it, so that the fields in it are seen;
+- on a phone (860 px and less) the menu is at the bottom, the cover has a height of its own with the button where a thumb is,
+  windows rise from the bottom edge, the list of people is a card per person, and a request for more time has two large
+  buttons to grant it;
+- the touch pad is dark glass with a light edge, the d-pad one cross, the marks drawn (`#i-pad-…` in `index.html`; the
+  characters for them differ from phone to phone). In its menu: how much is seen of the buttons and how large they are
+  (`web/touch-look.ts`, kept as `gtp.touch.look2`), the look sensitivity, the sound, a member's time left with "Ask for more
+  time". With a controller connected the drawn buttons go and only the menu stays; they come back when it is gone.
+
+`test/stage-look.test.ts` holds the colours to 4.5:1 in both themes, and keeps `:fullscreen` out of rules an iPhone needs.
+
 ## Where it is
 
 | File | What |
@@ -215,6 +238,8 @@ Checked with stand-ins only (`test/rumble.test.ts`: the bytes, the bridge, the p
 | `web/player-logic.ts` | the decisions, with no DOM: when the bar hides (`HudVisibility`), the signal word (`rateConnection`), clip format, file names, picture look, time left and warnings |
 | `web/player-ui.ts` | the part that needs a browser: full screen, the bar and panels, charts, screenshot and clip, sound, the look, hotkeys, wake lock |
 | `web/ui.ts` | toasts, settings kept in the browser, the theme |
+| `web/home-facts.ts` | what the game will start with, along the bottom of the cover |
+| `web/touch.ts`, `web/touch-look.ts` | the pad on a touch screen and its menu; how much is seen of it and how large it is (no DOM) |
 | `web/rumble.ts` | the console's rumble on a controller or the phone (above) |
 | `web/ps5.ts` | the console cards, the big button, the text before and after the stream, connecting on open |
 | `web/settings-logic.ts` | with no DOM: the panes of Settings and their addresses (`parseHash`, `hashOf`), and what a search shows (`searchSettings`) |
@@ -268,6 +293,12 @@ Checked with stand-ins only (`test/rumble.test.ts`: the bytes, the bridge, the p
   **Not checked:** a real phone, Safari or Firefox (the 16 px rule against zooming and `pointer: coarse` were only seen in
   Chrome's emulation), the dialogs (add a console, the route, the shortcuts, the users) and the practice range at phone
   size. Whether an iPhone really takes the zoom back when the viewport changes was not seen.
+- **The new look** (2026-12-23). Looked at in pictures from headless Chrome (desktop, phone, tablet; light and dark; English
+  and Korean; owner and member) and, for the cover, Settings, the registration window and the touch pad, in WebKit on a Mac at
+  an iPhone's size (macOS's own web view: the engine of Safari, with a mouse and without the phone's safe areas). `npm run
+  e2e:phone` now also checks the small and the large buttons at every size it visits, that Disconnect is in sight in the pad's
+  menu lying down, and that the drawn buttons go and come back with a controller (a pretend one). **Not checked:** a real
+  iPhone, a real controller on one, any of it against the real console.
 - **The browser's own full screen with the keyboard locked** was tried once in Chrome on a Mac (full screen, the bar, the
   panels, the toast about Esc). **Not** tried: holding Esc to leave, a real game under keyboard lock.
 - **Not tried:** an iPhone (the covering full screen, the bar, "Add to Home Screen" with the manifest), an Android phone

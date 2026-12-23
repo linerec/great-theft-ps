@@ -42,12 +42,59 @@ describe('the brand colour', () => {
   });
 });
 
+describe('the colours of the page', () => {
+  /** The tokens of a block of declarations: { ink: '#f4f5f6', … } (only plain colours). */
+  const tokens = (from: string): Record<string, string> => {
+    const at = css.indexOf(from);
+    assert.ok(at >= 0, from);
+    return Object.fromEntries([...css.slice(at, css.indexOf('}', at)).matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\b/g)].map((m) => [m[1]!, m[2]!]));
+  };
+  const themes = { dark: tokens('\n:root {'), light: tokens('\n:root[data-theme="light"] {'), 'light by the system': tokens(':root:not([data-theme="dark"]) {') };
+
+  it('can be read: words, quiet words and the main button at 4.5:1 or more on every ground they stand on', () => {
+    for (const [name, c] of Object.entries(themes)) {
+      const pairs: Array<[string, string]> = [['ink', 'bg'], ['ink', 'surface'], ['ink', 'surface2'], ['ink', 'surface3'], ['muted', 'bg'], ['muted', 'surface'], ['muted', 'surface2'], ['cta-ink', 'cta'], ['accent', 'surface'], ['good', 'surface'], ['warn', 'surface'], ['bad', 'surface']];
+      for (const [fg, bg] of pairs) {
+        assert.ok(c[fg] && c[bg], `${name}: --${fg} and --${bg} are set`);
+        assert.ok(contrast(c[fg], c[bg]) >= 4.5, `${name}: --${fg} on --${bg} is ${contrast(c[fg], c[bg]).toFixed(2)}:1`);
+      }
+    }
+  });
+
+  it('are the same light ones whether the system or the person chose light', () => {
+    assert.deepEqual(themes['light by the system'], themes.light);
+  });
+
+  it('go on in the phone\'s own bars and in the app before it has loaded: the theme colours are the page\'s ground', () => {
+    const meta = (scheme: string): string | undefined => new RegExp(`theme-color" media="\\(prefers-color-scheme: ${scheme}\\)" content="(#[0-9a-f]{6})"`).exec(html)?.[1];
+    assert.equal(meta('dark'), themes.dark.bg);
+    assert.equal(meta('light'), themes.light.bg);
+    const manifest = JSON.parse(readFileSync(path.join(root, 'web', 'manifest.webmanifest'), 'utf8')) as { background_color: string; theme_color: string };
+    assert.equal(manifest.background_color, themes.dark.bg);
+    assert.equal(manifest.theme_color, themes.dark.bg);
+  });
+});
+
 /** The declarations of the first rule whose selector is exactly `selector`. */
 function rule(selector: string): string {
   const at = css.indexOf(`\n${selector} {`);
   assert.ok(at >= 0, `no rule for ${selector}`);
   return css.slice(at, css.indexOf('}', at));
 }
+
+describe('an iPhone, where a page has no full screen of its own', () => {
+  it('keeps every rule: `:fullscreen` stands only in rules that are for real full screen, never among others or in a :where()', () => {
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, selector] of bare.matchAll(/([^{}]*)\{/g)) {
+      if (!/:fullscreen/.test(selector!)) continue;
+      // A browser that does not know the word drops the whole rule (and inside :where() the part), so nothing else may hang on it.
+      for (const part of selector!.split(',')) assert.match(part, /:fullscreen|:-webkit-full-screen/, `this rule is lost with it: ${selector!.trim()}`);
+      assert.doesNotMatch(selector!, /:where\(|:not\(:fullscreen/, selector!.trim());
+    }
+    const player = readFileSync(path.join(root, 'web', 'player-ui.ts'), 'utf8');
+    assert.match(player, /player\.dataset\.full = /, 'what the style sheet asks for instead is written by the page');
+  });
+});
 
 describe('what lies over the picture', () => {
   it('is dark whatever the page\'s theme: the box before the picture has its own tokens, as the bar over it has', () => {

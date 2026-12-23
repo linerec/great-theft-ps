@@ -112,7 +112,7 @@ function paintFull(): void {
   $('hudFullIcon').setAttribute('href', on ? '#i-shrink' : '#i-expand');
   $('heroFullIcon').setAttribute('href', on ? '#i-shrink' : '#i-expand');
   $<HTMLButtonElement>('heroFull').setAttribute('aria-pressed', String(on));
-  player.dataset.full = String(on);
+  player.dataset.full = String(on); // app.css asks for this where a rule has to work on an iPhone too, which may not know :fullscreen
   holdZoom();
   // The touch pad's menu says which way its button goes.
   document.dispatchEvent(new CustomEvent('gtp:full', { detail: { on } }));

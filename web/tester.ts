@@ -1822,6 +1822,8 @@ let padNow: PadSample | null = null;
   gamepads.onChange = (name) => {
     shown = name;
     paint();
+    touch.setController(name !== null); // the drawn buttons would only cover the game then
+    document.dispatchEvent(new CustomEvent('gtp:controller', { detail: { name } }));
     toast(name === null ? t('The controller was disconnected') : t('{name} connected', { name }), name === null ? 'warn' : 'ok');
   };
   onLang(paint);
@@ -2606,6 +2608,16 @@ async function runE2e(): Promise<void> {
     const link = await profileLink(profile, location);
     const back = await decodeProfileLink(profileFromHash(new URL(link).hash) ?? '');
     check('a profile goes into a link, deflated, and comes back the same', link.startsWith(`${location.origin}${location.pathname}#profile=d.`) && back.ok && JSON.stringify(back.profile) === JSON.stringify(profile), `${link.length} characters`);
+    // The cover's lists are the options themselves, said twice (home-facts.ts): a choice in one shows in the other.
+    const coverQuality = $<HTMLSelectElement>('heroQuality');
+    const keptQuality = $<HTMLSelectElement>('qualityPreset').value;
+    const otherQuality = keptQuality === 'balanced' ? 'saver' : 'balanced';
+    $<HTMLSelectElement>('qualityPreset').value = otherQuality;
+    $<HTMLSelectElement>('qualityPreset').dispatchEvent(new Event('change'));
+    const coverFollows = coverQuality.value === otherQuality && $<HTMLElement>('factQuality').textContent!.includes('30');
+    coverQuality.value = keptQuality;
+    coverQuality.dispatchEvent(new Event('change'));
+    check('the quality on the cover and in the options is one choice', coverFollows && $<HTMLSelectElement>('qualityPreset').value === keptQuality, `${otherQuality} ${keptQuality}`);
     // Hold or toggle (press-mode.ts): a switch each for aiming and sprinting in the key settings.
     const modeBoxes = $<HTMLElement>('keymap').querySelectorAll<HTMLInputElement>('.keymap-modes input');
     modeBoxes[0]?.click();
