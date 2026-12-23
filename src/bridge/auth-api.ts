@@ -19,6 +19,9 @@
 //   POST /api/users/hours        (owner) { name, from, to } ("HH:MM") or { name, hours: null }: when a member may start playing;
 //                                with bedtime: true|false, whether the end of the hours also ends a running game
 //   POST /api/users/extra        (owner) { name, minutes }  extra minutes for today only (gone at midnight); answers a request
+//   GET  /api/users/activity?name=  (owner) where a person is logged in (browser, address, when made and last used) and the
+//                                games they played (40 days), with `here`: the address the owner asks from
+//   POST /api/users/end-sessions (owner) { name, id? }  logs a person out on one browser (id from activity) or everywhere
 //   POST /api/users/dismiss      (owner) { name }  takes a request for more time off the list without granting it
 //   POST /api/users/disable      (owner) { name, disabled }
 //   POST /api/users/remove       (owner) { name }
@@ -28,7 +31,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { AccountError, type AccountStore, type PublicUser, SESSION_DAYS } from './accounts.ts';
+import { AccountError, type AccountStore, type ClientInfo, type PublicUser, SESSION_DAYS } from './accounts.ts';
 import { json, readBody } from './http-util.ts';
 
 export const COOKIE = 'gtp_session';
@@ -103,7 +106,9 @@ export function sessionOf(req: { headers: IncomingMessage['headers'] }): string 
   return undefined;
 }
 
-export const userOf = (req: { headers: IncomingMessage['headers'] }, accounts: AccountStore): PublicUser | null => accounts.userFor(sessionOf(req));
+/** Where a request came from, for the owner's view of where an account is used. */
+export const clientOf = (req: IncomingMessage): ClientInfo => ({ ip: req.socket ? clientAddress(req) : undefined, userAgent: req.headers['user-agent'] });
+export const userOf = (req: IncomingMessage, accounts: AccountStore): PublicUser | null => accounts.userFor(sessionOf(req), clientOf(req));
 
 function setCookie(req: IncomingMessage, value: string, maxAgeSeconds: number): string {
   return `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${isSecure(req) ? '; Secure' : ''}`;
@@ -154,7 +159,7 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
     const keys = [`ip:${clientAddress(req)}`, `name:${name.toLowerCase()}`];
     const wait = Math.max(...keys.map((k) => throttle.wait(k)));
     if (wait > 0) return json(res, 429, { error: 'slow-down', retryAfterSeconds: Math.ceil(wait / 1000) }), true;
-    const ok = await accounts.login(name, str(body.password));
+    const ok = await accounts.login(name, str(body.password), clientOf(req));
     if (!ok) {
       for (const k of keys) throttle.fail(k);
       return json(res, 401, { error: 'bad-login' }), true;
@@ -182,7 +187,7 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
       return name ? json(res, 200, { name }) : json(res, 404, { error: 'bad-invite' }), true;
     }
     try {
-      const ok = await accounts.acceptInvite(code, str(body.password));
+      const ok = await accounts.acceptInvite(code, str(body.password), clientOf(req));
       throttle.ok(key);
       jsonWithCookie(res, 200, { user: ok.user }, setCookie(req, ok.session, SESSION_DAYS * 86400));
     } catch (e) {
@@ -201,8 +206,19 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
       const week = { days: accounts.recentDays(), people: users.map((u) => ({ name: u.name, seconds: accounts.lastDays(u.name).map((x) => x.seconds) })) };
       return json(res, 200, { users, timeZone: accounts.timeZone, requests: accounts.requests(), weekend: accounts.isWeekend(), week }), true;
     }
+    if (req.method === 'GET' && p === '/api/users/activity') {
+      // Where a person is logged in and what they played, with the address this request comes from, so the page can say
+      // which of them came from the same place as the owner now (at home, when the owner looks from home).
+      const name = str(url.searchParams.get('name'), 40);
+      try {
+        return json(res, 200, { name, sessions: accounts.sessionsOf(name), plays: accounts.playsOf(name), here: clientAddress(req) }), true;
+      } catch (e) {
+        if (!(e instanceof AccountError)) throw e;
+        return json(res, 400, { error: e.code, message: e.message }), true;
+      }
+    }
     if (req.method !== 'POST') return json(res, 405, { error: 'method' }), true;
-    const body = (await readBody(req).catch(() => ({}))) as { name?: unknown; minutes?: unknown; disabled?: unknown; from?: unknown; to?: unknown; hours?: unknown; bedtime?: unknown };
+    const body = (await readBody(req).catch(() => ({}))) as { name?: unknown; minutes?: unknown; disabled?: unknown; from?: unknown; to?: unknown; hours?: unknown; bedtime?: unknown; id?: unknown };
     const name = str(body.name, 40);
     const minutes = body.minutes === null ? null : typeof body.minutes === 'number' ? body.minutes : undefined;
     try {
@@ -216,6 +232,7 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
       if (p === '/api/users/weekend') return json(res, 200, { user: accounts.setWeekendMinutes(name, minutes === undefined ? null : minutes) }), true;
       if (p === '/api/users/hours') return json(res, 200, { user: accounts.setHours(name, body.hours === null ? null : { from: str(body.from, 5), to: str(body.to, 5) }, typeof body.bedtime === 'boolean' ? body.bedtime : undefined) }), true;
       if (p === '/api/users/extra') return json(res, 200, { user: accounts.grantExtra(name, typeof minutes === 'number' ? minutes : 0), remainingSeconds: accounts.remainingSeconds(name) }), true;
+      if (p === '/api/users/end-sessions') return json(res, 200, { ended: accounts.endSessions(name, typeof body.id === 'string' ? str(body.id, 16) : undefined) }), true;
       if (p === '/api/users/dismiss') {
         accounts.dismissRequest(name);
         return json(res, 200, { ok: true, requests: accounts.requests() }), true;

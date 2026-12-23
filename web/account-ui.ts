@@ -12,7 +12,7 @@
 import { N_, onLang, t, type Vars } from '../src/i18n/index.ts';
 import { formatClock, initialOf, sessionActive, timeLeft, warningShownMs, warningsCrossed, warningText } from './player-logic.ts';
 import { dismissOnOutside, toast } from './ui.ts';
-import { dayLabel, fillPreset, formatMinutes, presetLabel, SCHEDULE_PRESETS, weekRows } from './family-logic.ts';
+import { dayLabel, fillPreset, formatMinutes, formatWhen, PLACE_TEXT, placeOf, presetLabel, SCHEDULE_PRESETS, weekRows } from './family-logic.ts';
 import { HOME_HINT_KEY, homeDevice, homeScreenSteps, inviteUrl, renderInvite, wantHomeHint } from './invite.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -569,6 +569,117 @@ function paintWeek(week: { days: string[]; people: Array<{ name: string; seconds
   table.append(thead, body);
 }
 
+interface SessionView {
+  id: string;
+  createdAt: number | null;
+  device: string | null;
+  ip: string | null;
+  lastSeenAt: number | null;
+  lastIp: string | null;
+  lastDevice: string | null;
+}
+interface PlayView {
+  start: number;
+  seconds: number;
+  device: string;
+  ip: string;
+}
+
+/** An address with where it is: "203.0.113.7 (somewhere else)". */
+const addressText = (ip: string | null, here: string): string => (ip ? `${ip} (${t(PLACE_TEXT[placeOf(ip, here)])})` : t(PLACE_TEXT.unknown));
+
+function table(headings: string[], rows: HTMLTableRowElement[]): HTMLTableElement {
+  const el = document.createElement('table');
+  el.className = 'users activity';
+  const head = document.createElement('tr');
+  for (const h of headings) {
+    const th = document.createElement('th');
+    th.textContent = h;
+    head.append(th);
+  }
+  const thead = document.createElement('thead');
+  thead.append(head);
+  const body = document.createElement('tbody');
+  body.append(...rows);
+  el.append(thead, body);
+  return el;
+}
+
+/**
+ * Where a person is logged in and what they played (the owner's "Logins and plays"): each browser with when it logged in
+ * and was last used, from which address, and a button to log it out; and the games of the last 40 days.
+ */
+async function paintActivity(box: HTMLElement, name: string): Promise<void> {
+  box.replaceChildren(document.createTextNode(t('Loading…')));
+  const r = await call('GET', `/api/users/activity?name=${encodeURIComponent(name)}`);
+  box.replaceChildren();
+  if (r.status !== 200) return void box.append(document.createTextNode(t('The list could not be loaded.')));
+  const here = String(r.data.here ?? '');
+  const sessions = (r.data.sessions ?? []) as SessionView[];
+  const plays = (r.data.plays ?? []) as PlayView[];
+  const h1 = document.createElement('h3');
+  h1.textContent = t('{name} is logged in on {count} browser(s)', { name, count: sessions.length });
+  box.append(h1);
+  if (sessions.length) {
+    box.append(table([t('Browser'), t('Logged in'), t('Last used'), t('Address'), ''], sessions.map((s) => {
+      const tr = document.createElement('tr');
+      const device = s.lastDevice && s.device && s.lastDevice !== s.device ? `${s.device} → ${s.lastDevice}` : s.lastDevice ?? s.device ?? t(PLACE_TEXT.unknown);
+      const first = s.ip && s.lastIp && s.ip !== s.lastIp ? `${addressText(s.ip, here)} → ` : '';
+      const end = document.createElement('td');
+      end.append(button(t('Log out'), async () => {
+        await call('POST', '/api/users/end-sessions', { name, id: s.id });
+        void paintActivity(box, name);
+      }, 'btn small ghost'));
+      tr.append(cell(device), cell(formatWhen(s.createdAt)), cell(formatWhen(s.lastSeenAt)), cell(first + addressText(s.lastIp ?? s.ip, here)), end);
+      return tr;
+    })));
+    const all = button(t('Log out everywhere'), async () => {
+      await call('POST', '/api/users/end-sessions', { name });
+      void paintActivity(box, name);
+    });
+    const hint = document.createElement('p');
+    hint.className = 'muted small';
+    hint.textContent = t('Someone who knows the password can log in again. To keep them out, also make a new invite link: it sets a new password and logs out every browser.');
+    box.append(all, hint);
+  }
+  const h2 = document.createElement('h3');
+  h2.textContent = t('Games played (40 days)');
+  box.append(h2);
+  if (!plays.length) {
+    const none = document.createElement('p');
+    none.className = 'muted small';
+    none.textContent = t('None recorded yet. Games are recorded from now on.');
+    return void box.append(none);
+  }
+  box.append(table([t('Started'), t('Length'), t('Browser'), t('Address')], plays.slice(0, 100).map((p) => {
+    const tr = document.createElement('tr');
+    tr.append(cell(formatWhen(p.start)), cell(formatMinutes(Math.max(1, Math.round(p.seconds / 60)))), cell(p.device), cell(addressText(p.ip, here)));
+    return tr;
+  })));
+}
+
+/** The owner's "Logins and plays" under a person's row, opened and closed by a button in the row. */
+function activityToggle(name: string, row: HTMLTableRowElement): HTMLButtonElement {
+  let open: HTMLTableRowElement | null = null;
+  return button(t('Logins and plays'), () => {
+    if (open) {
+      open.remove();
+      open = null;
+      return;
+    }
+    open = document.createElement('tr');
+    open.className = 'activity-row';
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    const box = document.createElement('div');
+    box.className = 'activity';
+    td.append(box);
+    open.append(td);
+    row.after(open);
+    void paintActivity(box, name);
+  }, 'btn small ghost');
+}
+
 async function refreshUsers(): Promise<void> {
   const r = await call('GET', '/api/users');
   const body = $<HTMLTableSectionElement>('usersBody');
@@ -614,6 +725,7 @@ async function refreshUsers(): Promise<void> {
     tr.append(used);
     tr.append(cell(u.disabled ? t('Suspended') : u.active ? t('Active') : t('Invite pending'), u.disabled ? 'bad' : ''));
     const actions = document.createElement('td');
+    actions.append(activityToggle(u.name, tr), document.createTextNode(' '));
     if (u.role !== 'owner') {
       actions.append(
         button(t('Invite link'), async () => {

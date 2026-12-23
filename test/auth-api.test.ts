@@ -221,9 +221,9 @@ describe('who may do what', () => {
 });
 
 /** A WebSocket client for these tests; `cookie` is the session value. */
-function open(port: number, cookie?: string): Promise<{ ws: WebSocket; messages: any[]; closed: Promise<number> }> {
+function open(port: number, cookie?: string, headers: Record<string, string> = {}): Promise<{ ws: WebSocket; messages: any[]; closed: Promise<number> }> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, cookie ? ({ headers: { Cookie: `gtp_session=${cookie}` } } as never) : undefined);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, cookie ? ({ headers: { Cookie: `gtp_session=${cookie}`, ...headers } } as never) : undefined);
     const messages: any[] = [];
     const closed = new Promise<number>((res) => (ws.onclose = (e) => res(e.code)));
     ws.onmessage = (e) => typeof e.data === 'string' && messages.push(JSON.parse(e.data));
@@ -370,5 +370,51 @@ describe('playing with a login', () => {
     await c.closed;
     await until(() => r.accounts.usedSeconds('kid') >= 2);
     assert.ok(r.accounts.usedSeconds('kid') <= 4);
+  });
+});
+
+describe('where an account is used (the owner\'s Logins and plays)', () => {
+  const WIN_CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
+
+  it('shows the owner each browser a member logged in on, with the address behind the proxy, and logs one out', async () => {
+    const r = await rig();
+    const atHome = await r.call('POST', '/api/login', { name: 'kid', password: 'kid-password-1' }, { headers: { 'X-Real-IP': '192.168.1.20', 'User-Agent': IPHONE } });
+    const away = await r.call('POST', '/api/login', { name: 'kid', password: 'kid-password-1' }, { headers: { 'X-Real-IP': '203.0.113.7', 'User-Agent': WIN_CHROME } });
+    const awaySession = /gtp_session=([^;]+)/.exec(away.cookie ?? '')![1]!;
+    assert.ok(atHome.status === 200 && away.status === 200);
+    const owner = await r.session('owner', 'owner-password');
+    const a = await r.call('GET', '/api/users/activity?name=kid', undefined, { as: owner, headers: { 'X-Real-IP': '192.168.1.20' } });
+    assert.equal(a.status, 200);
+    assert.equal(a.data.here, '192.168.1.20', 'the owner\'s own address, to tell "here" from elsewhere');
+    const byIp = Object.fromEntries(a.data.sessions.map((s: any) => [s.ip, s]));
+    assert.equal(byIp['192.168.1.20'].device, 'Safari on iPhone');
+    assert.equal(byIp['203.0.113.7'].device, 'Chrome on Windows');
+    assert.ok(byIp['203.0.113.7'].createdAt > 0);
+    assert.ok(!JSON.stringify(a.data).includes(awaySession), 'the session value itself is never shown');
+
+    const kidAsks = await r.call('GET', '/api/users/activity?name=kid', undefined, { as: awaySession });
+    assert.equal(kidAsks.status, 403, 'only the owner sees it');
+
+    const ended = await r.call('POST', '/api/users/end-sessions', { name: 'kid', id: byIp['203.0.113.7'].id }, { as: owner });
+    assert.equal(ended.data.ended, 1);
+    assert.equal((await r.call('GET', '/api/me', undefined, { as: awaySession })).status, 401, 'that browser is logged out');
+    const left = await r.call('GET', '/api/users/activity?name=kid', undefined, { as: owner });
+    assert.deepEqual(left.data.sessions.map((s: any) => s.ip).sort(), ['192.168.1.20', 'unknown'], 'the other two (one made by the invitation in this rig, with no address)');
+    assert.equal((await r.call('POST', '/api/users/end-sessions', { name: 'kid' }, { as: owner })).data.ended, 2, 'and everywhere');
+  });
+
+  it('keeps each game a member played with its length, browser and address', async () => {
+    const r = await rig(); // kid: 1 minute a day
+    r.accounts.addUsage('kid', 48); // 12 seconds left: a game long enough to be kept
+    const kid = await r.call('POST', '/api/login', { name: 'kid', password: 'kid-password-1' }, { headers: { 'X-Real-IP': '198.51.100.4', 'User-Agent': WIN_CHROME } });
+    const session = /gtp_session=([^;]+)/.exec(kid.cookie ?? '')![1]!;
+    const c = await open(r.bridge.port, session, { 'X-Real-IP': '198.51.100.4', 'User-Agent': WIN_CHROME });
+    assert.equal(await c.closed, 4403);
+    const plays = r.accounts.playsOf('kid');
+    assert.equal(plays.length, 1);
+    assert.equal(plays[0]!.ip, '198.51.100.4');
+    assert.equal(plays[0]!.device, 'Chrome on Windows');
+    assert.ok(plays[0]!.seconds >= 10 && plays[0]!.seconds <= 13, `seconds ${plays[0]!.seconds}`);
   });
 });

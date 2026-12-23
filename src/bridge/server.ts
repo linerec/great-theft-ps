@@ -33,7 +33,7 @@ import type { ConsoleStore } from '../console/store.ts';
 import type { AccountStore, PublicUser } from './accounts.ts';
 import type { DevReload } from './devreload.ts';
 import { handleApi, type ApiOptions } from './api.ts';
-import { isPlainViaProxy, userOf } from './auth-api.ts';
+import { clientAddress, isPlainViaProxy, userOf } from './auth-api.ts';
 import type { Handover } from './handover.ts';
 import type { StudyStore } from './study-store.ts';
 import type { SettingsStore } from './settings-store.ts';
@@ -203,6 +203,8 @@ interface Face {
 
 interface ClientOrigin {
   remote?: string | undefined;
+  /** The address the request really came from (behind the proxy, what it says): kept with the account's plays. */
+  ip?: string | undefined;
   local?: string | undefined;
   userAgent?: string | undefined;
   user?: PublicUser | null;
@@ -318,7 +320,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
       if (conn) {
         connections.add(conn);
         const net = socket as { remoteAddress?: string; localAddress?: string };
-        handleClient(conn, { remote: net.remoteAddress, local: net.localAddress, userAgent: req.headers['user-agent'], user: accounts ? userOf(req, accounts) : null }, face);
+        handleClient(conn, { remote: net.remoteAddress, ip: req.socket ? clientAddress(req) : net.remoteAddress, local: net.localAddress, userAgent: req.headers['user-agent'], user: accounts ? userOf(req, accounts) : null }, face);
       }
     });
     return server;
@@ -328,6 +330,8 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     const lang = langOf(msg.lang);
     const link = opts.createLink();
     let unsaved = 0;
+    /** Seconds of this game counted on the player's time, for the owner's list of games played. */
+    let played = 0;
     let quotaTick = 0;
     let lastSeq = 0;
     let lastClientSeq = 0;
@@ -453,6 +457,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
         timers.forEach(clearInterval);
         try {
           flushUsage();
+          if (player && accounts) accounts.recordPlay(player.name, startedAt, played, { ip: first.from.ip, userAgent: first.from.userAgent });
           release();
         } catch (e) {
           log(`client: ${String((e as Error)?.message ?? e)}`);
@@ -648,6 +653,7 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
           if (player && accounts) {
             // The console stays occupied during grace, so its seconds keep counting on the same quota timer.
             unsaved++;
+            played++;
             if (unsaved >= USAGE_FLUSH_SECONDS) flushUsage();
             const { seconds: remaining, bedtime } = playLeft(accounts, player.name, unsaved);
             quotaTick++;

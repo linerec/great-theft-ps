@@ -3,7 +3,7 @@
 // The decisions behind the owner's family controls in web/account-ui.ts that need no browser, so that they are tested:
 // the one-click schedules, how a length of time is said, and the week view.
 
-import { getLang, LOCALES, t } from '../src/i18n/index.ts';
+import { getLang, LOCALES, N_, t } from '../src/i18n/index.ts';
 
 /** "45 min", "1 h", "1 h 30 min", in the language in use. */
 export function formatMinutes(minutes: number): string {
@@ -61,4 +61,41 @@ export function weekRows(people: ReadonlyArray<{ name: string; seconds: readonly
     total: Math.round(p.seconds.reduce((a, b) => a + b, 0) / 60),
     fill: p.seconds.map((s) => Math.round((s / longest) * 100)),
   }));
+}
+
+// ---------------------------------------------------------------- where an account is used (the owner's view)
+
+export type Place = 'here' | 'home-network' | 'elsewhere' | 'unknown';
+
+/**
+ * Where an address is, as far as the owner can tell: the same as the owner's own address now ("here": at home, when the
+ * owner looks from home), an address of a home network (a private range, which only a device inside a network the server
+ * is on has), or somewhere else. A friend's phone at the friend's house is "elsewhere".
+ */
+export function placeOf(ip: string | null | undefined, here: string | null | undefined): Place {
+  const a = String(ip ?? '').replace(/^::ffff:/i, '').toLowerCase();
+  if (!a || a === 'unknown') return 'unknown';
+  if (here && a === String(here).replace(/^::ffff:/i, '').toLowerCase()) return 'here';
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(a);
+  if (v4) {
+    const x = Number(v4[1]);
+    const y = Number(v4[2]);
+    if (x === 10 || x === 127 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 100 && y >= 64 && y <= 127)) return 'home-network';
+    return 'elsewhere';
+  }
+  if (a === '::1' || a.startsWith('fd') || a.startsWith('fc') || a.startsWith('fe80:')) return 'home-network';
+  return 'elsewhere';
+}
+
+export const PLACE_TEXT: Record<Place, string> = {
+  here: N_('same place as you now'),
+  'home-network': N_('home network'),
+  elsewhere: N_('somewhere else'),
+  unknown: N_('not known'),
+};
+
+/** A moment for the owner's lists: "12/21 19:05" in the language in use (the browser's time zone). */
+export function formatWhen(ms: number | null): string {
+  if (ms === null || !(ms > 0)) return t('before this was recorded');
+  return new Intl.DateTimeFormat(LOCALES[getLang()], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 }

@@ -960,3 +960,8 @@ html[data-lang-pending] body { visibility: hidden; }
 .owner-checks li[data-level="ok"] { border-left-color: var(--good); }
 .owner-checks li[data-level="warn"] { border-left-color: var(--warn); }
 .owner-log { white-space: pre-wrap; word-break: break-all; font-size: .78rem; max-height: 10em; overflow: auto; padding: 8px; border-radius: 8px; background: var(--surface2); }
+
+/* The owner's "Logins and plays" under a person's row. */
+.activity-row > td { background: var(--panel-2, rgba(127, 127, 127, .06)); }
+.activity h3 { font-size: .95rem; margin: .5em 0 .3em; }
+.activity table.users { margin-bottom: .5em; }

@@ -86,7 +86,14 @@ The owner's finer controls, in the same window, per member:
 - **Requests**: a member can press *Ask for more time* in their account menu. The owner sees a badge on the account button
   and the request at the top of the window, and answers with +15 / +30 or *Dismiss*. Asking gives nothing by itself.
 
-All of it is kept in `data/accounts/` (`accounts.json`, and `family.json` for today's extra minutes and the requests);
+- **Logins and plays** (button in each person's row): every browser the person is logged in on, with the kind of
+  browser and device, when it logged in and was last used, and from which address (marked *same place as you now*,
+  *home network* or *somewhere else*); each with a *Log out* button, and *Log out everywhere*. Below it, the games of the
+  last 40 days with start, length, browser and address. Recorded from version 0.2.155 on; older logins show "before this
+  was recorded". The browser name comes from what the browser says about itself, so it is a hint. To keep someone out
+  who knows a password, make a new invite link for that person: it sets a new password and logs out every browser.
+
+All of it is kept in `data/accounts/` (`accounts.json`, `family.json` for today's extra minutes and the requests, `sessions.json` for the logins and `plays.json` for the games played);
 files written by an older version are read as "the same minutes every day, at any time".
 
 Somebody who finds the console taken is told who plays, since when, and how many minutes that person has left.

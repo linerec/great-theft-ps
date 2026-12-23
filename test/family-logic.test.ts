@@ -7,6 +7,8 @@ import { afterEach, describe, it } from 'node:test';
 
 import { setLang } from '../src/i18n/index.ts';
 import { dayLabel, fillPreset, formatMinutes, presetLabel, SCHEDULE_PRESETS, weekRows } from '../web/family-logic.ts';
+import { placeOf } from '../web/family-logic.ts';
+import { deviceName } from '../src/bridge/device-name.ts';
 
 afterEach(() => setLang('en'));
 
@@ -56,5 +58,23 @@ describe('the owner\'s week view', () => {
     assert.deepEqual(rows[0], { name: 'Mia', minutes: [0, 60, 30], total: 90, fill: [0, 50, 25] });
     assert.deepEqual(rows[1], { name: 'Jiho', minutes: [120, 0, 2], total: 122, fill: [100, 0, 1] });
     assert.deepEqual(weekRows([{ name: 'Bo', seconds: [0, 0] }])[0]!.fill, [0, 0], 'a week with no play has empty bars');
+  });
+});
+
+describe('where an address is, and what a browser is called', () => {
+  it('tells the owner\'s own place, a home network and elsewhere apart', () => {
+    assert.equal(placeOf('203.0.113.7', '203.0.113.7'), 'here');
+    assert.equal(placeOf('::ffff:192.168.1.20', '203.0.113.7'), 'home-network');
+    assert.equal(placeOf('100.100.1.2', ''), 'home-network', 'the tailnet');
+    assert.equal(placeOf('203.0.113.8', '203.0.113.7'), 'elsewhere');
+    assert.equal(placeOf('2001:db8::1', null), 'elsewhere');
+    assert.equal(placeOf('unknown', null), 'unknown');
+  });
+  it('names the browser and the device from the User-Agent', () => {
+    assert.equal(deviceName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0'), 'Edge on Windows');
+    assert.equal(deviceName('Mozilla/5.0 (Linux; Android 15; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0 Mobile Safari/537.36'), 'Samsung Internet on Android');
+    assert.equal(deviceName('Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1'), 'Chrome on iPad');
+    assert.equal(deviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7; rv:140.0) Gecko/20100101 Firefox/140.0'), 'Firefox on Mac');
+    assert.equal(deviceName(undefined), 'unknown');
   });
 });

@@ -14,6 +14,10 @@
 //    may start playing, extra minutes for today only (gone at midnight), and a member's request for more time that the
 //    owner grants or dismisses. A member can ask; only the owner can give.
 //  - Bedtime: per member, the end of their hours may also end a game that is running (off unless the owner turns it on).
+//  - Where an account is used, for the owner only: each login keeps when it was made and the browser and address it came
+//    from, and when and from where it was last used; each game played keeps its start, length, browser and address (40
+//    days, plays.json). Asked for by a parent whose child said friends used the child's login. The owner can log a
+//    person out on one browser or everywhere. The addresses stay on this server and are shown to nobody else.
 //
 // Everything is kept in one directory (`GTP_HOME`, next to the console registrations) as three small files that only
 // this user can read. No external library: node:crypto does the hashing.
@@ -21,6 +25,7 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { deviceName } from './device-name.ts';
 
 export type Role = 'owner' | 'member';
 
@@ -90,7 +95,46 @@ interface SessionRecord {
   hash: string;
   name: string;
   expiresAt: number;
+  /** When and from where it was made, and when and from where it was last used (sessions made before 2026-12-22 have none). */
+  createdAt?: number;
+  device?: string;
+  ip?: string;
+  lastSeenAt?: number;
+  lastIp?: string;
+  lastDevice?: string;
 }
+
+/** Where a request came from, for the owner's view of an account's logins and plays. */
+export interface ClientInfo {
+  ip?: string | undefined;
+  userAgent?: string | undefined;
+}
+
+/** One logged-in browser of a person, as the owner sees it. id: the start of the session's hash (it cannot log in). */
+export interface SessionView {
+  id: string;
+  createdAt: number | null;
+  device: string | null;
+  ip: string | null;
+  lastSeenAt: number | null;
+  lastIp: string | null;
+  lastDevice: string | null;
+}
+
+/** One game played: who, when, how long, from which browser and address. */
+export interface PlayRecord {
+  name: string;
+  start: number;
+  end: number;
+  seconds: number;
+  device: string;
+  ip: string;
+}
+/** Plays are kept this many days, and at most this many. */
+const PLAYS_DAYS = 40;
+const PLAYS_MAX = 1000;
+/** A session's "last used" is written at most this often (or when the address or browser changes). */
+const SEEN_EVERY_MS = 10 * 60_000;
 
 interface UsageFile {
   [day: string]: { [name: string]: number };
@@ -123,6 +167,8 @@ export const MAX_EXTRA = 240;
 const ASK_GAP_MS = 2 * 60_000;
 const bare = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 const minutesOf = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+/** An address as kept: without the IPv4-in-IPv6 prefix, at most 64 characters, 'unknown' when there is none. */
+const cleanIp = (ip: string | undefined): string => String(ip ?? '').replace(/^::ffff:/i, '').slice(0, 64) || 'unknown';
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const sameHex = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -167,6 +213,7 @@ export class AccountStore {
   #users: UserRecord[] = [];
   #invites: Invite[] = [];
   #sessions: SessionRecord[] = [];
+  #plays: PlayRecord[] = [];
   #usage: UsageFile = {};
   #family: FamilyFile = { extra: bare(), requests: bare() };
   #dayFormat: Intl.DateTimeFormat;
@@ -189,6 +236,7 @@ export class AccountStore {
     this.#users = this.#migrate(this.#load<UserRecord[]>('accounts.json', []));
     this.#invites = this.#load<Invite[]>('invites.json', []);
     this.#sessions = this.#load<SessionRecord[]>('sessions.json', []);
+    this.#plays = this.#load<PlayRecord[]>('plays.json', []);
     this.#usage = this.#load<UsageFile>('usage.json', {});
     const family = this.#load<Partial<FamilyFile>>('family.json', {});
     // Keyed by people's names, which may be any word ("__proto__" included): kept in objects without a prototype.
@@ -315,7 +363,7 @@ export class AccountStore {
     return found ? found.name : null;
   }
 
-  async acceptInvite(code: string, password: string): Promise<LoginOk> {
+  async acceptInvite(code: string, password: string, client: ClientInfo = {}): Promise<LoginOk> {
     if (typeof password !== 'string' || password.length < MIN_PASSWORD || password.length > 200) throw new AccountError('bad-password', `a password is at least ${MIN_PASSWORD} characters`);
     const name = this.inviteFor(code);
     const user = name ? this.#user(name) : undefined;
@@ -324,31 +372,33 @@ export class AccountStore {
     this.#invites = this.#invites.filter((i) => !sameHex(i.hash, sha(code)));
     this.#save('accounts.json', this.#users);
     this.#save('invites.json', this.#invites);
-    return { session: this.#newSession(user.name), user: this.#public(user) };
+    return { session: this.#newSession(user.name, client), user: this.#public(user) };
   }
 
   // ---------------------------------------------------------------- logging in
 
   /** The person, when name and password are right. Null otherwise; a wrong name and a wrong password look the same. */
-  async login(name: string, password: string): Promise<LoginOk | null> {
+  async login(name: string, password: string, client: ClientInfo = {}): Promise<LoginOk | null> {
     const user = typeof name === 'string' ? this.#user(name) : undefined;
     const stored = user?.password ?? (await this.#dummy);
     const ok = typeof password === 'string' && password.length <= 200 && (await verifyPassword(password, stored));
     if (!user || !user.password || user.disabled || !ok) return null;
-    return { session: this.#newSession(user.name), user: this.#public(user) };
+    return { session: this.#newSession(user.name, client), user: this.#public(user) };
   }
 
-  #newSession(name: string): string {
+  #newSession(name: string, client: ClientInfo): string {
     const value = randomBytes(32).toString('base64url');
     const now = this.#now();
     this.#sessions = this.#sessions.filter((s) => s.expiresAt > now);
-    this.#sessions.push({ hash: sha(value), name, expiresAt: now + SESSION_MS });
+    const ip = cleanIp(client.ip);
+    const device = deviceName(client.userAgent);
+    this.#sessions.push({ hash: sha(value), name, expiresAt: now + SESSION_MS, createdAt: now, device, ip, lastSeenAt: now, lastIp: ip, lastDevice: device });
     this.#save('sessions.json', this.#sessions);
     return value;
   }
 
-  /** Who a session value belongs to (and renews it). Null when unknown, ended, or the person is disabled. */
-  userFor(session: string | undefined): PublicUser | null {
+  /** Who a session value belongs to (and renews it, and notes where it is used from). Null when unknown, ended, or disabled. */
+  userFor(session: string | undefined, client?: ClientInfo): PublicUser | null {
     if (!session) return null;
     const h = sha(session);
     const now = this.#now();
@@ -356,11 +406,23 @@ export class AccountStore {
     if (!found) return null;
     const user = this.#user(found.name);
     if (!user || user.disabled || user.password === null) return null;
+    let changed = false;
     // Renew at most once an hour, so that using it does not rewrite a file every time.
     if (found.expiresAt - now < SESSION_MS - 3600_000) {
       found.expiresAt = now + SESSION_MS;
-      this.#save('sessions.json', this.#sessions);
+      changed = true;
     }
+    if (client) {
+      const ip = cleanIp(client.ip);
+      const device = deviceName(client.userAgent);
+      if (found.lastIp !== ip || found.lastDevice !== device || now - (found.lastSeenAt ?? 0) >= SEEN_EVERY_MS) {
+        found.lastSeenAt = now;
+        found.lastIp = ip;
+        found.lastDevice = device;
+        changed = true;
+      }
+    }
+    if (changed) this.#save('sessions.json', this.#sessions);
     return this.#public(user);
   }
 
@@ -370,6 +432,49 @@ export class AccountStore {
     const before = this.#sessions.length;
     this.#sessions = this.#sessions.filter((s) => !sameHex(s.hash, h));
     if (this.#sessions.length !== before) this.#save('sessions.json', this.#sessions);
+  }
+
+  // ---------------------------------------------------------------- where an account is used (the owner's view)
+
+  /** The browsers a person is logged in on now, newest use first. */
+  sessionsOf(name: string): SessionView[] {
+    const u = this.#user(name);
+    if (!u) throw new AccountError('unknown', 'no such person');
+    const now = this.#now();
+    return this.#sessions
+      .filter((s) => s.name === u.name && s.expiresAt > now)
+      .map((s) => ({ id: s.hash.slice(0, 16), createdAt: s.createdAt ?? null, device: s.device ?? null, ip: s.ip ?? null, lastSeenAt: s.lastSeenAt ?? null, lastIp: s.lastIp ?? null, lastDevice: s.lastDevice ?? null }))
+      .sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0));
+  }
+
+  /** Log a person out on one browser (id from sessionsOf), or everywhere (no id). Returns how many were ended. */
+  endSessions(name: string, id?: string): number {
+    const u = this.#user(name);
+    if (!u) throw new AccountError('unknown', 'no such person');
+    const before = this.#sessions.length;
+    this.#sessions = this.#sessions.filter((s) => !(s.name === u.name && (id === undefined || s.hash.slice(0, 16) === id)));
+    const ended = before - this.#sessions.length;
+    if (ended > 0) this.#save('sessions.json', this.#sessions);
+    return ended;
+  }
+
+  /** Keep one game played (the bridge calls this when a stream ends). Very short ones (under 10 s) are not kept. */
+  recordPlay(name: string, start: number, seconds: number, client: ClientInfo): void {
+    const u = this.#user(name);
+    if (!u || !(seconds >= 10)) return;
+    const now = this.#now();
+    const cutoff = now - PLAYS_DAYS * 24 * 3600 * 1000;
+    this.#plays = this.#plays.filter((p) => p.end > cutoff);
+    this.#plays.push({ name: u.name, start, end: now, seconds: Math.round(seconds), device: deviceName(client.userAgent), ip: cleanIp(client.ip) });
+    if (this.#plays.length > PLAYS_MAX) this.#plays = this.#plays.slice(-PLAYS_MAX);
+    this.#save('plays.json', this.#plays);
+  }
+
+  /** A person's games of the last 40 days, newest first. */
+  playsOf(name: string): PlayRecord[] {
+    const u = this.#user(name);
+    if (!u) throw new AccountError('unknown', 'no such person');
+    return this.#plays.filter((p) => p.name === u.name).sort((a, b) => b.start - a.start);
   }
 
   // ---------------------------------------------------------------- the owner's controls
@@ -403,6 +508,8 @@ export class AccountStore {
     this.#users = this.#users.filter((x) => x !== u);
     this.#sessions = this.#sessions.filter((s) => s.name !== u.name);
     this.#invites = this.#invites.filter((i) => i.name !== u.name);
+    this.#plays = this.#plays.filter((p) => p.name !== u.name);
+    this.#save('plays.json', this.#plays);
     delete this.#family.requests[u.name];
     this.#save('accounts.json', this.#users);
     this.#save('sessions.json', this.#sessions);

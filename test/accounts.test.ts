@@ -357,3 +357,55 @@ describe('slowing down guessing', () => {
     assert.equal(t.wait('a'), 0);
   });
 });
+
+describe('where an account is used', () => {
+  it('keeps when and from where a login was made and last used, renewing "last used" only now and then', async () => {
+    const { s, clock, dir } = make();
+    await setUp(s);
+    const ok = await s.login('kid', 'kid-password-1', { ip: '::ffff:192.168.1.20', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) Safari/604.1' });
+    const [v] = s.sessionsOf('kid').filter((x) => x.ip === '192.168.1.20');
+    assert.ok(v && v.device === 'Safari on iPhone' && v.createdAt === clock.t && v.lastSeenAt === clock.t);
+    clock.t += 60_000;
+    s.userFor(ok!.session, { ip: '192.168.1.20', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) Safari/604.1' });
+    assert.equal(s.sessionsOf('kid').find((x) => x.id === v.id)!.lastSeenAt, clock.t - 60_000, 'a minute later from the same place: not rewritten');
+    s.userFor(ok!.session, { ip: '203.0.113.9', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) Safari/604.1' });
+    const moved = s.sessionsOf('kid').find((x) => x.id === v.id)!;
+    assert.deepEqual([moved.ip, moved.lastIp, moved.lastSeenAt], ['192.168.1.20', '203.0.113.9', clock.t], 'another address: noted at once');
+    const again = new AccountStore({ dir, now: () => clock.t, scryptCost: CHEAP });
+    assert.equal(again.sessionsOf('kid').find((x) => x.id === v.id)!.lastIp, '203.0.113.9', 'kept over a restart');
+  });
+
+  it('reads sessions from before as unknown, and logs out one or all', async () => {
+    const { s, dir, clock } = make();
+    await setUp(s);
+    const file = path.join(dir, 'sessions.json');
+    const old = JSON.parse(readFileSync(file, 'utf8'));
+    old.push({ hash: 'ab'.repeat(32), name: 'kid', expiresAt: clock.t + HOUR });
+    writeFileSync(file, JSON.stringify(old));
+    const s2 = new AccountStore({ dir, now: () => clock.t, scryptCost: CHEAP });
+    const views = s2.sessionsOf('kid');
+    assert.equal(views.length, 2, 'the invitation\'s login and the old one');
+    const legacy = views.find((x) => x.id === 'ab'.repeat(8))!;
+    assert.deepEqual([legacy.createdAt, legacy.device, legacy.ip], [null, null, null]);
+    assert.equal(s2.endSessions('kid', legacy.id), 1);
+    assert.equal(s2.endSessions('kid'), 1);
+    assert.deepEqual(s2.sessionsOf('kid'), []);
+    assert.throws(() => s2.sessionsOf('nobody'), AccountError);
+  });
+
+  it('keeps games of 10 s and more for 40 days, newest first, and forgets them with the person', async () => {
+    const { s, clock } = make();
+    await setUp(s);
+    s.recordPlay('kid', clock.t - 5000, 5, { ip: '203.0.113.1' });
+    assert.equal(s.playsOf('kid').length, 0, 'too short to keep');
+    s.recordPlay('kid', clock.t - 600_000, 600, { ip: '203.0.113.1', userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36' });
+    clock.t += HOUR;
+    s.recordPlay('kid', clock.t - 60_000, 60, { ip: '192.168.1.20' });
+    assert.deepEqual(s.playsOf('kid').map((p) => [p.ip, p.seconds, p.device]), [['192.168.1.20', 60, 'unknown'], ['203.0.113.1', 600, 'Chrome on Windows']]);
+    clock.t += 41 * 24 * HOUR;
+    s.recordPlay('kid', clock.t - 30_000, 30, {});
+    assert.deepEqual(s.playsOf('kid').map((p) => p.ip), ['unknown'], '40 days kept');
+    s.remove('kid');
+    assert.throws(() => s.playsOf('kid'), AccountError);
+  });
+});
