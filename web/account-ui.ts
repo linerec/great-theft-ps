@@ -9,7 +9,8 @@
 // owner sees a badge, and grants extra minutes for today (or dismisses the request), sets weekend minutes and the hours in
 // which a member may start playing.
 
-import { N_, onLang, t, type Vars } from '../src/i18n/index.ts';
+import { getLang, N_, onLang, t, type Vars } from '../src/i18n/index.ts';
+import { browserPushEnv, currentSubscription, pushSupport, subscribe } from './notify.ts';
 import { formatClock, initialOf, sessionActive, timeLeft, warningShownMs, warningsCrossed, warningText } from './player-logic.ts';
 import { dismissOnOutside, toast } from './ui.ts';
 import { dayLabel, fillPreset, formatMinutes, formatWhen, PLACE_TEXT, placeOf, presetLabel, SCHEDULE_PRESETS, weekRows } from './family-logic.ts';
@@ -398,6 +399,8 @@ function showMe(user: PublicUser, remainingSeconds: number | null): void {
   }
   watchRequest();
   maybeHomeHint();
+  void checkPush();
+  openRequestsIfAsked(location.hash);
 }
 
 // The bridge tells the page how much is left (see server.ts): the number it sends wins over what was counted down here.
@@ -750,12 +753,90 @@ async function refreshUsers(): Promise<void> {
   }
 }
 
-$<HTMLButtonElement>('acctUsers').addEventListener('click', () => {
+function openUsers(): void {
   openMenu(false);
   $<HTMLElement>('usersInvite').hidden = true;
   invited = null;
-  usersDialog.showModal();
+  if (!usersDialog.open) usersDialog.showModal();
   void refreshUsers();
+}
+$<HTMLButtonElement>('acctUsers').addEventListener('click', openUsers);
+
+// ---------------------------------------------------------------- notifications on this device (web/notify.ts)
+//
+// The owner's phone is told about a request for more time; tapping the notification opens this page at #requests, or
+// brings it to the front with a message from the service worker, and the list of requests opens.
+
+/** What the menu last said about notifications (a sentence for t()), to say it again when the language changes. */
+let pushSaid: string | null = null;
+let pushOn = false;
+function paintPush(): void {
+  $('acctPushText').textContent = pushOn ? t('Send a test notification') : t('Turn on notifications on this device');
+  $<HTMLButtonElement>('acctPushOff').hidden = !pushOn;
+  const note = $<HTMLElement>('acctPushNote');
+  note.textContent = pushSaid ? t(pushSaid) : '';
+  note.hidden = !pushSaid;
+}
+onLang(paintPush);
+const PUSH_WHY: Record<string, string> = {
+  'needs-home-screen': N_('On an iPhone, notifications work only in the app on the home screen: Share, Add to Home Screen, then open it from there.'),
+  unsupported: N_('This browser cannot show notifications from a page.'),
+  denied: N_('Notifications are blocked for this site. Allow them in the settings (on an iPhone: Settings, Notifications, GTP).'),
+};
+async function checkPush(): Promise<void> {
+  try {
+    pushOn = pushSupport(browserPushEnv()) === 'ok' && (await currentSubscription()) !== null;
+  } catch {
+    pushOn = false;
+  }
+  paintPush();
+}
+$<HTMLButtonElement>('acctPush').addEventListener('click', async () => {
+  const support = pushSupport(browserPushEnv());
+  if (support !== 'ok') {
+    pushSaid = PUSH_WHY[support] ?? null;
+    return paintPush();
+  }
+  if (pushOn) {
+    const r = await call('POST', '/api/push/test', {});
+    pushSaid = r.status === 200 && r.data.sent > 0 ? N_('A test was sent. If nothing shows, check that notifications are allowed for GTP.') : N_('The test could not be sent.');
+    return paintPush();
+  }
+  const key = await call('GET', '/api/push/key');
+  if (key.status !== 200) {
+    pushSaid = N_('Notifications could not be turned on.');
+    return paintPush();
+  }
+  const sub = await subscribe(String(key.data.publicKey));
+  if (sub === 'denied') pushSaid = PUSH_WHY.denied!;
+  else if (sub === 'failed') pushSaid = N_('Notifications could not be turned on.');
+  else {
+    const r = await call('POST', '/api/push/subscribe', { subscription: sub, lang: getLang() });
+    pushOn = r.status === 200;
+    pushSaid = pushOn ? (me?.role === 'owner' ? N_('Notifications are on: a request for more time shows here, and tapping it opens the requests.') : N_('Notifications are on: you are told here when you get more time.')) : N_('Notifications could not be turned on.');
+    if (pushOn) void call('POST', '/api/push/test', {});
+  }
+  paintPush();
+});
+$<HTMLButtonElement>('acctPushOff').addEventListener('click', async () => {
+  const sub = await currentSubscription().catch(() => null);
+  if (sub) {
+    await call('POST', '/api/push/unsubscribe', { endpoint: sub.endpoint });
+    await sub.unsubscribe().catch(() => false);
+  }
+  pushOn = false;
+  pushSaid = N_('Notifications are off on this device.');
+  paintPush();
+});
+/** A tapped notification asks for the requests: open them (the owner's list of people, requests on top). */
+function openRequestsIfAsked(path: string): void {
+  if (!path.endsWith('#requests') || me?.role !== 'owner') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  openUsers();
+}
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  const d = e.data as { type?: string; url?: string } | null;
+  if (d?.type === 'gtp-open' && typeof d.url === 'string') openRequestsIfAsked(d.url);
 });
 /** What the owner's window said last about a mistake (a sentence for t()), to say it again when the language changes. */
 let usersSaid: string | null = null;

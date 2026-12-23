@@ -19,6 +19,10 @@
 //   POST /api/users/hours        (owner) { name, from, to } ("HH:MM") or { name, hours: null }: when a member may start playing;
 //                                with bedtime: true|false, whether the end of the hours also ends a running game
 //   POST /api/users/extra        (owner) { name, minutes }  extra minutes for today only (gone at midnight); answers a request
+//   GET  /api/push/key           (logged in) the server's push key, and how many devices of this person get notifications
+//   POST /api/push/subscribe     (logged in) { subscription, lang }  this device gets notifications: the owner's of a request
+//                                for more time (tapping opens the requests), a member's when more time is given
+//   POST /api/push/unsubscribe   (logged in) { endpoint }   POST /api/push/test  a test notification to this person's devices
 //   GET  /api/users/activity?name=  (owner) where a person is logged in (browser, address, when made and last used) and the
 //                                games they played (40 days), with `here`: the address the owner asks from
 //   POST /api/users/end-sessions (owner) { name, id? }  logs a person out on one browser (id from activity) or everywhere
@@ -33,6 +37,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { AccountError, type AccountStore, type ClientInfo, type PublicUser, SESSION_DAYS } from './accounts.ts';
 import { json, readBody } from './http-util.ts';
+import { PushStore, type PushMessage } from './push-store.ts';
+import { type Lang, translate } from '../i18n/index.ts';
 
 export const COOKIE = 'gtp_session';
 
@@ -62,6 +68,20 @@ export class Throttle {
     this.#fails.delete(key);
   }
 }
+
+const pushStores = new WeakMap<AccountStore, PushStore>();
+/** The notifications of these accounts (push.json next to them), made the first time they are needed. */
+export const pushOf = (a: AccountStore): PushStore => {
+  let p = pushStores.get(a);
+  if (!p) pushStores.set(a, (p = new PushStore(a.dir)));
+  return p;
+};
+/** For tests: a push store that sends somewhere else. */
+export const usePushStore = (a: AccountStore, p: PushStore): void => void pushStores.set(a, p);
+/** Send without waiting: a notification that fails must not fail the request that caused it. */
+const notify = (a: AccountStore, names: string[], message: (lang: Lang) => PushMessage): void => {
+  if (names.length) void pushOf(a).notify(names, message).catch(() => 0);
+};
 
 const throttles = new WeakMap<AccountStore, Throttle>();
 const throttleOf = (a: AccountStore): Throttle => {
@@ -145,11 +165,41 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
     if (req.method !== 'POST') return json(res, 405, { error: 'method' }), true;
     const body = (await readBody(req).catch(() => ({}))) as { minutes?: unknown };
     try {
-      return json(res, 200, { request: accounts.askForTime(user.name, typeof body.minutes === 'number' ? body.minutes : 15) }), true;
+      const request = accounts.askForTime(user.name, typeof body.minutes === 'number' ? body.minutes : 15);
+      // The owner's phone: tapping it opens the requests (web/account-ui.ts, #requests).
+      notify(accounts, accounts.list().filter((u) => u.role === 'owner' && !u.disabled).map((u) => u.name), (asked) => ({
+        title: translate(asked, 'Time request'),
+        body: translate(asked, '{name} asks for {minutes} more min', { name: user.name, minutes: request.minutes }),
+        url: '/#requests',
+        tag: `gtp-request-${user.name}`,
+      }));
+      return json(res, 200, { request }), true;
     } catch (e) {
       if (!(e instanceof AccountError)) throw e;
       return json(res, e.code === 'too-soon' ? 429 : 400, { error: e.code, message: e.message }), true;
     }
+  }
+
+  if (p.startsWith('/api/push/')) {
+    if (!user) return json(res, 401, { error: 'unauthorized', login: true }), true;
+    const push = pushOf(accounts);
+    if (req.method === 'GET' && p === '/api/push/key') return json(res, 200, { publicKey: push.publicKey, devices: push.count(user.name) }), true;
+    if (req.method !== 'POST') return json(res, 405, { error: 'method' }), true;
+    const body = (await readBody(req).catch(() => ({}))) as { subscription?: unknown; lang?: unknown; endpoint?: unknown };
+    if (p === '/api/push/subscribe') {
+      // Who sends, for the push service: this server's own https address (as the page reached it).
+      const subject = isSecure(req) && req.headers.host ? `https://${String(req.headers.host).slice(0, 200)}` : 'mailto:gtp@example.invalid';
+      return push.add(user.name, body.subscription, str(body.lang, 8), subject) ? json(res, 200, { ok: true }) : json(res, 400, { error: 'bad-subscription' }), true;
+    }
+    if (p === '/api/push/unsubscribe') {
+      push.remove(user.name, str(body.endpoint, 1000));
+      return json(res, 200, { ok: true }), true;
+    }
+    if (p === '/api/push/test') {
+      const sent = await push.notify([user.name], (lang) => ({ title: 'Great Theft P.S', body: translate(lang, 'Notifications work on this device.'), url: '/', tag: 'gtp-test' }));
+      return json(res, 200, { sent }), true;
+    }
+    return json(res, 404, { error: 'not-found' }), true;
   }
 
   if (req.method === 'POST' && p === '/api/login') {
@@ -231,7 +281,11 @@ export async function handleAuthApi(req: IncomingMessage, res: ServerResponse, u
       if (p === '/api/users/minutes') return json(res, 200, { user: accounts.setMinutes(name, minutes === undefined ? null : minutes) }), true;
       if (p === '/api/users/weekend') return json(res, 200, { user: accounts.setWeekendMinutes(name, minutes === undefined ? null : minutes) }), true;
       if (p === '/api/users/hours') return json(res, 200, { user: accounts.setHours(name, body.hours === null ? null : { from: str(body.from, 5), to: str(body.to, 5) }, typeof body.bedtime === 'boolean' ? body.bedtime : undefined) }), true;
-      if (p === '/api/users/extra') return json(res, 200, { user: accounts.grantExtra(name, typeof minutes === 'number' ? minutes : 0), remainingSeconds: accounts.remainingSeconds(name) }), true;
+      if (p === '/api/users/extra') {
+        const given = accounts.grantExtra(name, typeof minutes === 'number' ? minutes : 0);
+        notify(accounts, [given.name], (lang) => ({ title: 'Great Theft P.S', body: translate(lang, '{minutes} more min for today.', { minutes }), url: '/', tag: 'gtp-extra' }));
+        return json(res, 200, { user: given, remainingSeconds: accounts.remainingSeconds(name) }), true;
+      }
       if (p === '/api/users/end-sessions') return json(res, 200, { ended: accounts.endSessions(name, typeof body.id === 'string' ? str(body.id, 16) : undefined) }), true;
       if (p === '/api/users/dismiss') {
         accounts.dismissRequest(name);

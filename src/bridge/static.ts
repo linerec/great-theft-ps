@@ -107,7 +107,9 @@ export async function handleStatic(req: IncomingMessage, res: ServerResponse, ro
     }
     const source = await readFile(file, 'utf8');
     const body = ext === '.ts' ? stripTypeScriptTypes(source, { mode: 'strip' }) : source;
-    send(res, 200, { 'Content-Type': type }, req.method === 'HEAD' ? undefined : body);
+    // The service worker (notifications) lives in /web/ but looks after the whole site, the home screen app's scope.
+    const extra: Record<string, string> = pathname === '/web/sw.ts' ? { 'Service-Worker-Allowed': '/' } : {};
+    send(res, 200, { 'Content-Type': type, ...extra }, req.method === 'HEAD' ? undefined : body);
   } catch (error) {
     if (error && (error as NodeJS.ErrnoException).code === 'ENOENT') return send(res, 404, { 'Content-Type': 'text/plain' }, 'Not found');
     console.error(error);

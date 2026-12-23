@@ -86,6 +86,11 @@ The owner's finer controls, in the same window, per member:
 - **Requests**: a member can press *Ask for more time* in their account menu. The owner sees a badge on the account button
   and the request at the top of the window, and answers with +15 / +30 or *Dismiss*. Asking gives nothing by itself.
 
+- **Notifications**: in the account menu, *Turn on notifications on this device* (on an iPhone or iPad only in the copy
+  on the home screen, iOS 16.4 or later). The owner's devices then show a member's request for more time, and tapping it
+  opens the requests; a member's devices are told when they get more time. *Send a test notification* checks it. The
+  server sends them itself (Web Push with its own key, kept in `data/accounts/push.json`), only to the push services of
+  Apple, Google, Mozilla and Microsoft, so the container needs to reach the internet over HTTPS.
 - **Logins and plays** (button in each person's row): every browser the person is logged in on, with the kind of
   browser and device, when it logged in and was last used, and from which address (marked *same place as you now*,
   *home network* or *somewhere else*); each with a *Log out* button, and *Log out everywhere*. Below it, the games of the
@@ -93,7 +98,7 @@ The owner's finer controls, in the same window, per member:
   was recorded". The browser name comes from what the browser says about itself, so it is a hint. To keep someone out
   who knows a password, make a new invite link for that person: it sets a new password and logs out every browser.
 
-All of it is kept in `data/accounts/` (`accounts.json`, `family.json` for today's extra minutes and the requests, `sessions.json` for the logins and `plays.json` for the games played);
+All of it is kept in `data/accounts/` (`accounts.json`, `family.json` for today's extra minutes and the requests, `sessions.json` for the logins, `plays.json` for the games played and `push.json` for notifications);
 files written by an older version are read as "the same minutes every day, at any time".
 
 Somebody who finds the console taken is told who plays, since when, and how many minutes that person has left.
