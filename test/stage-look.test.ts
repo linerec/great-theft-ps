@@ -259,3 +259,15 @@ describe('the mark of the app', () => {
     assert.ok(readFileSync(path.join(root, 'web', 'icon-maskable-512.png')).length > 1000);
   });
 });
+
+describe('the home screen app on an iPhone', () => {
+  it('keeps the top bar below the status bar, which it draws under (black-translucent, viewport-fit=cover)', () => {
+    assert.match(html, /apple-mobile-web-app-status-bar-style" content="black-translucent"/);
+    assert.match(html, /viewport-fit=cover/);
+    const top = /\n\.top \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    assert.match(top, /padding: env\(safe-area-inset-top, 0px\)/, 'the bar starts below the status bar');
+    assert.match(top, /height: var\(--top-h\)/);
+    assert.match(css, /--top-h: calc\(56px \+ env\(safe-area-inset-top, 0px\)\)/, 'and is as much taller');
+    assert.doesNotMatch(css, /100dvh - 56px/, 'what is sized by the bar counts the status bar too');
+  });
+});
